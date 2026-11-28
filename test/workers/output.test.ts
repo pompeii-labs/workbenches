@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     workerStartedLine,
     workerStatusLines,
+    workerUpdateLine,
     workerWaitingLine,
 } from '../../src/rendering/worker.js';
 import { clock } from '../../src/workers/log.js';
@@ -91,6 +92,17 @@ describe('worker output', () => {
             '  threejs-game  wb_d8m99qyw2e4qqhitfff63f1n  docker  4m 20s',
             '  docs  wb_other  docker  1m 0s  needs input',
         ]);
+    });
+
+    test('status says how to reach a newer engine', () => {
+        expect(workerUpdateLine('1.10.0', '1.10.0', '1.10.1')).toBe(
+            'wb 1.10.1 is available. Run wb update, then wb worker start.'
+        );
+        expect(workerUpdateLine('1.10.0', '1.10.1', undefined)).toBe(
+            'wb 1.10.1 is installed. Run wb worker start to restart the worker on it.'
+        );
+        expect(workerUpdateLine('1.10.1', '1.10.1', undefined)).toBeUndefined();
+        expect(workerUpdateLine('unknown', '1.10.1', undefined)).toBeUndefined();
     });
 
     test('status says when the worker is offline or not registered', () => {

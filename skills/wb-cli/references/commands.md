@@ -75,7 +75,7 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 | Command | What it does |
 | --- | --- |
 | `wb worker start [--name NAME] [--org SLUG] [--runtimes docker,local] [--slots N]` | Register this machine on first use (needs `wb login`), then install and start the background service. `--runtimes` only narrows what the machine can run; both flags are remembered. |
-| `wb worker status [--json]` | Online or offline and since when, organization, busy slots, and one line per active run. |
+| `wb worker status [--json]` | Online or offline and since when, organization, busy slots, one line per active run, the engine version and disk use, and how to update when a newer `wb` exists. |
 | `wb worker logs [-f]` | The lifecycle log: names, ids, states, short task excerpts, never credentials or task output. |
 | `wb worker stop [--now]` | Wait for active runs (`--now` cancels them), then stop the service until the next `start`. |
 | `wb worker remove [--now]` | Stop, remove the service, and revoke the worker's key. Safe to rerun when the API was unreachable. |
