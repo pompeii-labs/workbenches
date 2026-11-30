@@ -1,12 +1,15 @@
 import { open, stat } from 'node:fs/promises';
 
 import { defineCommand } from 'citty';
+import packageMetadata from '../../package.json' with { type: 'json' };
 
 import { formatOutcomeBytes } from '../outcomes/presentation.js';
 import { RegistryAccountStore } from '../registry/account-store.js';
+import { CliUpdater } from '../releases/index.js';
 import {
     workerStartedLine,
     workerStatusLines,
+    workerUpdateLine,
     workerWaitingLine,
 } from '../rendering/worker.js';
 import { workbenchHome } from '../storage.js';
@@ -87,6 +90,19 @@ const statusCommand = defineCommand({
         );
         for (const line of lines) output.text(line);
         output.text(`Engine ${status.wb_version}.`);
+        if (status.registered) {
+            const installed = packageMetadata.version;
+            // Status works offline: a failed release check just leaves out the release.
+            const release = await new CliUpdater()
+                .available(installed)
+                .catch(() => undefined);
+            const update = workerUpdateLine(
+                status.wb_version,
+                installed,
+                release?.version
+            );
+            if (update) output.message(update, 'info');
+        }
         const disk = status.disk;
         const size = (bytes: number | null) =>
             bytes === null ? 'unknown' : formatOutcomeBytes(bytes);

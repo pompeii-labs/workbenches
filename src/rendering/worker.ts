@@ -1,3 +1,4 @@
+import { SemanticVersion } from '../releases/semantic-version.js';
 import type { WorkerStatus } from '../workers/controller.js';
 import type { WorkerSettings, WorkerStopMode } from '../workers/home.js';
 import { clock, duration } from '../workers/log.js';
@@ -28,6 +29,29 @@ export function workerWaitingLine(
     if (mode === 'now') return `Worker ${name} is cancelling ${counted}.`;
     const them = runs === 1 ? 'it' : 'them';
     return `Worker ${name} has ${counted} going. Waiting for ${them} to finish, or pass --now to stop ${them}.`;
+}
+
+/**
+ * What `wb worker status` says after the engine version when the worker could
+ * run a newer one: a release newer than this install, or this install when the
+ * worker still runs an older engine.
+ */
+export function workerUpdateLine(
+    running: string,
+    installed: string,
+    release: string | undefined
+): string | undefined {
+    if (release)
+        return `wb ${release} is available. Run wb update, then wb worker start.`;
+    const runningVersion = SemanticVersion.parse(running);
+    const installedVersion = SemanticVersion.parse(installed);
+    if (
+        runningVersion &&
+        installedVersion &&
+        installedVersion.compare(runningVersion) > 0
+    )
+        return `wb ${installed} is installed. Run wb worker start to restart the worker on it.`;
+    return undefined;
 }
 
 /** `wb worker status`: a header line, then one line per active run. */
