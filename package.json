@@ -114,7 +114,7 @@
     "dependencies": {
         "@clack/prompts": "^1.5.1",
         "citty": "^0.2.2",
-        "e2b": "2.62.1",
+        "e2b": "2.67.1",
         "marked": "^18.0.7",
         "picocolors": "^1.1.1",
         "tar-stream": "^3.2.0"
@@ -122,6 +122,8 @@
     "overrides": {
         "@babel/core": "7.29.7",
         "fast-uri": "3.1.9",
-        "js-yaml": "4.3.2"
+        "js-yaml": "4.3.2",
+        "minimatch": "11.0.10",
+        "tar": "8.0.5"
     }
 }
