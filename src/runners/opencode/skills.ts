@@ -11,7 +11,9 @@ export class StagedOpenCodeSkills {
         private readonly files: RunnerFiles,
         readonly directory: string,
         readonly context: RunnerContext,
-        readonly nativeConfigFile?: string
+        readonly nativeConfigFile?: string,
+        /** Whether the package gives OpenCode external plugins to load. */
+        readonly plugins = false
     ) {}
 
     async cleanup(): Promise<void> {
@@ -43,6 +45,7 @@ export class OpenCodeSkillStaging {
         const skillsDirectory = join(directory, 'skills');
         let context: RunnerContext;
         let nativeConfigFile: string | undefined;
+        let plugins: boolean;
         try {
             if (configDirectory) {
                 await files.copy(configDirectory, directory);
@@ -63,6 +66,7 @@ export class OpenCodeSkillStaging {
                     files.copy(skill.directory, join(skillsDirectory, skill.name))
                 )
             );
+            plugins = await this.plugins(directory, nativeConfigFile);
             context = await this.context.stage({ directory, workbench });
             // OpenCode 2.2 writes its service.json into the config directory as it starts.
             await files.chmod(directory, 0o755);
@@ -70,6 +74,32 @@ export class OpenCodeSkillStaging {
             await files.remove(directory);
             throw error;
         }
-        return new StagedOpenCodeSkills(files, directory, context, nativeConfigFile);
+        return new StagedOpenCodeSkills(
+            files,
+            directory,
+            context,
+            nativeConfigFile,
+            plugins
+        );
+    }
+
+    /** Plugin directories or a `plugin` key in the packaged OpenCode config. */
+    private async plugins(
+        directory: string,
+        nativeConfigFile: string | undefined
+    ): Promise<boolean> {
+        const entries = await this.files.list(directory);
+        if (entries.includes('plugin') || entries.includes('plugins')) return true;
+        const configs = [
+            ...['opencode.json', 'opencode.jsonc']
+                .filter((name) => entries.includes(name))
+                .map((name) => join(directory, name)),
+            ...(nativeConfigFile ? [nativeConfigFile] : []),
+        ];
+        for (const config of configs) {
+            const text = new TextDecoder().decode(await this.files.readFile(config));
+            if (/"plugin"\s*:/.test(text)) return true;
+        }
+        return false;
     }
 }

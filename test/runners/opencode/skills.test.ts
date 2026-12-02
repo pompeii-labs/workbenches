@@ -69,6 +69,36 @@ describe('OpenCode skill staging', () => {
 
         expect(files.text(`${staged.directory}/opencode.json`)).toBe('{}');
         expect(staged.nativeConfigFile).toBeUndefined();
+        expect(staged.plugins).toBe(false);
+    });
+
+    for (const [path, content] of [
+        ['/pkg/config/plugin/audit.ts', 'export {}'],
+        ['/pkg/config/plugins/audit.ts', 'export {}'],
+        ['/pkg/config/opencode.json', '{ "plugin": ["opencode-audit"] }'],
+        ['/pkg/config/opencode.jsonc', '// audit\n{ "plugin": ["opencode-audit"] }'],
+    ] as const) {
+        test(`finds the plugins a config directory ships in ${path}`, async () => {
+            const files = new MemoryRunnerFiles()
+                .file('/pkg/instructions.md', '# Authored behavior')
+                .file('/pkg/skills/review/SKILL.md', 'Review carefully.')
+                .file(path, content);
+
+            const staged = await staging(files).stage(workbench('/pkg/config'));
+
+            expect(staged.plugins).toBe(true);
+        });
+    }
+
+    test('finds plugins declared in a file config', async () => {
+        const files = new MemoryRunnerFiles()
+            .file('/pkg/instructions.md', '# Authored behavior')
+            .file('/pkg/skills/review/SKILL.md', 'Review carefully.')
+            .file('/pkg/opencode.json', '{ "plugin": ["opencode-audit"] }');
+
+        const staged = await staging(files).stage(workbench('/pkg/opencode.json'));
+
+        expect(staged.plugins).toBe(true);
     });
 
     test('points a file config at a private copy of the package', async () => {

@@ -240,11 +240,19 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
         runtime: PreparedRuntime,
         configuration: ResolvedRunnerConfiguration
     ): Record<string, string | undefined> {
-        const environment = this.#router.environmentForRoute(
-            this.#workbench,
-            configuration,
-            runtime.environment
-        );
+        const environment = {
+            ...this.#router.environmentForRoute(
+                this.#workbench,
+                configuration,
+                runtime.environment
+            ),
+            // A local OpenCode also loads plugins from the person's own config, and
+            // each fresh session waits on an npm install before loading them. They
+            // are not part of the Workbench, so run without them unless it ships its own.
+            ...(runtime.name === 'local' && !this.#staged.plugins
+                ? { OPENCODE_PURE: '1' }
+                : {}),
+        };
         if (configuration.nativeProvider !== CLAUDE_AGENT_PROVIDER) return environment;
         const unavailable = claudeAgentUnavailable(runtime.name);
         if (unavailable) throw new Error(unavailable);
