@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import {
+    mkdir,
+    mkdtemp,
+    realpath,
+    rm,
+    stat,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type WorkbenchEvent, WorkbenchRun } from '../src/runs/index.js';
@@ -173,6 +181,9 @@ describe('local run lifecycle', () => {
 
     test('passes the translated command and environment to the runner', async () => {
         const fixture = await createFixture();
+        const alias = join(fixture.root, 'workspace-alias');
+        await symlink(fixture.root, alias, 'dir');
+        const events: WorkbenchEvent[] = [];
         let command: string[] = [];
         let cwd = '';
         let config = '';
@@ -183,6 +194,10 @@ describe('local run lifecycle', () => {
             {
                 workbenchPath: fixture.packageDirectory,
                 task: 'inspect',
+                workspaceDirectory: alias,
+                onEvent: (event) => {
+                    events.push(event);
+                },
                 async onLaunch() {
                     launches += 1;
                     await Promise.resolve();
@@ -205,6 +220,9 @@ describe('local run lifecycle', () => {
         expect(command).toContain('opencode');
         expect(command.at(-1)).toBe('inspect');
         expect(cwd).toBe(fixture.root);
+        expect(
+            events.find((event) => event.type === 'run.started')?.data
+        ).toMatchObject({ workspace: fixture.root });
         expect(JSON.parse(config)).toMatchObject({
             instructions: [expect.stringContaining('/.workbench-context/system.md')],
         });
@@ -682,7 +700,7 @@ async function createFixture(
         gpu?: boolean;
     } = {}
 ) {
-    const root = await mkdtemp(join(tmpdir(), 'workbench-run-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'workbench-run-')));
     temporaryDirectories.push(root);
     const packageDirectory = join(root, '.workbenches', 'core');
     await mkdir(packageDirectory, { recursive: true });

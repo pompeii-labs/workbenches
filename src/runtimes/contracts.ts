@@ -11,6 +11,7 @@ import type {
     WorkbenchWorkspaceBinding,
 } from '../types.js';
 import type { PreflightResult } from '../workbench/preflight.js';
+import type { TarEntry } from './staging/tar.js';
 
 export type RuntimePhase =
     | 'resolve'
@@ -187,6 +188,11 @@ export interface RuntimeSignedPreviewUrl {
     token: string;
 }
 
+export interface RuntimeStagedFiles {
+    readonly directory: string;
+    cleanup(): Promise<void>;
+}
+
 export interface PreparedRuntime {
     readonly name: string;
     readonly workbench: ResolvedWorkbench;
@@ -209,6 +215,14 @@ export interface PreparedRuntime {
      */
     readonly credentialRoot?: string | undefined;
     pathFor(hostPath: string): string;
+    /** Copies finished host workspace files to directory, or returns bounded remote entries. Excludes Git metadata and refuses escaping links and special files. */
+    readonly captureWorkspace?:
+        | ((directory: string) => Promise<TarEntry[] | undefined>)
+        | undefined;
+    /** Stages engine-owned grading files under the workspace's .git directory after the runner has stopped. */
+    readonly stageFiles?:
+        | ((directory: string) => Promise<RuntimeStagedFiles>)
+        | undefined;
     preflight(): Promise<PreflightResult>;
     execute(
         invocation: RunnerInvocation,

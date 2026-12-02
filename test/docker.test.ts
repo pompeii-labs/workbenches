@@ -33,7 +33,7 @@ import { RuntimeRegistry } from '../src/runtimes/index.js';
 import { RuntimeSmoke } from '../src/runtimes/smoke.js';
 import type { ResolvedWorkbench, SpawnedRunner } from '../src/types.js';
 import { NodeHost } from '../src/workbench/host.js';
-import { runtimeProviderContract } from './runtime-provider-contract.js';
+import { RuntimeProviderContract } from './runtime-provider-contract.js';
 
 const temporaryDirectories: string[] = [];
 
@@ -1825,7 +1825,7 @@ function buildRequest(fixture: {
 }
 
 describe('Docker runtime provider contract', () => {
-    runtimeProviderContract({
+    new RuntimeProviderContract({
         request: async () => {
             const fixture = await createFixture({
                 image: 'ghcr.io/example/lux:0.1.0',
@@ -1840,5 +1840,5 @@ describe('Docker runtime provider contract', () => {
                 spawn: () => ({ exited: Promise.resolve(0), kill() {} }),
                 user: () => ({ uid: 501, gid: 20 }),
             }),
-    });
+    }).register();
 });

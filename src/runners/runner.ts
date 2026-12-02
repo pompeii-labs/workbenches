@@ -176,7 +176,32 @@ export interface RunnerProviderAccess {
     inRunSignIn: boolean;
 }
 
+export type RunnerEvalConfigurationResult =
+    | { kind: 'none' | 'unsupported' }
+    | {
+          kind: 'configuration';
+          path: string;
+          connection: boolean;
+          permissions: boolean;
+      };
+
+export interface RunnerEvalConfiguration {
+    /** Whether this native release also loads the person's global config locally. */
+    localGlobalConfigApplies?(
+        version: string,
+        environment: Record<string, string | undefined>
+    ): Promise<boolean>;
+    stage(
+        source: string,
+        destination: string,
+        route: { provider: string; model: string },
+        options?: { permissions: boolean }
+    ): Promise<RunnerEvalConfigurationResult>;
+}
+
 export abstract class Runner {
+    /** Separates model connectivity and optional native permission rules from expertise. */
+    readonly evalConfiguration?: RunnerEvalConfiguration | undefined;
     abstract readonly name: string;
     /** The harness name as people read it. */
     abstract readonly displayName: string;

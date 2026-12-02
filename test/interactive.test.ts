@@ -762,7 +762,7 @@ class InteractiveTestRunner extends Runner {
 
 function reference(): ResolvedWorkbenchReference {
     return {
-        workspaceDirectory: '/workspace',
+        workspaceDirectory: instructionDirectory,
         cleanup: async () => {},
         workbench: {
             manifestPath: '/repo/.workbenches/core/workbench.yml',

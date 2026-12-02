@@ -5,8 +5,10 @@ import {
     mkdtemp,
     readdir,
     readFile,
+    realpath,
     rm,
     stat,
+    symlink,
     writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,6 +44,26 @@ afterEach(async () => {
 });
 
 describe('durable Workbench runs', () => {
+    test('stores the real local workspace in run requests and session metadata', async () => {
+        const home = await temporaryHome();
+        const services = open(home);
+        const resolved = await fixtureReference(home, 'opencode');
+        const alias = join(home, 'workspace-alias');
+        await symlink(resolved.workspaceDirectory, alias, 'dir');
+        resolved.workspaceDirectory = alias;
+        const stored = await services.dispatcher.prepare({
+            resolved,
+            task: 'inspect',
+            mode: 'detached',
+        });
+        const canonical = await realpath(alias);
+        expect(stored.workspace).toBe(canonical);
+        expect((await services.runs.takeRequest(stored.id)).workspace).toBe(canonical);
+        expect(
+            (await services.sessions.read(stored.session_id ?? stored.id)).workspace
+        ).toBe(canonical);
+    });
+
     test('stores private metadata and consumes the task request once', async () => {
         const home = await temporaryHome();
         const { runs: store } = open(home);
@@ -661,7 +683,7 @@ async function fixtureReference(
         writeFile(join(packageDirectory, 'instructions.md'), '# Fixture\n'),
     ]);
     return {
-        workspaceDirectory: '/workspace',
+        workspaceDirectory: repository,
         cleanup: async () => {},
         workbench: {
             manifestPath: join(packageDirectory, 'workbench.yml'),

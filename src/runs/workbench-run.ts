@@ -165,7 +165,10 @@ export class WorkbenchRun {
                 },
                 runtime: selectedRuntime(workbench).name,
                 workspace:
-                    this.options.workspaceDirectory ?? workbench.repositoryDirectory,
+                    runtime.name === 'local'
+                        ? runtime.workspaceDirectory
+                        : (this.options.workspaceDirectory ??
+                          workbench.repositoryDirectory),
                 workspaces,
                 ...(selectedRuntime(workbench).docker?.engine
                     ? {

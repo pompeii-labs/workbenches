@@ -4,6 +4,8 @@ import type { ResolvedWorkbench } from '../../types.js';
 import type { RunnerContext } from '../context/files.js';
 import type { RunnerContextStaging } from '../context/stage.js';
 import type { RunnerFiles } from '../types.js';
+import { OpenCodeEvalConfiguration } from './evalconfiguration.js';
+import { OpenCodeGlobalConfiguration } from './globalconfiguration.js';
 
 /** OpenCode's staged skills, native config, and context, and how to remove them. */
 export class StagedOpenCodeSkills {
@@ -22,10 +24,15 @@ export class StagedOpenCodeSkills {
 
 /** Stages OpenCode skills, native config, and context through `files`. */
 export class OpenCodeSkillStaging {
+    readonly evalConfiguration: OpenCodeEvalConfiguration;
+    readonly globalConfiguration: OpenCodeGlobalConfiguration;
     constructor(
         private readonly files: RunnerFiles,
         private readonly context: RunnerContextStaging
-    ) {}
+    ) {
+        this.evalConfiguration = new OpenCodeEvalConfiguration(files);
+        this.globalConfiguration = new OpenCodeGlobalConfiguration(files);
+    }
 
     async stage(workbench: ResolvedWorkbench): Promise<StagedOpenCodeSkills> {
         const files = this.files;

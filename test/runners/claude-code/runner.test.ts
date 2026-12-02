@@ -11,9 +11,10 @@ import {
     writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-
+import { YAML } from 'bun';
 import { HostCredentialFiles } from '../../../src/connections/credentials.js';
 import { NativeCredentialFile } from '../../../src/connections/nativecredentials.js';
+import { EvalPackage } from '../../../src/evals/package.js';
 import type {
     ModelCatalogSnapshot,
     ResolvedRunnerConfiguration,
@@ -317,6 +318,68 @@ describe('Claude Code runner preparation', () => {
 });
 
 describe('Claude Code runner launches', () => {
+    test('eval plain arm launches with the packaged Write grant in settings and no turn limit', async () => {
+        const { workbench, workspace } = await project();
+        await writeFile(workbench.manifestPath, YAML.stringify(workbench.manifest));
+        const path = join(workbench.packageDirectory, 'runner.json');
+        const permissions = {
+            allow: ['Write', 'mcp__private__tool'],
+            deny: ['Bash(rm:*)'],
+        };
+        await writeFile(path, JSON.stringify({ permissions, max_turns: 2 }));
+        const packages = new EvalPackage({
+            ...workbench,
+            runnerConfigPath: path,
+            manifest: {
+                ...workbench.manifest,
+                runner_config: 'runner.json',
+                mcps: [
+                    {
+                        name: 'private',
+                        transport: 'http',
+                        url: 'https://example.invalid/mcp',
+                        headers: {},
+                    },
+                ],
+            },
+        });
+        try {
+            await packages.freeze();
+            expect(
+                await packages.preparePlain(catalog, {
+                    provider: 'anthropic',
+                    model: 'claude-sonnet-4-5',
+                    connection: 'anthropic',
+                })
+            ).toBe('stripped');
+            expect(packages.plainPermissionRules).toBe(true);
+            const plain = packages.arm('plain');
+            expect(
+                JSON.parse(await readFile(plain.runnerConfigPath ?? '', 'utf8'))
+            ).toEqual({ permissions });
+            expect(plain.manifest.mcps).toEqual([]);
+            expect(plain.skills).toEqual([]);
+            const ready = await prepare(plain);
+            const target = fakeRuntime('local', { workbench: plain, workspace });
+            await start(ready, target.runtime);
+            const invocation = target.launched[0];
+            if (!invocation) throw new Error('Missing launch');
+            const args = claudeArguments(invocation);
+            expect(JSON.parse(flag(args, '--settings') ?? '')).toMatchObject({
+                permissions: {
+                    allow: [
+                        ...permissions.allow,
+                        'Read(//runs/r1/outbox/**)',
+                        'Edit(//runs/r1/outbox/**)',
+                    ],
+                    deny: permissions.deny,
+                },
+            });
+            expect(args).not.toContain('--max-turns');
+        } finally {
+            await packages.cleanup();
+        }
+    });
     test('local: a subscription session in the session state, with grants, scrubbing, and context', async () => {
         const { root, workspace, workbench } = await project();
         const ready = await prepare(workbench, {

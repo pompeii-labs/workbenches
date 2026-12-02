@@ -225,7 +225,7 @@ async function fixtureReference(home: string): Promise<ResolvedWorkbenchReferenc
         writeFile(join(packageDirectory, 'instructions.md'), '# Fixture\n'),
     ]);
     return {
-        workspaceDirectory: '/workspace',
+        workspaceDirectory: repository,
         cleanup: async () => {},
         workbench: {
             repositoryDirectory: repository,

@@ -10,6 +10,10 @@ A Workbench is not an agent. It does not define a DAG, workflow, user interface,
 
 The host-facing runner boundary is defined separately by [`docs/EXECUTION.md`](docs/EXECUTION.md). A run is a managed, potentially interactive session; the Workbench format still does not own its presentation or orchestration.
 
+## Scope
+
+Evaluations are a separate format, defined in [EVALS.md](EVALS.md). Their `eval.yml` uses `spec: 1`; eval authoring and grade results do not change the manifest specification.
+
 ## Repository layout
 
 ```text

@@ -155,7 +155,10 @@ export class InteractiveRun {
                         : {}),
                 },
                 runtime: selectedRuntime(workbench).name,
-                workspace: this.options.resolved.workspaceDirectory,
+                workspace:
+                    preparedRuntime.name === 'local'
+                        ? preparedRuntime.workspaceDirectory
+                        : this.options.resolved.workspaceDirectory,
                 ...(this.options.interactive ? { interactive: true } : {}),
                 workspaces: this.options.workspaces ?? [],
                 ...(selectedRuntime(workbench).docker?.engine

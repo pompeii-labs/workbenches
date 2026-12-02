@@ -17,6 +17,29 @@ export {
     type RunnerConnectionSelection,
     type StoredRunnerConnection,
 } from './connections/index.js';
+export { EvalCheck } from './evals/check.js';
+export type {
+    EvalArm,
+    EvalCase,
+    EvalDefinition,
+    EvalRubric,
+    EvalSplit,
+    JudgeCriterion,
+} from './evals/contracts.js';
+export { WorkbenchError } from './evals/error.js';
+export { EvalFormat } from './evals/format.js';
+export { type EvalVerdict, GradeResult } from './evals/grade.js';
+export {
+    EvalJudge,
+    type JudgeConnection,
+    type JudgeInput,
+    type JudgeReply,
+    type JudgeResult,
+} from './evals/judge.js';
+export { EvalJudgeFailure } from './evals/judgefailure.js';
+export { EvalReport, type EvalStatistics } from './evals/report.js';
+export type { EvalCalibrationResult, EvalPin, EvalTrial } from './evals/result.js';
+export { type EvalSelection, EvalSuite, type EvalTrialHost } from './evals/suite.js';
 export {
     ModelCatalog,
     type ModelCatalogFetch,

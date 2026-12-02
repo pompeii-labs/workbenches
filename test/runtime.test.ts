@@ -17,7 +17,7 @@ import {
 import { LocalRuntime } from '../src/runtimes/local.js';
 import type { ResolvedWorkbench } from '../src/types.js';
 import { NodeHost } from '../src/workbench/host.js';
-import { runtimeProviderContract } from './runtime-provider-contract.js';
+import { RuntimeProviderContract } from './runtime-provider-contract.js';
 
 const instructionDirectory = await mkdtemp(join(tmpdir(), 'runtime-instructions-'));
 const instructionsPath = join(instructionDirectory, 'instructions.md');
@@ -27,7 +27,7 @@ afterAll(() => rm(instructionDirectory, { recursive: true, force: true }));
 const fixture = workbench();
 const request = {
     workbench: fixture,
-    workspaceDirectory: '/workspace',
+    workspaceDirectory: instructionDirectory,
     environment: { PATH: '/bin' },
     runner: { executable: 'opencode', standardInput: false },
     assets: [
@@ -110,7 +110,7 @@ describe('local runtime provider contract', () => {
         }
     }, 6_000);
 
-    runtimeProviderContract({
+    new RuntimeProviderContract({
         request,
         createProvider: () =>
             new LocalRuntimeProvider({
@@ -123,7 +123,7 @@ describe('local runtime provider contract', () => {
                     },
                 }),
             }),
-    });
+    }).register();
 
     test("checks the runner contract's executable on the host", async () => {
         const looked: string[] = [];
@@ -296,7 +296,7 @@ describe('local runtime provider contract', () => {
         await expect(
             new RuntimeSmoke({
                 workbench: fixture,
-                workspaceDirectory: '/target',
+                workspaceDirectory: instructionDirectory,
                 environment: { OPENROUTER_API_KEY: 'fixture-openrouter-key' },
                 registry,
             }).check()

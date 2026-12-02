@@ -1,0 +1,33 @@
+#!/usr/bin/env bun
+import { writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+if (process.argv.includes('--version')) {
+    process.stdout.write('0.84.3\n');
+    process.exit(0);
+}
+if (process.argv.includes('--list-models')) {
+    process.stdout.write('provider model\nopenai gpt-5.6-terra\nopenai custom-native\n');
+    process.exit(0);
+}
+if (!process.argv.includes('rpc')) process.exit(1);
+const emit = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const input = createInterface({ input: process.stdin });
+input.on('line', (line) => {
+    const command = JSON.parse(line);
+    emit({ id: command.id, type: 'response', command: command.type, success: true, ...(command.type === 'get_state' ? { data: { sessionId: 'fixture' } } : {}) });
+    if (command.type !== 'prompt') return;
+    const judging = typeof command.message === 'string' && command.message.startsWith('Grade the supplied material');
+    if (!judging) {
+        writeFileSync('greeting.txt', 'Hello\n');
+        if (typeof command.message === 'string' && command.message.includes('Write summary.txt')) writeFileSync('summary.txt', 'Small changes are easier to review because they focus on one outcome.\n');
+        if (typeof command.message === 'string' && command.message.includes('Write a large file')) writeFileSync('large.txt', 'x'.repeat(220000));
+    }
+    const text = judging ? JSON.stringify({ verdicts: [{ id: 'clarity', score: 0.9, reason: 'Clear explanation' }] }) : 'Created the greeting.';
+    emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: text } });
+    emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', usage: { input: 100, output: 20, totalTokens: 120, cost: { total: 0.01 } } } });
+    emit({ type: 'turn_end', message: { stopReason: 'completed' } });
+    emit({ type: 'agent_end', messages: [] });
+    emit({ type: 'agent_settled', aborted: false });
+});
+input.on('close', () => process.exit(0));

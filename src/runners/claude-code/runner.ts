@@ -55,6 +55,7 @@ export interface ClaudeCodeRunnerDependencies {
 }
 
 export class ClaudeCodeRunner extends Runner {
+    override readonly evalConfiguration;
     readonly name = 'claude-code';
     readonly displayName = 'Claude Code';
     readonly session: ClaudeCodeSessionAdapter;
@@ -85,6 +86,7 @@ export class ClaudeCodeRunner extends Runner {
 
     constructor(private readonly dependencies: ClaudeCodeRunnerDependencies) {
         super();
+        this.evalConfiguration = dependencies.config.evalConfiguration;
         // A session started without a runtime runs on this host.
         this.session = new ClaudeCodeSessionAdapter({
             openRouter: dependencies.openRouter,

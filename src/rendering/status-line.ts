@@ -121,7 +121,7 @@ interface Palette {
     shade: (code: number) => Style;
 }
 
-function palette(color: boolean): Palette {
+export function palette(color: boolean): Palette {
     const wrap =
         (open: string, close = '\u001b[0m'): Style =>
         (value) =>

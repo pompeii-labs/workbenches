@@ -1,10 +1,10 @@
 import { join } from 'node:path';
-
 import type { ResolvedWorkbench, WorkbenchWorkspaceBinding } from '../../types.js';
 import type { RunnerContext } from '../context/files.js';
 import type { RunnerContextStaging } from '../context/stage.js';
 import { mcpServers } from '../mcp.js';
 import type { RunnerFiles } from '../types.js';
+import { ClaudeCodeEvalConfiguration } from './evalconfiguration.js';
 import {
     type RepositoryInstructionSource,
     RepositoryInstructions,
@@ -90,6 +90,7 @@ export class StagedClaudeCodeConfig {
  * person's own `~/.claude` never applies.
  */
 export class ClaudeCodeConfigStaging {
+    readonly evalConfiguration: ClaudeCodeEvalConfiguration;
     private readonly repository: RepositoryInstructions;
 
     constructor(
@@ -98,6 +99,7 @@ export class ClaudeCodeConfigStaging {
         source: RepositoryInstructionSource
     ) {
         this.repository = new RepositoryInstructions(source);
+        this.evalConfiguration = new ClaudeCodeEvalConfiguration(files);
     }
 
     /** Stages a fresh config directory. */

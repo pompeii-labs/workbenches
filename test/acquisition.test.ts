@@ -882,6 +882,7 @@ async function lifecycleRegistry(packagePath: string) {
                             id: 'version-id',
                             version: '0.1.0',
                             digest,
+                            evals_digest: null,
                             ...(state.imageBuild
                                 ? { image_build: state.imageBuild }
                                 : {}),

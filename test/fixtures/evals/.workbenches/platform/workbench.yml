@@ -1,0 +1,11 @@
+spec: 1
+name: platform-eval-example
+version: 1.0.0
+description: Plain image selection for image-based evaluations.
+runner: pi
+model:
+  id: openai/gpt-5.6-terra
+instructions: instructions.md
+runtimes:
+  docker:
+    image: images.workbenches.dev/base/pi:1.0.0

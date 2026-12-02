@@ -121,6 +121,14 @@ class HumanEventRenderer implements EventRenderer {
 
     render(event: WorkbenchEvent): void {
         const colors = this.colors;
+        if (event.type === 'runner.event') {
+            const message = text(event.data, 'message');
+            if (text(event.data, 'native_type') === 'warning' && message) {
+                this.endAnswer();
+                this.stdout(`  ${colors.yellow('!')} ${colors.yellow(message)}\n`);
+            }
+            return;
+        }
         if (event.type === 'run.started') {
             this.workspace = text(event.data, 'workspace');
             const name = text(event.data, 'workbench') || 'Workbench';

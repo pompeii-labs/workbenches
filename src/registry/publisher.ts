@@ -1,5 +1,8 @@
 import { WorkbenchPackage } from '../catalog/index.js';
+import type { SnapshotFile } from '../catalog/types.js';
+import { WorkbenchError } from '../evals/error.js';
 import type { ResolvedWorkbench } from '../types.js';
+import { PackagePartition } from '../workbench/packagepartition.js';
 import type { RegistryAccount } from './account-store.js';
 import { RegistryAccountStore } from './account-store.js';
 import type {
@@ -50,7 +53,7 @@ export class RegistryPublisher {
         workbench: ResolvedWorkbench,
         options: { slug?: string; progress?: (message: string) => void } = {}
     ): Promise<RegistryPushedVersion> {
-        const { slug, files, digest } = await RegistryPublisher.pack(
+        const { slug, files, digest, evalsDigest } = await RegistryPublisher.pack(
             account,
             workbench,
             options
@@ -67,6 +70,7 @@ export class RegistryPublisher {
                 id?: string;
                 version?: string;
                 digest?: string;
+                evals_digest?: string | null;
                 image_build?: unknown;
             };
         }>('/v1/versions', {
@@ -77,6 +81,10 @@ export class RegistryPublisher {
                 organization_id: account.organizationId,
                 slug,
                 package: files,
+                // The registry's digest fields are bare hex.
+                ...(evalsDigest
+                    ? { evals_digest: evalsDigest.replace(/^sha256:/, '') }
+                    : {}),
             },
         });
         const stored = response.workbench;
@@ -92,8 +100,18 @@ export class RegistryPublisher {
         ) {
             throw new Error('The registry returned a malformed version record');
         }
-        if (RegistryPublisher.prefixed(version.digest) !== digest) {
-            throw new Error('The registry returned a different package digest');
+        if (
+            RegistryPublisher.prefixed(version.digest) !== digest ||
+            (evalsDigest
+                ? typeof version.evals_digest !== 'string' ||
+                  RegistryPublisher.prefixed(version.evals_digest) !== evalsDigest
+                : // A registry that predates eval sets omits the field.
+                  version.evals_digest != null)
+        ) {
+            throw new WorkbenchError(
+                'REGISTRY_DIGEST_MISMATCH',
+                'The registry returned a different package digest'
+            );
         }
         const build = version.image_build;
         let imageBuild: RegistryPushedVersion['imageBuild'];
@@ -371,20 +389,25 @@ export class RegistryPublisher {
         }
         options.progress?.(`Preparing ${account.slug}/${slug}`);
         const files = await new WorkbenchPackage(workbench).files();
-        const total = files.reduce((bytes, file) => bytes + file.bytes.byteLength, 0);
-        if (files.length > 256) {
-            throw new Error('Workbench package exceeds 256 files');
-        }
-        if (total > 10 * 1024 * 1024) {
-            throw new Error('Workbench package exceeds 10485760 bytes');
-        }
-        const oversized = files.find((file) => file.bytes.byteLength > 2 * 1024 * 1024);
-        if (oversized) {
-            throw new Error(`Workbench package file is too large: ${oversized.path}`);
-        }
+        const partition = new PackagePartition(files);
+        RegistryPublisher.limit(
+            partition.content,
+            'Workbench package',
+            256,
+            10_485_760
+        );
+        RegistryPublisher.limit(
+            partition.evals,
+            'Workbench eval set',
+            2_000,
+            10_485_760
+        );
         return {
             slug,
-            digest: WorkbenchPackage.digest(files),
+            digest: WorkbenchPackage.digest(partition.content),
+            evalsDigest: partition.evals.length
+                ? WorkbenchPackage.digest(partition.evals)
+                : undefined,
             files: {
                 format: 1,
                 files: files.map((file) => ({
@@ -394,6 +417,30 @@ export class RegistryPublisher {
                 })),
             },
         };
+    }
+
+    private static limit(
+        files: SnapshotFile[],
+        label: string,
+        count: number,
+        bytes: number
+    ): void {
+        if (files.length > count)
+            throw new WorkbenchError(
+                'REGISTRY_FILE_LIMIT',
+                `${label} exceeds ${count} files`
+            );
+        if (files.reduce((total, file) => total + file.bytes.byteLength, 0) > bytes)
+            throw new WorkbenchError(
+                'REGISTRY_BYTE_LIMIT',
+                `${label} exceeds ${bytes} bytes`
+            );
+        const oversized = files.find((file) => file.bytes.byteLength > 2 * 1024 * 1024);
+        if (oversized)
+            throw new WorkbenchError(
+                'REGISTRY_FILE_SIZE_LIMIT',
+                `${label} file is too large: ${oversized.path}`
+            );
     }
 
     private static prefixed(digest: string): string {

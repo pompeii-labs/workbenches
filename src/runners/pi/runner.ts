@@ -25,6 +25,7 @@ import {
 } from './invocation.js';
 
 export class PiRunner extends Runner {
+    override readonly evalConfiguration;
     readonly name = 'pi';
     readonly displayName = 'Pi';
     readonly session: PiSessionAdapter;
@@ -47,6 +48,7 @@ export class PiRunner extends Runner {
         private readonly catalog: () => ModelCatalogSnapshot
     ) {
         super();
+        this.evalConfiguration = config.evalConfiguration;
         this.session = new PiSessionAdapter({ config });
     }
 

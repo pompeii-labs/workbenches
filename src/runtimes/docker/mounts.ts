@@ -16,6 +16,7 @@ interface DockerMount {
 
 export class DockerMountPlan {
     private readonly mounts: DockerMount[];
+    private readonly stagedFiles = new Set<string>();
 
     constructor(
         private readonly request: RuntimePrepareRequest,
@@ -23,6 +24,9 @@ export class DockerMountPlan {
     ) {
         const workspace = resolve(request.workspaceDirectory);
         const packageDirectory = resolve(request.workbench.packageDirectory);
+        const originalPackageDirectory = resolve(
+            request.workbench.originalPackageDirectory ?? packageDirectory
+        );
         const unique = new Map<string, DockerMount>();
         for (const asset of request.assets) {
             const hostPath = resolve(asset.path);
@@ -68,14 +72,14 @@ export class DockerMountPlan {
         const primary = this.mounts.find((mount) => mount.hostPath === workspace);
         if (
             primary &&
-            packageDirectory !== workspace &&
-            contains(workspace, packageDirectory)
+            originalPackageDirectory !== workspace &&
+            contains(workspace, originalPackageDirectory)
         ) {
             this.mounts.push({
                 hostPath: packageDirectory,
                 runtimePath: join(
                     primary.runtimePath,
-                    relative(workspace, packageDirectory)
+                    relative(workspace, originalPackageDirectory)
                 ),
                 access: 'read-only',
                 translate: false,
@@ -96,6 +100,35 @@ export class DockerMountPlan {
                 throw new Error('Runtime asset paths must not contain colons');
             }
         }
+    }
+
+    async stageFiles(directory: string): Promise<string> {
+        const details = await stat(directory);
+        if (!details.isDirectory()) throw new Error('Staged files must be a directory');
+        const runtimePath = join(
+            this.pathFor(this.request.workspaceDirectory),
+            '.git',
+            `workbench-grading-${crypto.randomUUID()}`
+        );
+        this.mounts.push({
+            hostPath: resolve(directory),
+            runtimePath,
+            access: 'read-only',
+        });
+        this.stagedFiles.add(runtimePath);
+        try {
+            await this.verify();
+        } catch (error) {
+            await this.releaseFiles(runtimePath);
+            throw error;
+        }
+        return runtimePath;
+    }
+
+    async releaseFiles(directory: string): Promise<void> {
+        if (!this.stagedFiles.delete(directory)) return;
+        const index = this.mounts.findIndex((mount) => mount.runtimePath === directory);
+        if (index >= 0) this.mounts.splice(index, 1);
     }
 
     pathFor(hostPath: string): string {

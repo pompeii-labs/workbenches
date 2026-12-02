@@ -1,12 +1,26 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+    mkdir,
+    mkdtemp,
+    readFile,
+    readlink,
+    rm,
+    stat,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { NativeCredentialFile } from '../src/connections/nativecredentials.js';
 import { Connection } from '../src/database/connection.js';
+import { EvalCheck } from '../src/evals/check.js';
+import { EvalFinishedWorkspace } from '../src/evals/finished.js';
+import { EvalGradingRuntime } from '../src/evals/grading.js';
+import { EvalWorkspace } from '../src/evals/workspace.js';
 import { RunnerRegistry } from '../src/runners/registry.js';
 import { InteractiveRun, RunStore, type WorkbenchEvent } from '../src/runs/index.js';
+import type { PreparedRuntime } from '../src/runtimes/contracts.js';
 import { DockerClient } from '../src/runtimes/docker/client.js';
 import { DockerCredentialVolume } from '../src/runtimes/docker/credentials.js';
 import {
@@ -56,6 +70,132 @@ async function removeTemporaryDirectory(directory: string): Promise<void> {
 }
 
 describe('Docker runtime end-to-end', () => {
+    dockerTest(
+        'grades a handed-off workspace and dependency link with noexec tmp',
+        async () => {
+            activateModelCatalogFixture();
+            const fixture = await createFixture();
+            const workbench = {
+                ...fixture.workbench,
+                manifest: {
+                    ...fixture.workbench.manifest,
+                    runner: 'opencode',
+                    image: 'images.workbenches.dev/base/opencode-bun:1.0.0',
+                },
+            };
+            const harness = RunnerRegistry.standard().resolve(
+                workbench.manifest.runner
+            );
+            const provider = new DockerRuntimeProvider({ host: new NodeHost() });
+            const attempt = new EvalWorkspace();
+            const finished = new EvalFinishedWorkspace();
+            const workspace = new EvalWorkspace();
+            const grading = new EvalGradingRuntime(provider);
+            let source: PreparedRuntime | undefined;
+            const before = await workbenchContainers();
+            try {
+                const starting = await attempt.create();
+                await mkdir(join(starting, 'node_modules/.bin'), { recursive: true });
+                await mkdir(join(starting, 'node_modules/tool'));
+                await writeFile(
+                    join(starting, 'node_modules/tool/bin.sh'),
+                    '#!/bin/sh\nprintf "tool ran\\n" > tool-ran.txt\n',
+                    { mode: 0o755 }
+                );
+                await symlink(
+                    '../tool/bin.sh',
+                    join(starting, 'node_modules/.bin/tool')
+                );
+                source = await provider.prepare({
+                    workbench,
+                    workspaceDirectory: starting,
+                    environment: {},
+                    runner: harness.runtimeContract(),
+                    assets: [
+                        { path: starting, access: 'read-write' },
+                        { path: workbench.packageDirectory, access: 'read-only' },
+                    ],
+                    run: {
+                        id: RunStore.createId(),
+                        scope: RunStore.scope(fixture.root),
+                    },
+                });
+                await source.preflight();
+                const handedOff = await finished.capture(source);
+                await source.cleanup();
+                const graded = await workspace.createFinished(undefined, handedOff);
+                await grading.prepare(
+                    workbench,
+                    graded,
+                    {},
+                    harness.runtimeContract(),
+                    workspace.baselineDirectory
+                );
+                const directory = join(fixture.root, 'evals/train/workspace-tool');
+                const support = join(directory, 'check-files');
+                await mkdir(support, { recursive: true });
+                await writeFile(
+                    join(directory, 'prompt.md'),
+                    'Run the workspace tool.\n'
+                );
+                await writeFile(join(support, 'expected.txt'), 'tool ran\n');
+                const check = join(directory, 'check');
+                await writeFile(
+                    check,
+                    [
+                        '#!/bin/sh',
+                        'set -eu',
+                        'probe=$(mktemp /tmp/workbench-eval-noexec-XXXXXX)',
+                        'trap \'rm -f "$probe"\' EXIT HUP INT TERM',
+                        'printf \'#!/bin/sh\\nexit 0\\n\' > "$probe"',
+                        'chmod 700 "$probe"',
+                        'if "$probe" >/dev/null 2>&1; then exit 1; fi',
+                        'case "$WORKBENCH_EVAL_RESULT" in "$PWD"/.git/*) ;; *) exit 1 ;; esac',
+                        'test -L node_modules/.bin/tool',
+                        './node_modules/.bin/tool',
+                        'test "$(cat tool-ran.txt)" = "$(cat "$(dirname "$0")/check-files/expected.txt")"',
+                        'printf \'{"verdicts":[{"id":"tool","score":1}]}\' > "$WORKBENCH_EVAL_RESULT"',
+                        '',
+                    ].join('\n'),
+                    { mode: 0o755 }
+                );
+                const grade = await new EvalCheck(grading.runtime).run({
+                    name: 'workspace-tool',
+                    split: 'train',
+                    directory,
+                    prompt: 'Run the workspace tool.',
+                    check,
+                    checkFiles: [support],
+                    timeoutMinutes: 1,
+                });
+                expect(grade.passed).toBe(true);
+                expect(grade.verdicts[0]?.id).toBe('tool');
+                expect(await readlink(join(graded, 'node_modules/.bin/tool'))).toBe(
+                    '../tool/bin.sh'
+                );
+                expect(await readFile(join(graded, 'tool-ran.txt'), 'utf8')).toBe(
+                    'tool ran\n'
+                );
+            } finally {
+                try {
+                    await source?.cleanup();
+                } finally {
+                    try {
+                        await grading.cleanup();
+                    } finally {
+                        await Promise.all([
+                            attempt.cleanup(),
+                            finished.cleanup(),
+                            workspace.cleanup(),
+                        ]);
+                        await expectWorkbenchContainers(before);
+                    }
+                }
+            }
+        },
+        5 * 60 * 1000
+    );
+
     dockerTest(
         'provisions Git and GitHub CLI for repository runs without author image setup',
         async () => {

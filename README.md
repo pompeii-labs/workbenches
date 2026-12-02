@@ -10,6 +10,10 @@
 
 A Workbench is a versioned, executable expert environment: the instructions, skills, tools, runtime, harness, and model configuration a project's maintainers use, packaged once. Every compatible run starts prepared instead of rebuilding that context from scratch.
 
+## Evaluate a Workbench
+
+Start with `wb eval init .#core` to scaffold an eval set in a local source package. Run `wb eval <saved-alias> --yes` to compare a Workbench with plain models on packaged cases. Repeat `--vs provider/model` to select models, or use `--no-compare` for Workbench-only trials. `--trials`, `--parallel`, and `--max-cost` override `eval.yml` defaults. Reports show pass rates with Wilson intervals, scores, cost/pass, time, and paired permutation tests with Holm adjustment, with per-trial transcripts beside the result. `--calibrate` checks references and fixtures; rubrics still call the judge. `--json` emits one pinned result document. See [EVALS.md](EVALS.md) for the independent `spec: 1` eval format.
+
 ## Install the skills
 
 The first step is to give your coding agent the Workbench skills. Your agent then installs and drives `wb` for you.
@@ -54,7 +58,7 @@ Models are generalists. Projects are not. Every time a general-purpose agent ent
 | Make it fast | 6 of 10, $0.31 each | **10 of 10, $0.22 each** |
 | All 8 tasks | 20 of 40, $10.59 total, $0.53 each | **36 of 40, $10.64 total, $0.30 each** |
 
-Both sides run the same agent (OpenCode 1.18) on the same model (`openai/gpt-5.6-terra`); the only difference is the Workbench. Eight tasks, two per row, five attempts per task and side, identical requests and starting projects, graded by scripts that run the result. Cost per working result includes failed attempts. Lux is our own database. Plain OpenCode was cheaper per working result on two of the eight tasks. Tasks, every failure, caveats, and how to reproduce: [workbenchmarks](https://github.com/pompeii-labs/workbenchmarks/blob/main/METHODOLOGY.md).
+Both sides run the same agent (OpenCode 1.18) on the same model (`openai/gpt-5.6-terra`); the only difference is the Workbench. Eight tasks, two per row, five trials per task and side, identical requests and starting projects, graded by scripts that run the result. Cost per pass includes failed trials. Lux is our own database. Plain OpenCode was cheaper per pass on two of the eight tasks. Tasks, every failure, caveats, and how to reproduce: [workbenchmarks](https://github.com/pompeii-labs/workbenchmarks/blob/main/METHODOLOGY.md).
 
 A Workbench can run in your current directory, inside Docker, in an E2B or Daytona sandbox, or against an isolated GitHub checkout. The package belongs to its author, and the user brings their own model and runtime credentials. Runs execute through the selected harness, not a hosted Workbench agent service. The CLI downloads and caches model-routing metadata; first use requires an internet connection, and subsequent commands can use cached metadata if that service is unavailable.
 

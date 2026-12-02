@@ -113,6 +113,8 @@ export interface ResolvedWorkbenchSkill {
 export interface ResolvedWorkbench {
     manifestPath: string;
     packageDirectory: string;
+    /** The source location hidden by a run-only package copy inside its workspace. */
+    originalPackageDirectory?: string;
     repositoryDirectory: string;
     instructionsPath: string;
     runnerConfigPath?: string;
