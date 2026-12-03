@@ -1,3 +1,4 @@
+import type { NativeSignInRequest } from '../../auth/contracts.js';
 import {
     type ModelCatalogSnapshot,
     ModelRouter,
@@ -20,9 +21,10 @@ import {
     claudeAgentEnvironment,
     claudeAgentUnavailable,
 } from './claudeagent.js';
-import { openCodeConnection, openCodeWorkerSignIn } from './connection.js';
+import { openCodeConnection } from './connection.js';
 import { OpenCodeEventAdapter } from './events.js';
 import { buildOpenCodeInvocation, publicInvocation } from './invocation.js';
+import { OpenCodeSignIn } from './signin.js';
 import type { OpenCodeSkillStaging, StagedOpenCodeSkills } from './skills.js';
 
 export interface OpenCodeRunnerDependencies {
@@ -56,14 +58,19 @@ export class OpenCodeRunner extends Runner {
         }),
     };
     readonly connection = openCodeConnection;
-    /** The login lands in the data home, which on a worker is the member's directory. */
-    override readonly workerSignIn = openCodeWorkerSignIn;
+    override readonly signIn = (request: NativeSignInRequest) =>
+        this.signInDriver.start(request);
+    private readonly signInDriver: OpenCodeSignIn;
     private readonly skills: OpenCodeSkillStaging;
     private readonly catalog: () => ModelCatalogSnapshot;
 
     constructor(dependencies: OpenCodeRunnerDependencies) {
         super();
         this.skills = dependencies.skills;
+        this.signInDriver = new OpenCodeSignIn(
+            dependencies.session?.fetch ?? fetch,
+            dependencies.session?.password
+        );
         this.catalog = dependencies.catalog;
         this.session = new OpenCodeSessionAdapter({
             ...dependencies.session,
@@ -71,16 +78,12 @@ export class OpenCodeRunner extends Runner {
         });
     }
 
-    async prepare(
-        workbench: ResolvedWorkbench,
-        environment: Record<string, string | undefined> = {}
-    ): Promise<PreparedRunner> {
+    async prepare(workbench: ResolvedWorkbench): Promise<PreparedRunner> {
         return PreparedOpenCodeRunner.create(
             workbench,
             this.session,
             this.skills,
-            this.catalog(),
-            environment.CLAUDE_CODE_OAUTH_TOKEN
+            this.catalog()
         );
     }
 }
@@ -95,18 +98,14 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
     readonly #staged: StagedOpenCodeSkills;
     readonly #session: OpenCodeSessionAdapter;
     readonly #router: ModelRouter;
-    /** A `claude setup-token` subscription token from the host, only for the Claude Agent route. */
-    readonly #claudeToken: string | undefined;
 
     private constructor(options: {
         workbench: ResolvedWorkbench;
         staged: StagedOpenCodeSkills;
         session: OpenCodeSessionAdapter;
         catalog: ModelCatalogSnapshot;
-        claudeToken: string | undefined;
     }) {
         this.#router = new ModelRouter(options.catalog);
-        this.#claudeToken = options.claudeToken;
         this.#workbench = options.workbench;
         this.#staged = options.staged;
         this.#session = options.session;
@@ -117,15 +116,13 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
         workbench: ResolvedWorkbench,
         session: OpenCodeSessionAdapter,
         skills: OpenCodeSkillStaging,
-        catalog: ModelCatalogSnapshot,
-        claudeToken?: string
+        catalog: ModelCatalogSnapshot
     ): Promise<PreparedOpenCodeRunner> {
         return new PreparedOpenCodeRunner({
             workbench,
             staged: await skills.stage(workbench),
             session,
             catalog,
-            claudeToken,
         });
     }
 
@@ -151,9 +148,11 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
 
     native(runtime: PreparedRuntime, command: string[]): RunnerInvocation {
         // Claude Code's own probe reads the login the Claude Agent route uses.
-        const environment = sameCommand(command, claudeCodeConnection.probe.command)
-            ? claudeAgentEnvironment(runtime.environment, runtime, this.#claudeToken)
-            : runtime.environment;
+        const environment =
+            command[0] === 'claude' ||
+            sameCommand(command, claudeCodeConnection.probe.command)
+                ? claudeAgentEnvironment(runtime.environment, runtime)
+                : runtime.environment;
         return {
             command,
             cwd: runtime.workspaceDirectory,
@@ -189,14 +188,11 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
                 environment: this.#routeEnvironment(runtime, options.configuration),
                 configuration: options.configuration,
                 host: options.host,
-                ...(options.authentication
-                    ? { authentication: options.authentication }
-                    : {}),
                 ...(options.session ? { session: options.session } : {}),
             },
             {
                 // Cloud proxy setup and cold native session loading share this
-                nativeDatabase: runtime.name === 'local',
+                nativeDatabase: runtime.name === 'local' || runtime.name === 'docker',
                 ...(runtime.name !== 'local' && runtime.credentials
                     ? { credentials: runtime.credentials }
                     : {}),
@@ -248,7 +244,7 @@ export class PreparedOpenCodeRunner implements PreparedRunner {
         if (configuration.nativeProvider !== CLAUDE_AGENT_PROVIDER) return environment;
         const unavailable = claudeAgentUnavailable(runtime.name);
         if (unavailable) throw new Error(unavailable);
-        return claudeAgentEnvironment(environment, runtime, this.#claudeToken);
+        return claudeAgentEnvironment(environment, runtime);
     }
 }
 

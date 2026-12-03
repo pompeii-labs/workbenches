@@ -14,7 +14,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AuthenticationRequiredError } from '../src/connections/error.js';
+import { AuthenticationRequiredError } from '../src/auth/error.js';
+import { AuthKeys } from '../src/auth/keys.js';
 import { Connection } from '../src/database/connection.js';
 import { RowReader } from '../src/database/rows.js';
 import { OutcomeStore } from '../src/outcomes/store.js';
@@ -722,7 +723,7 @@ describe('CLI integration', () => {
 
         const run = await executeCli(['run', '--help']);
         expect(run.code).toBe(0);
-        expect(run.stdout).toContain('--connection=<connection>');
+        expect(run.stdout).toContain('--auth=<auth>');
         expect(run.stdout).toContain('--env-file=<path>');
         expect(run.stdout).toContain('--env=<NAME=value>');
         expect(run.stdout).toContain('--workspace=<NAME=path>');
@@ -732,7 +733,7 @@ describe('CLI integration', () => {
 
         const resume = await executeCli(['resume', '--help']);
         expect(resume.code).toBe(0);
-        expect(resume.stdout).toContain('--connection=<connection>');
+        expect(resume.stdout).toContain('--auth=<auth>');
     });
 
     test('rejects retired commands and the project option without cloud execution', async () => {
@@ -806,90 +807,187 @@ describe('CLI integration', () => {
         expect(await open(home).runs.list()).toHaveLength(1);
     });
 
-    test('requests a runtime directly instead of requiring a saved Workbench', async () => {
+    test('refuses the removed command', async () => {
         const result = await executeCli(['connect']);
 
         expect(result.code).toBe(1);
-        expect(result.stderr).toContain(
-            'wb connect requires --runtime in a non-interactive terminal'
-        );
+        expect(result.stderr).toContain('Unknown command: connect');
         expect(result.stderr).not.toContain('saved Workbenches');
     });
 
-    test('rejects providers unsupported by the selected harness before preparing a runtime', async () => {
-        const result = await executeCli([
-            'connect',
-            '--runtime',
-            'docker',
-            '--harness',
-            'pi',
-            '--provider',
-            'wafer.ai',
-            '--method',
-            'api-key',
+    test('saves and removes a local key without printing its value', async () => {
+        const home = await temporaryDirectory('workbench-auth-key-');
+        // An inherited key would be reported ahead of the saved one.
+        const environment = withoutProviderKeys({ WORKBENCH_HOME: home });
+        const saved = await stdinCli(
+            ['auth', 'key', 'openrouter', '--stdin'],
+            environment,
+            'placeholder-private-key\n'
+        );
+        expect(saved.code).toBe(0);
+        expect(saved.stdout).toBe('Saved OPENROUTER_API_KEY\n');
+        expect(`${saved.stdout}${saved.stderr}`).not.toContain(
+            'placeholder-private-key'
+        );
+        const status = await executeCli(['auth', 'status', '--json'], environment);
+        expect(status.code).toBe(0);
+        expect(savedKeys(status.stdout)).toEqual([
+            { provider: 'openrouter', source: 'saved', sandbox: false },
         ]);
-
-        expect(result.code).toBe(1);
-        expect(result.stderr).toContain('Invalid --provider value wafer.ai');
-        expect(result.stderr).not.toContain('Docker daemon');
-        expect(result.stderr).not.toContain('Path is not staged');
+        expect(status.stdout).not.toContain('placeholder-private-key');
+        expect((await stat(join(home, 'auth.secrets.json'))).mode & 0o777).toBe(0o600);
+        const removed = await executeCli(
+            ['auth', 'key', 'openrouter', '--remove'],
+            environment
+        );
+        expect(removed.code).toBe(0);
+        expect(
+            savedKeys(
+                (await executeCli(['auth', 'status', '--json'], environment)).stdout
+            )
+        ).toEqual([]);
     });
 
-    test('exits 3 without a credential and keeps the previous E2B default', async () => {
-        const home = await temporaryDirectory('workbench-connect-config-');
-        const previous = {
-            version: 4,
-            connections: [
-                {
-                    runner: 'opencode',
-                    runtime: 'e2b',
-                    provider: 'openrouter',
-                    native_provider: 'openrouter',
-                    authentication_method: 'native',
-                    method: 'native',
-                    updated_at: '2026-01-01T00:00:00.000Z',
-                },
+    for (const [provider, variable] of [
+        ['e2b', 'E2B_API_KEY'],
+        ['daytona', 'DAYTONA_API_KEY'],
+    ] as const) {
+        test(`saves, reports, and removes the ${provider} provisioning key in the shared store`, async () => {
+            const home = await temporaryDirectory('workbench-provisioning-key-');
+            const environment = { WORKBENCH_HOME: home };
+            const saved = await stdinCli(
+                ['auth', 'key', provider, '--stdin'],
+                environment,
+                'placeholder-provisioning-key\n'
+            );
+            expect(saved.code).toBe(0);
+            expect(saved.stdout).toBe(`Saved ${variable}\n`);
+            const status = await executeCli(['auth', 'status', '--json'], environment);
+            expect(status.code).toBe(0);
+            expect(savedKeys(status.stdout)).toEqual([
+                { provider, source: 'saved', sandbox: true },
+            ]);
+            expect(`${saved.stdout}${saved.stderr}${status.stdout}`).not.toContain(
+                'placeholder-provisioning-key'
+            );
+            expect(
+                JSON.parse(await readFile(join(home, 'auth.secrets.json'), 'utf8'))
+            ).toEqual({
+                version: 1,
+                keys: { [variable]: 'placeholder-provisioning-key' },
+            });
+            const removed = await executeCli(
+                ['auth', 'key', provider, '--remove'],
+                environment
+            );
+            expect(removed.code).toBe(0);
+            expect(
+                savedKeys(
+                    (await executeCli(['auth', 'status', '--json'], environment)).stdout
+                )
+            ).toEqual([]);
+        });
+    }
+
+    test('rejects unknown providers and incompatible key arguments before reading input', async () => {
+        const home = await temporaryDirectory('workbench-auth-args-');
+        for (const [args, message] of [
+            [['auth', 'key', 'unknown-provider', '--stdin'], 'Unknown model provider'],
+            [['auth', 'key', 'constructor', '--stdin'], 'Unknown model provider'],
+            [
+                ['auth', 'key', 'openrouter', '--remove', '--stdin'],
+                '--stdin and --remove',
             ],
-        };
-        await writeFile(
-            join(home, 'connections.json'),
-            `${JSON.stringify(previous, null, 2)}\n`
-        );
+            [
+                ['auth', 'status', '--runtime', 'local'],
+                '--runtime requires a Workbench',
+            ],
+            [['run', '--auth='], '--auth requires native or a provider'],
+            [['resume', '--auth', '--json'], '--auth requires native or a provider'],
+            [['send', '--auth'], '--auth requires native or a provider'],
+        ] as const) {
+            const result = await executeCli([...args], { WORKBENCH_HOME: home });
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain(message);
+        }
+    });
+
+    test('rejects retired authentication options on every command before touching state', async () => {
+        const retired = `--${'connection'}`;
+        for (const command of ['run', 'resume', 'send', 'view', 'auth']) {
+            const result = await executeCli([command, retired, 'openai']);
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain('Unknown');
+            expect(result.stderr).toContain(`option: ${retired}`);
+        }
+    });
+
+    test('auth status resolves a Workbench without requiring task workspace bindings', async () => {
+        const fixture = await createFixture({
+            workspaces: { api: { required: true, access: 'read-only' } },
+        });
+        const bin = await fakeBin();
         const result = await executeCli(
             [
-                'connect',
+                'auth',
+                'status',
+                fixture.packageDirectory,
                 '--runtime',
-                'e2b',
-                '--harness',
-                'opencode',
-                '--provider',
-                'openai',
-                '--method',
-                'chatgpt',
+                'local',
+                '--json',
             ],
             {
-                ...(await fakeUserHome()),
-                WORKBENCH_HOME: home,
-                PATH: '/usr/bin:/bin',
-                E2B_API_KEY: '',
-                OPENAI_API_KEY: '',
+                PATH: `${bin}:${process.env.PATH}`,
+                OPENAI_API_KEY: 'placeholder-maker-key',
             }
         );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({
+            ready: true,
+            kind: 'key',
+            variable: 'OPENAI_API_KEY',
+            configuration: { provider: 'openai' },
+        });
+        expect(result.stdout).not.toContain('placeholder-maker-key');
+    });
 
-        expect(result.code).toBe(AuthenticationRequiredError.exitCode);
-        expect(result.stdout).toBe('');
-        expect(result.stderr).toContain(
-            'No OpenAI credential is saved for OpenCode in E2B. Run wb connect --runtime e2b --harness opencode --provider openai --method chatgpt in a terminal with OpenCode installed'
-        );
-        expect(result.stderr).toContain('--env-file');
-        expect(result.stderr).not.toContain('Configured');
-        const homeEntries = await readdir(home);
-        expect(homeEntries).not.toContain('runs');
-        expect(homeEntries).not.toContain('runtime-credentials');
-        // The failed connect changed nothing: the earlier OpenRouter default stays.
+    test('a stored provider key satisfies a required binding without entering dry-run output', async () => {
+        const fixture = await createFixture({
+            env: { OPENAI_API_KEY: { required: true } },
+        });
+        const home = await temporaryDirectory('workbench-auth-required-');
+        const bin = await fakeBin();
+        const environment = {
+            WORKBENCH_HOME: home,
+            PATH: `${bin}:${process.env.PATH}`,
+            OPENAI_API_KEY: '',
+        };
         expect(
-            JSON.parse(await readFile(join(home, 'connections.json'), 'utf8'))
-        ).toEqual(previous);
+            (
+                await stdinCli(
+                    ['auth', 'key', 'openai', '--stdin'],
+                    environment,
+                    'placeholder-stored-required-key\n'
+                )
+            ).code
+        ).toBe(0);
+        const result = await executeSavedCli(
+            [
+                'run',
+                fixture.packageDirectory,
+                '--task',
+                'inspect',
+                '--auth',
+                'openai',
+                '--dry-run',
+            ],
+            environment
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout).model_route.provider).toBe('openai');
+        expect(`${result.stdout}${result.stderr}`).not.toContain(
+            'placeholder-stored-required-key'
+        );
     });
 
     test('preflights declared tools before spawning the runner', async () => {
@@ -906,238 +1004,6 @@ describe('CLI integration', () => {
             'Required CLI tool is unavailable: missing-workbench-tool'
         );
         await expect(stat(record)).rejects.toThrow();
-    });
-
-    test('reports a missing local Pi instead of success and saves no default', async () => {
-        const fixture = await createFixture({ runner: 'pi' });
-        const bin = await fakeBin();
-        const home = await temporaryDirectory('workbench-connect-pi-');
-        const result = await executeCli(
-            [
-                'connect',
-                fixture.packageDirectory,
-                '--provider',
-                'openai',
-                '--method',
-                'chatgpt',
-            ],
-            {
-                ...(await fakeUserHome()),
-                PATH: `${bin}:/usr/bin:/bin`,
-                WORKBENCH_HOME: home,
-            }
-        );
-
-        expect(result.code).toBe(1);
-        expect(result.stdout).toBe('');
-        expect(result.stderr).toBe('error: Executable not found in $PATH: "pi"\n');
-        expect(await readdir(home)).not.toContain('connections.json');
-    });
-
-    test('writes a piped model key into the E2B store without printing it or creating a sandbox', async () => {
-        const home = await temporaryDirectory('workbench-connect-e2b-key-');
-        const store = join(home, 'runtime-credentials', 'e2b', 'opencode');
-        await mkdir(join(store, 'opencode'), { recursive: true, mode: 0o700 });
-        await writeFile(
-            join(store, 'opencode', 'auth.json'),
-            '{"anthropic":{"type":"api","key":"fixture-anthropic"}}\n',
-            { mode: 0o600 }
-        );
-        const environment = {
-            ...(await fakeUserHome()),
-            WORKBENCH_HOME: home,
-            PATH: '/usr/bin:/bin',
-            E2B_API_KEY: '',
-            OPENROUTER_API_KEY: '',
-        };
-        const target = [
-            'connect',
-            '--runtime',
-            'e2b',
-            '--harness',
-            'opencode',
-            '--provider',
-            'openrouter',
-        ];
-        const result = await connectCli(
-            [...target, '--stdin'],
-            environment,
-            'fixture-openrouter-secret\n'
-        );
-
-        expect(result.code).toBe(0);
-        expect(result.stdout).toBe('saved\te2b\topencode\topenrouter\n');
-        expect(`${result.stdout}${result.stderr}`).not.toContain(
-            'fixture-openrouter-secret'
-        );
-        const file = join(store, 'opencode', 'auth.json');
-        expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-            anthropic: { type: 'api', key: 'fixture-anthropic' },
-            openrouter: { type: 'api', key: 'fixture-openrouter-secret' },
-        });
-        expect((await stat(file)).mode & 0o777).toBe(0o600);
-        expect((await stat(join(store, 'opencode'))).mode & 0o777).toBe(0o700);
-        expect(await readdir(home)).not.toContain('runs');
-
-        const removed = await executeCli([...target, '--remove'], environment);
-        expect(removed.code).toBe(0);
-        expect(removed.stdout).toBe('removed\te2b\topencode\topenrouter\n');
-        expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-            anthropic: { type: 'api', key: 'fixture-anthropic' },
-        });
-        const verify = await executeCli([...target, '--method', 'native'], environment);
-        expect(verify.code).toBe(AuthenticationRequiredError.exitCode);
-        expect(verify.stderr).toContain(
-            'No OpenRouter credential is saved for OpenCode in E2B. Pass the OpenRouter API key on standard input: wb connect --runtime e2b --harness opencode --provider openrouter --method native --stdin'
-        );
-    });
-
-    test("never copies the runner's own sign-in from this machine", async () => {
-        const home = await temporaryDirectory('workbench-connect-reuse-');
-        const user = await fakeUserHome();
-        const hostFile = join(user.XDG_DATA_HOME, 'opencode', 'auth.json');
-        await mkdir(join(user.XDG_DATA_HOME, 'opencode'), { recursive: true });
-        await writeFile(
-            hostFile,
-            JSON.stringify({
-                openrouter: { type: 'api', key: 'fixture-host-openrouter' },
-            })
-        );
-        const environment = {
-            ...user,
-            WORKBENCH_HOME: home,
-            PATH: '/usr/bin:/bin',
-            OPENROUTER_API_KEY: '',
-        };
-        const target = [
-            'connect',
-            '--runtime',
-            'e2b',
-            '--harness',
-            'opencode',
-            '--provider',
-            'openrouter',
-        ];
-
-        const result = await executeCli(target, environment);
-        expect(result.code).toBe(AuthenticationRequiredError.exitCode);
-        expect(result.stderr).toContain(
-            'Pass the OpenRouter API key on standard input: wb connect --runtime e2b --harness opencode --provider openrouter --method native --stdin'
-        );
-        expect(result.stderr).not.toContain('fixture-host');
-        await expect(stat(join(home, 'runtime-credentials'))).rejects.toThrow();
-        expect(JSON.parse(await readFile(hostFile, 'utf8'))).toHaveProperty(
-            'openrouter'
-        );
-    });
-
-    for (const harness of ['opencode', 'pi', 'claude-code']) {
-        test(`saves, verifies and removes a Daytona model key for ${harness} without a sandbox`, async () => {
-            const home = await temporaryDirectory('workbench-connect-daytona-');
-            const environment = {
-                ...(await fakeUserHome()),
-                WORKBENCH_HOME: home,
-                PATH: '/usr/bin:/bin',
-                DAYTONA_API_KEY: '',
-                OPENROUTER_API_KEY: '',
-            };
-            const target = [
-                'connect',
-                '--runtime',
-                'daytona',
-                '--harness',
-                harness,
-                '--provider',
-                'openrouter',
-            ];
-
-            const missing = await executeCli(target, {
-                ...environment,
-                OPENROUTER_API_KEY: '',
-            });
-            expect(missing.code).toBe(AuthenticationRequiredError.exitCode);
-            expect(missing.stderr).toContain('No OpenRouter credential is saved');
-            expect(missing.stderr).toContain('--stdin');
-            const ready = await executeCli(target, {
-                ...environment,
-                OPENROUTER_API_KEY: 'fixture-openrouter-key',
-            });
-            expect(ready.code).toBe(0);
-            expect(ready.stdout).toBe(`ready\tdaytona\t${harness}\topenrouter\n`);
-            const piped = await connectCli(
-                [...target, '--stdin'],
-                environment,
-                'fixture\n'
-            );
-            expect(piped.code).toBe(0);
-            expect(piped.stdout).toBe(`saved\tdaytona\t${harness}\topenrouter\n`);
-            const verified = await executeCli(target, environment);
-            expect(verified.code).toBe(0);
-            expect(verified.stdout).toBe(`saved\tdaytona\t${harness}\topenrouter\n`);
-            const removed = await executeCli([...target, '--remove'], environment);
-            expect(removed.code).toBe(0);
-            expect(removed.stdout).toBe(`removed\tdaytona\t${harness}\topenrouter\n`);
-            expect((await executeCli(target, environment)).code).toBe(
-                AuthenticationRequiredError.exitCode
-            );
-        });
-    }
-
-    test('verifies local readiness from the environment or names the missing login', async () => {
-        const home = await temporaryDirectory('workbench-connect-local-');
-        const target = [
-            'connect',
-            '--runtime',
-            'local',
-            '--harness',
-            'opencode',
-            '--provider',
-            'openrouter',
-        ];
-        const user = await fakeUserHome();
-        const ready = await executeCli(target, {
-            ...user,
-            WORKBENCH_HOME: home,
-            OPENROUTER_API_KEY: 'fixture-openrouter-key',
-        });
-        expect(ready.code).toBe(0);
-        expect(ready.stdout).toBe('ready\tlocal\topencode\topenrouter\n');
-
-        const missing = await executeCli(target, {
-            ...user,
-            WORKBENCH_HOME: home,
-            OPENROUTER_API_KEY: '',
-        });
-        expect(missing.code).toBe(AuthenticationRequiredError.exitCode);
-        expect(missing.stderr).toContain(
-            'Without a Workbench, wb cannot ask OpenCode which providers it is signed in to, and no OpenRouter key is in the environment. Name a Workbench so its runner can check its own sign-in: wb connect <workbench> --runtime local --provider openrouter --method native, or set OPENROUTER_API_KEY'
-        );
-    });
-
-    test('asks for a Workbench before writing a Docker credential volume', async () => {
-        const home = await temporaryDirectory('workbench-connect-docker-');
-        const result = await executeCli(
-            [
-                'connect',
-                '--runtime',
-                'docker',
-                '--harness',
-                'opencode',
-                '--provider',
-                'openrouter',
-            ],
-            {
-                ...(await fakeUserHome()),
-                WORKBENCH_HOME: home,
-                PATH: '/usr/bin:/bin',
-                OPENROUTER_API_KEY: '',
-            }
-        );
-
-        expect(result.code).toBe(AuthenticationRequiredError.exitCode);
-        expect(result.stderr).toContain(
-            'Run wb connect <workbench> --runtime docker --provider openrouter --method native'
-        );
     });
 
     test('rejects unknown run options without launching the runner', async () => {
@@ -1360,7 +1226,7 @@ describe('CLI integration', () => {
         expect(await storageText(home)).not.toContain(secret);
     });
 
-    test('admits a Claude Code token from an environment file and ends a failed startup with its reason', async () => {
+    test('runs on the login in the login place, never a token, and ends a failed startup with its reason', async () => {
         const fixture = await createFixture({
             runner: 'claude-code',
             model: 'anthropic/claude-sonnet-4-5',
@@ -1378,29 +1244,28 @@ describe('CLI integration', () => {
             PATH: `${bin}:${process.env.PATH}`,
             WB_TEST_RECORD: record,
             WORKBENCH_HOME: home,
+            CLAUDE_CODE_OAUTH_TOKEN: 'fixture-subscription-token',
         });
 
+        // A token, inherited or from an environment file, never signs a run in.
         const signedOut = await executeCli(
-            ['smoke', fixture.packageDirectory],
+            ['smoke', fixture.packageDirectory, '--env-file', environmentFile],
             environment
         );
         expect(signedOut.code).toBe(AuthenticationRequiredError.exitCode);
+
+        // A login in the person's login place does, for every later run.
+        await mkdir(join(home, 'logins', 'claude'), { recursive: true });
+        await writeFile(join(home, 'logins', 'claude', '.credentials.json'), '{}\n');
         const smoked = await executeCli(
-            ['smoke', fixture.packageDirectory, '--env-file', environmentFile],
+            ['smoke', fixture.packageDirectory],
             environment
         );
         expect(smoked.code).toBe(0);
         expect(smoked.stdout).toContain('ready\tfixture-core');
 
         const ran = await executeSavedCli(
-            [
-                'run',
-                fixture.packageDirectory,
-                '--task',
-                'inspect',
-                '--env-file',
-                environmentFile,
-            ],
+            ['run', fixture.packageDirectory, '--task', 'inspect'],
             environment
         );
         expect(ran.code).toBe(0);
@@ -1409,10 +1274,10 @@ describe('CLI integration', () => {
 
         // A `claude` that exits 1 at startup fails the run with its standard error.
         const reason = "cp: setting permissions for 'skills': Permission denied";
-        const failed = await executeCli(
-            ['run', 'fixture-run', '--task', 'inspect', '--env-file', environmentFile],
-            { ...environment, FAKE_CLAUDE_STARTUP_FAILURE: reason }
-        );
+        const failed = await executeCli(['run', 'fixture-run', '--task', 'inspect'], {
+            ...environment,
+            FAKE_CLAUDE_STARTUP_FAILURE: reason,
+        });
         expect(failed.code).toBe(1);
         expect(`${failed.stdout}\n${failed.stderr}`).toContain(reason);
         expect(failed.stderr).not.toContain('worker exited unexpectedly');
@@ -2185,7 +2050,7 @@ describe('CLI integration', () => {
         expect(runId).toMatch(/^wb_[a-z0-9]{20,64}$/);
         expect(commands).toContain('--workdir /workspace');
         expect(commands).toContain('--entrypoint /bin/sh');
-        expect(commands).toContain('workbench-context opencode serve');
+        expect(commands).toContain('exec opencode serve');
         expect(commands).toContain('--env OPENROUTER_API_KEY ');
         expect(commands).not.toContain('--env-file');
         expect(commands).toContain('dev.workbenches.managed=true');
@@ -2950,7 +2815,7 @@ describe('CLI exit 3 for missing credentials', () => {
             workbench: 'fixture-core',
             authentication: { ready: false, authenticated_providers: [] },
         });
-        expect(report.authentication.connect_command).toStartWith('wb connect ');
+        expect(report.authentication.connect_command).toContain('wb auth key');
     });
 
     test('smoke --json reports a failure as an object and exits 1', async () => {
@@ -3026,8 +2891,8 @@ describe('CLI exit 3 for missing credentials', () => {
             .map((line) => JSON.parse(line).authentication.connect_command)
             .toSorted();
         expect(commands).toEqual([
-            `wb connect ${fixture.root}#core --runtime local`,
-            `wb connect ${fixture.root}#second --runtime local`,
+            'Run wb auth signin opencode, or run wb auth key openai',
+            'Run wb auth signin opencode, or run wb auth key openai',
         ]);
     });
 
@@ -3062,7 +2927,7 @@ describe('CLI exit 3 for missing credentials', () => {
         });
     });
 
-    test('run exits 3 in the foreground, detached, and as a dry run', async () => {
+    test('foreground and detached runs pause for authentication while dry runs fail without it', async () => {
         const fixture = await createFixture();
         const home = await temporaryDirectory('run-needs-auth-');
         const bin = await fakeBin();
@@ -3070,28 +2935,62 @@ describe('CLI exit 3 for missing credentials', () => {
             PATH: `${bin}:${process.env.PATH}`,
             WORKBENCH_HOME: home,
         });
-        const foreground = await executeSavedCli(
+        const foreground = await launchSavedCli(
             ['run', fixture.packageDirectory, '--task', 'work', '--json'],
             environment
         );
-        expect(foreground.code).toBe(3);
-        expect(`${foreground.stdout}${foreground.stderr}`).toContain(
-            'No authenticated route is available'
-        );
-        const [run] = await open(home).runs.list();
-        const failed = (await open(home).runs.readEvents(run?.id ?? '')).find(
-            (event) => event.type === 'run.failed'
-        );
-        expect(failed?.data).toMatchObject({
-            code: 'authentication_required',
-            exit_code: 3,
+        const store = open(home).runs;
+        let run = (await store.list())[0];
+        for (let attempt = 0; !run && attempt < 200; attempt++) {
+            await Bun.sleep(10);
+            run = (await store.list())[0];
+        }
+        if (!run) throw new Error('Missing foreground run');
+        const waiting = await open(home).supervision.wait(run, {
+            timeoutMilliseconds: 5000,
         });
+        expect(waiting.state).toBe('needs_auth');
+        new AuthKeys(home).save('OPENAI_API_KEY', 'placeholder-added-key');
+        const request = waiting.pending_requests[0];
+        if (!request) throw new Error('Missing authentication request');
+        await open(home).control.answer(run.id, request.id, 'retry');
+        expect(await foreground.exited).toBe(0);
+        await Promise.all([
+            new Response(foreground.stdout).text(),
+            new Response(foreground.stderr).text(),
+        ]);
+        new AuthKeys(home).remove('OPENAI_API_KEY');
         const detached = await executeCli(
-            ['run', 'fixture-run', '--task', 'work', '--detach'],
+            ['run', 'fixture-run', '--task', 'work', '--detach', '--json'],
             environment
         );
-        expect(detached.code).toBe(3);
-        expect(detached.stderr).toContain('No authenticated route is available');
+        expect(detached.code).toBe(0);
+        const receipt = JSON.parse(detached.stdout);
+        const detachedWait = await executeCli(
+            ['wait', receipt.run_id, '--json', '--timeout', '5'],
+            environment
+        );
+        expect(detachedWait.code).toBe(2);
+        expect(JSON.parse(detachedWait.stdout).state).toBe('needs_auth');
+        const ps = await executeCli(['ps', '--json'], environment);
+        expect(ps.stdout).toContain('"state":"needs_auth"');
+        new AuthKeys(home).save('OPENAI_API_KEY', 'placeholder-added-key');
+        const answered = await executeCli(
+            [
+                'answer',
+                receipt.run_id,
+                JSON.parse(detachedWait.stdout).pending_requests[0].id,
+                'retry',
+                '--json',
+            ],
+            environment
+        );
+        expect(answered.code).toBe(0);
+        await executeCli(
+            ['wait', receipt.run_id, '--json', '--timeout', '5'],
+            environment
+        );
+        new AuthKeys(home).remove('OPENAI_API_KEY');
         const dryRun = await executeCli(
             ['run', 'fixture-run', '--task', 'work', '--dry-run'],
             environment
@@ -3099,7 +2998,7 @@ describe('CLI exit 3 for missing credentials', () => {
         expect(dryRun.code).toBe(3);
     });
 
-    test('resume and send exit 3 when a session needs a connection', async () => {
+    test('resume and send pause when a session needs authentication', async () => {
         const fixture = await createFixture();
         const home = await temporaryDirectory('session-needs-auth-');
         const bin = await fakeBin();
@@ -3115,25 +3014,34 @@ describe('CLI exit 3 for missing credentials', () => {
         const sessionId = JSON.parse(first.stdout.trim().split('\n')[0] ?? '').run_id;
         const environment = withoutProviderKeys(authenticated);
 
-        const resumed = await executeCli(
-            ['resume', sessionId, 'again', '--final'],
-            environment
-        );
-        expect(resumed.code).toBe(3);
-        expect(resumed.stderr).toContain('No authenticated route is available');
-
-        const sent = await executeCli(['send', sessionId, 'again'], environment);
-        expect(sent.code).toBe(3);
-        expect(sent.stderr).toContain('No authenticated route is available');
-
-        const sentJson = await executeCli(
-            ['send', sessionId, 'again', '--json'],
-            environment
-        );
-        expect(sentJson.code).toBe(3);
-        expect(JSON.parse(sentJson.stdout).error).toMatchObject({
-            code: 'authentication_required',
-        });
+        for (const command of ['resume', 'send']) {
+            const result = await executeCli(
+                [
+                    command,
+                    sessionId,
+                    'again',
+                    ...(command === 'resume' ? ['--detach'] : []),
+                    '--json',
+                ],
+                environment
+            );
+            expect(result.code).toBe(0);
+            const receipt = JSON.parse(result.stdout);
+            const run = await open(home).runs.read(receipt.run_id);
+            const waiting = await open(home).supervision.wait(run, {
+                timeoutMilliseconds: 5000,
+            });
+            expect(waiting.state).toBe('needs_auth');
+            new AuthKeys(home).save('OPENAI_API_KEY', 'placeholder-added-key');
+            const request = waiting.pending_requests[0];
+            if (!request) throw new Error('Missing authentication request');
+            await open(home).control.answer(run.id, request.id, 'retry');
+            await open(home).supervision.wait(run, {
+                timeoutMilliseconds: 5000,
+                terminalOnly: true,
+            });
+            new AuthKeys(home).remove('OPENAI_API_KEY');
+        }
     });
 
     test('attach maps stored failures to stable exit codes', async () => {
@@ -3219,7 +3127,7 @@ async function executeCli(
     return { stdout, stderr, code };
 }
 
-/** A throwaway user home, so connect never reads this machine's runner sign-ins. */
+/** A throwaway user home, so tests never read this machine's runner sign-ins. */
 async function fakeUserHome() {
     const home = await temporaryDirectory('workbench-user-home-');
     return {
@@ -3229,7 +3137,7 @@ async function fakeUserHome() {
     };
 }
 
-async function connectCli(
+async function stdinCli(
     arguments_: string[],
     environment: Record<string, string | undefined>,
     input: string
@@ -3423,15 +3331,15 @@ async function createFixture(
                 ? ['tools:', ...options.tools.map((tool) => `  - ${tool}`)]
                 : ['tools: []']),
             'mcps: []',
-            ...(options.env && Object.keys(options.env).length > 0
-                ? [
-                      'env:',
-                      ...Object.entries(options.env).flatMap(([name, requirement]) => [
-                          `  ${name}:`,
-                          `    required: ${requirement.required}`,
-                      ]),
-                  ]
-                : ['env: {}']),
+            'env:',
+            '  WB_TEST_RECORD:',
+            '    required: false',
+            '  FAKE_CLAUDE_STARTUP_FAILURE:',
+            '    required: false',
+            ...Object.entries(options.env ?? {}).flatMap(([name, requirement]) => [
+                `  ${name}:`,
+                `    required: ${requirement.required}`,
+            ]),
             ...(options.workspaces && Object.keys(options.workspaces).length > 0
                 ? [
                       'workspaces:',
@@ -3581,6 +3489,7 @@ async function fakeDocker() {
             '    if test "$entrypoint" = "/bin/sh"; then',
             '      case " $* " in',
             '        *" workbench-context opencode "*) entrypoint="opencode" ;;',
+            '        *"exec opencode serve"*) entrypoint="opencode" ;;',
             '        *)',
             '      test "$last" = "$WB_DOCKER_MISSING" && exit 127',
             '      case "$*" in',
@@ -3611,10 +3520,18 @@ async function fakeDocker() {
     return { bin, record, state };
 }
 
+/** The saved keys `wb auth status --json` lists, by provider. */
+function savedKeys(stdout: string): unknown[] {
+    return (JSON.parse(stdout) as { keys: Array<{ source: string }> }).keys.filter(
+        (key) => key.source === 'saved'
+    );
+}
+
 /**
- * A `claude` that is signed in only with the fixture subscription token. A
- * session answers each user message with one reply, or, with
- * `FAKE_CLAUDE_STARTUP_FAILURE`, prints it to standard error and exits 1.
+ * A `claude` that is signed in only when its credential store holds a login,
+ * as the real one is in the login place. A session answers each user message
+ * with one reply, or, with `FAKE_CLAUDE_STARTUP_FAILURE`, prints it to
+ * standard error and exits 1.
  */
 async function fakeClaude() {
     const directory = await mkdtemp(join(tmpdir(), 'workbench-claude-bin-'));
@@ -3625,10 +3542,11 @@ async function fakeClaude() {
         [
             '#!/usr/bin/env bun',
             'const args = Bun.argv.slice(2);',
-            'const signedIn = process.env.CLAUDE_CODE_OAUTH_TOKEN === "fixture-subscription-token";',
+            'const store = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;',
+            'const signedIn = Boolean(store) && (await Bun.file(store + "/.credentials.json").exists());',
             'if (args[0] === "--version") { console.log("2.1.318 (Claude Code)"); process.exit(0); }',
             'if (args[0] === "auth") {',
-            '  console.log(JSON.stringify(signedIn ? { loggedIn: true, authMethod: "oauth_token" } : { loggedIn: false }));',
+            '  console.log(JSON.stringify(signedIn ? { loggedIn: true, authMethod: "claude.ai", subscriptionType: "max" } : { loggedIn: false }));',
             '  process.exit(signedIn ? 0 : 1);',
             '}',
             'const record = process.env.WB_TEST_RECORD;',
@@ -3708,6 +3626,7 @@ async function fakeBin(
             `const block = ${options.block ? 'true' : 'false'};`,
             `const permission = ${options.permission ? 'true' : 'false'};`,
             `const releaseFile = ${JSON.stringify(options.releaseFile ?? null)};`,
+            'if (Bun.argv[2] === "auth") { console.log("[]"); process.exit(0); }',
             'const record = process.env.WB_TEST_RECORD;',
             'if (record) {',
             '  const fields: Record<string, string | undefined> = {',

@@ -125,6 +125,31 @@ describe('Workbench environment overrides', () => {
         ).toThrow('Environment override is not supported');
     });
 
+    test('never forwards the host process basics into a sandbox', () => {
+        const workbench = fixture();
+        workbench.manifest.runtime = 'e2b';
+        const paths = new PathPlan(
+            {
+                workbench,
+                workspaceDirectory: '/repo',
+                environment: {
+                    PATH: '/opt/homebrew/bin:/usr/bin',
+                    TMPDIR: '/var/folders/xy/T/',
+                    SHELL: '/bin/zsh',
+                    USER: 'host-user',
+                    LANG: 'en_US.UTF-8',
+                },
+                runner: { executable: 'opencode', standardInput: false },
+                assets: [],
+            },
+            new TransferRules('E2B')
+        );
+        const sandbox = paths.environment();
+        for (const name of ['PATH', 'TMPDIR', 'SHELL', 'USER', 'LANG'])
+            expect(sandbox).not.toHaveProperty(name);
+        expect(sandbox.HOME).toBe('/tmp/workbench-home');
+    });
+
     test('accepts provider credentials for allowed model routes', () => {
         const bound = environment.bind(
             fixture(),
@@ -142,7 +167,7 @@ describe('Workbench environment overrides', () => {
         expect(bound.ANTHROPIC_API_KEY).toBeUndefined();
     });
 
-    test('admits the native credential variables only the selected runner declares', () => {
+    test('admits no runner sign-in token for any runner', () => {
         const token = { CLAUDE_CODE_OAUTH_TOKEN: 'fixture-subscription-token' };
         const claude = fixture();
         claude.manifest = {
@@ -151,37 +176,26 @@ describe('Workbench environment overrides', () => {
             model: { id: 'anthropic/claude-sonnet-4-5' },
         };
 
-        expect(
-            environment.bind(claude, { file: token, explicit: new Map() }, {})
-        ).toEqual(token);
-        expect(
-            environment.bind(
-                claude,
-                {
-                    file: {},
-                    explicit: new Map([['CLAUDE_CODE_OAUTH_TOKEN', 'explicit-token']]),
-                },
-                {}
-            )
-        ).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 'explicit-token' });
-
-        // OpenCode declares none, so the same token stays out.
-        expect(
-            environment.bind(fixture(), { file: token, explicit: new Map() }, {})
-        ).toEqual({});
-        expect(() =>
-            environment.bind(
-                fixture(),
-                {
-                    file: {},
-                    explicit: new Map([['CLAUDE_CODE_OAUTH_TOKEN', 'explicit-token']]),
-                },
-                {}
-            )
-        ).toThrow('Environment override is not supported');
+        for (const workbench of [claude, fixture()]) {
+            expect(
+                environment.bind(workbench, { file: token, explicit: new Map() }, {})
+            ).toEqual({});
+            expect(() =>
+                environment.bind(
+                    workbench,
+                    {
+                        file: {},
+                        explicit: new Map([
+                            ['CLAUDE_CODE_OAUTH_TOKEN', 'explicit-token'],
+                        ]),
+                    },
+                    {}
+                )
+            ).toThrow('Environment override is not supported');
+        }
     });
 
-    test('forwards a runner native credential variable into a remote sandbox only when set', () => {
+    test('never forwards a runner sign-in token into a remote sandbox', () => {
         const forwarded = (runner: string, values: Record<string, string>) => {
             const workbench = fixture();
             workbench.manifest = { ...workbench.manifest, runner, runtime: 'e2b' };
@@ -198,14 +212,7 @@ describe('Workbench environment overrides', () => {
         };
         const token = { CLAUDE_CODE_OAUTH_TOKEN: 'fixture-subscription-token' };
 
-        expect(forwarded('claude-code', token).CLAUDE_CODE_OAUTH_TOKEN).toBe(
-            'fixture-subscription-token'
-        );
-        expect(forwarded('claude-code', {})).not.toHaveProperty(
-            'CLAUDE_CODE_OAUTH_TOKEN'
-        );
-        // Runners that declare no native credential variables forward exactly what they did.
-        for (const runner of ['opencode', 'pi']) {
+        for (const runner of ['claude-code', 'opencode', 'pi']) {
             expect(forwarded(runner, token)).toEqual(forwarded(runner, {}));
             expect(forwarded(runner, token)).not.toHaveProperty(
                 'CLAUDE_CODE_OAUTH_TOKEN'

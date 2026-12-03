@@ -131,7 +131,9 @@ export const psCommand = defineCommand({
                             session_name: activity.session?.name,
                             resumable: activity.resumable,
                             state: snapshot.state,
-                            needs_input: snapshot.state === 'needs_input',
+                            needs_input:
+                                snapshot.state === 'needs_input' ||
+                                snapshot.state === 'needs_auth',
                             pending_requests: snapshot.pending_requests,
                         })}\n`
                     );

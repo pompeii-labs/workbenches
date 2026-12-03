@@ -1,20 +1,10 @@
 import { join } from 'node:path';
-import { RunnerCredentialStore } from '../connections/credentials.js';
-import { delegatedMethod } from '../connections/delegated.js';
-import { AuthenticationRequiredError } from '../connections/error.js';
-import { ConnectionInspector } from '../connections/inspector.js';
-import {
-    ConnectionStore,
-    type RunnerConnectionSelection,
-} from '../connections/store.js';
+import type { ResolvedAuth } from '../auth/contracts.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
+import { PendingAuthentication } from '../auth/pending.js';
+import { RunAuth } from '../auth/run.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
-import {
-    ActiveModelCatalog,
-    connectAdvice,
-    connectCommand,
-    ModelRouter,
-    type ResolvedRunnerConfiguration,
-} from '../models/index.js';
+import type { ResolvedRunnerConfiguration } from '../models/index.js';
 import { OutcomeApplier } from '../outcomes/apply.js';
 import type { OutcomeCompleteness, RunOutcome } from '../outcomes/contracts.js';
 import { OutcomeLifecycle } from '../outcomes/lifecycle.js';
@@ -36,12 +26,13 @@ import type {
 import type { RuntimeRegistry } from '../runtimes/registry.js';
 import type { ResolvedWorkbench, WorkbenchWorkspaceBinding } from '../types.js';
 import type { PreflightResult } from '../workbench/preflight.js';
-import { isRemoteRuntime, selectedRuntime } from '../workbench/runtimes.js';
+import { selectedRuntime } from '../workbench/runtimes.js';
 import type { RunEvents } from './events.js';
 import { publishRunOutcome } from './outcomes.js';
 import { RunStore } from './store.js';
 
 interface ExecutionPreparationOptions {
+    signal?: AbortSignal;
     workbench: ResolvedWorkbench;
     workspaceDirectory: string;
     events: RunEvents;
@@ -53,8 +44,9 @@ interface ExecutionPreparationOptions {
     allowHostDocker?: boolean;
     allowUncheckedGpu?: boolean;
     captureOutcomes?: boolean;
-    connection?: string;
-    allowAuthentication?: boolean;
+    auth?: string;
+    dryRun?: boolean;
+    onAuthentication?: (request: PendingAuthentication) => Promise<void>;
     repository?: RepositoryBinding;
 }
 
@@ -78,7 +70,6 @@ interface PreparedExecution {
     runtime: PreparedRuntime;
     preflight: PreflightResult;
     configuration: ResolvedRunnerConfiguration;
-    authentication?: RunnerConnectionSelection;
 }
 
 /** Reports a preview announcement the engine ignored. */
@@ -165,9 +156,14 @@ export class ExecutionPreparation {
 
     private async prepareOnce(): Promise<PreparedExecution> {
         const { workbench, home, session } = this.options;
+        if (this.options.auth) RunAuth.assertAllowed(workbench, this.options.auth);
         const runtimeName = selectedRuntime(workbench).name;
         let workspaceDirectory = this.options.workspaceDirectory;
-        let environment = this.dependencies.environment;
+        let environment = RunAuth.bindEnvironment(
+            workbench,
+            this.dependencies.environment,
+            home
+        );
         if (this.options.repository) {
             if (this.options.captureOutcomes === false)
                 throw new Error(
@@ -263,6 +259,7 @@ export class ExecutionPreparation {
         const contract = harness.runtimeContract();
         this.runner = await harness.prepare(workbench, environment);
         this.runtime = await provider.prepare({
+            ...(this.options.signal ? { signal: this.options.signal } : {}),
             workbench,
             workspaceDirectory,
             environment,
@@ -310,15 +307,6 @@ export class ExecutionPreparation {
                       },
                   }
                 : {}),
-            // Only a runner with a credential file has a store to sync.
-            ...(isRemoteRuntime(runtimeName) && home && contract.credentialEnvironment
-                ? {
-                      credentials: await new RunnerCredentialStore(home).prepare(
-                          runtimeName,
-                          workbench.manifest.runner
-                      ),
-                  }
-                : {}),
             ...(home
                 ? {
                       run: {
@@ -350,106 +338,51 @@ export class ExecutionPreparation {
             },
             warn,
         });
-        const selection = await this.selectConnection(
-            runners,
-            this.runner,
-            this.runtime
-        );
+        const selection = await this.selectAuth(runners, this.runner, this.runtime);
         return { runner: this.runner, runtime: this.runtime, preflight, ...selection };
     }
 
-    private async selectConnection(
+    private async selectAuth(
         runners: Pick<RunnerRegistry, 'resolve'>,
         runner: PreparedRunner,
         runtime: PreparedRuntime
-    ): Promise<Pick<PreparedExecution, 'configuration' | 'authentication'>> {
-        const { workbench, home, connection } = this.options;
-        const store = home ? new ConnectionStore(home) : undefined;
-        const inspector = new ConnectionInspector({
+    ): Promise<Pick<PreparedExecution, 'configuration'>> {
+        const { workbench, home, auth } = this.options;
+        const resolver = new RunAuth({
             workbench,
             runtime,
             runner,
-            reference: this.options.reference ?? workbench.manifest.name,
-            ...(store ? { store } : {}),
+            environment: this.dependencies.environment,
+            ...(home ? { home } : {}),
             runners,
         });
-        if (connection) inspector.assertAllowed(connection);
-        if (this.options.mode === 'one-shot') {
-            return { configuration: await inspector.require(connection) };
-        }
-        const preferred = await store?.find(ConnectionStore.context(workbench));
-        let status: Awaited<ReturnType<ConnectionInspector['inspect']>> | undefined;
-        let failure: unknown;
+        let selected: ResolvedAuth;
         try {
-            status = await inspector.inspect({
-                ...(preferred ? { preferredConnection: preferred } : {}),
-                // The requested connection decides what is inspected, as in a
-                // one-shot run, so a login another runner keeps is checked too.
-                ...(connection ? { discoverConnections: true, connection } : {}),
-            });
+            selected = await resolver.resolve(auth);
         } catch (error) {
-            if (!preferred || !matchesRequestedConnection(preferred, connection))
-                throw error;
-            failure = error;
-        }
-        const authenticated = connection
-            ? status?.connections.find((candidate) =>
-                  matchesRequestedConnection(candidate, connection)
-              )
-            : undefined;
-        if (authenticated)
-            return { configuration: inspector.configurationFor(authenticated) };
-        if (!connection && status?.configuration)
-            return { configuration: status.configuration };
-        if (preferred && matchesRequestedConnection(preferred, connection)) {
-            const harness = runners.resolve(workbench.manifest.runner);
-            // Another runner's own login serves it, which no run can sign in to.
-            if (
-                delegatedMethod(
-                    harness.connection,
-                    runtime.name,
-                    preferred.provider,
-                    preferred.nativeProvider,
-                    new ModelRouter(ActiveModelCatalog.current())
-                )
-            ) {
-                throw (
-                    failure ??
-                    new AuthenticationRequiredError(
-                        `${preferred.nativeProvider} is not signed in for ${workbench.manifest.name} in the ${runtime.name} runtime`
-                    )
-                );
-            }
-            if (!this.options.allowAuthentication) {
-                throw new AuthenticationRequiredError(
-                    `Authentication is required for ${preferred.provider}. Start a foreground task run once to finish ${preferred.nativeProvider} sign-in.`
-                );
-            }
-            if (!harness.connection.inRunSignIn) {
-                throw new Error(
-                    `First-run authentication for ${workbench.manifest.runner} is not available inside a Workbench run yet`
-                );
-            }
-            return {
-                configuration: inspector.configurationFor(preferred),
-                authentication: preferred,
-            };
-        }
-        const model = status?.model ?? workbench.manifest.model.id;
-        const connect =
-            status?.connectCommand ??
-            connectCommand(
-                this.options.reference ?? workbench.manifest.name,
-                runtime.name
+            if (!(error instanceof AuthenticationRequiredError)) throw error;
+            if (this.options.dryRun) throw error;
+            const pending = new PendingAuthentication(
+                resolver,
+                this.options.events,
+                auth,
+                this.dependencies.now
             );
-        if (connection) {
-            throw new AuthenticationRequiredError(
-                `Connection ${connection} is not authenticated for ${model} with ${workbench.manifest.runner} in the ${runtime.name} runtime. ${connectAdvice(connect)}.`
-            );
+            const cancel = () => pending.cancel();
+            this.options.signal?.addEventListener('abort', cancel, { once: true });
+            try {
+                const waiting = pending.wait();
+                void this.options
+                    .onAuthentication?.(pending)
+                    .catch(() => pending.cancel());
+                selected = await waiting;
+            } finally {
+                this.options.signal?.removeEventListener('abort', cancel);
+            }
         }
-        throw new AuthenticationRequiredError(
-            `No authenticated route is available for ${model}. ${connectAdvice(connect)}.`
-        );
+        if (selected.kind === 'key')
+            this.options.events.protect(runtime.environment[selected.variable]);
+        return { configuration: selected.configuration };
     }
 
     private async cleanupOnce(): Promise<void> {
@@ -467,16 +400,4 @@ export class ExecutionPreparation {
         );
         if (failure) throw failure.reason;
     }
-}
-
-function matchesRequestedConnection(
-    selection: RunnerConnectionSelection,
-    requested: string | undefined
-): boolean {
-    if (!requested) return true;
-    const normalized = requested.trim().toLowerCase();
-    return (
-        selection.provider.toLowerCase() === normalized ||
-        selection.nativeProvider.toLowerCase() === normalized
-    );
 }

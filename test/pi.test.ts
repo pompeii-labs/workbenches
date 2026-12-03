@@ -174,6 +174,58 @@ describe('Pi adapter translation', () => {
         ).toBe('# Review\n');
     });
 
+    test('key launches remove only the staged native credential link', async () => {
+        const workbench = await fixture();
+        const native = await mkdtemp(join(tmpdir(), 'workbench-pi-key-'));
+        temporaryDirectories.push(native);
+        const credentials = join(native, 'auth.json');
+        await writeFile(credentials, '{"placeholder":"native"}\n');
+        for (const rpc of [false, true]) {
+            const staged = await staging.stage(
+                workbench,
+                { PI_CODING_AGENT_DIR: native },
+                {}
+            );
+            temporaryDirectories.push(staged.directory);
+            const invocation = rpc
+                ? buildPiRpcInvocation(
+                      workbench,
+                      {},
+                      undefined,
+                      undefined,
+                      staged.directory,
+                      undefined,
+                      undefined,
+                      'key'
+                  )
+                : buildPiInvocation(
+                      workbench,
+                      'inspect',
+                      {},
+                      undefined,
+                      undefined,
+                      staged.directory,
+                      undefined,
+                      'key'
+                  );
+            expect(invocation.command.slice(0, 2)).toEqual(['/bin/sh', '-c']);
+            // Exercise the credential wrapper with a harmless stand-in, never a runner.
+            const child = Bun.spawn(
+                [
+                    ...invocation.command.slice(0, 4),
+                    '/bin/sh',
+                    '-c',
+                    'test ! -e "$PI_CODING_AGENT_DIR/auth.json"',
+                ],
+                { env: invocation.env, stdout: 'ignore', stderr: 'ignore' }
+            );
+            expect(await child.exited).toBe(0);
+            expect(await readFile(credentials, 'utf8')).toBe(
+                '{"placeholder":"native"}\n'
+            );
+        }
+    });
+
     test('uses native extension questions without injecting tooling into Pi', async () => {
         const workbench = await fixture();
         const staged = await staging.stage(workbench, {}, {});
@@ -311,10 +363,13 @@ describe('Pi adapter translation', () => {
         expect(wrapped.slice(0, 3)).toEqual(['/bin/sh', '-c', expect.any(String)]);
         expect(wrapped.slice(-3)).toEqual(command);
         expect(wrapped[2]).toContain('cp -R "$source"/. "$config"/');
+        // Each run copies its config into its own directory, so local runs never collide.
+        expect(wrapped[2]).toContain('config="$(mktemp -d)"');
+        expect(wrapped[2]).toContain('rm -rf "$config"');
         expect(environment).toMatchObject({
-            PI_CODING_AGENT_DIR: '/tmp/workbench-pi',
             WORKBENCH_PI_CONFIG_DIR: '/workbench-config',
         });
+        expect(environment).not.toHaveProperty('PI_CODING_AGENT_DIR');
         expect(
             publicPiInvocation({
                 command: wrapped,
@@ -324,7 +379,7 @@ describe('Pi adapter translation', () => {
         ).toEqual({
             command: wrapped,
             cwd: '/workspace',
-            pi_config_directory: '/tmp/workbench-pi',
+            pi_config_directory: null,
         });
         expect(
             JSON.stringify(

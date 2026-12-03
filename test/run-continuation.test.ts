@@ -211,10 +211,10 @@ describe('run continuation', () => {
                 task: 'inspect migrations',
                 mode: 'foreground',
                 environment: {},
-                connection: 'openai',
+                auth: 'openai',
             })
         ).rejects.toThrow(
-            'A connection override cannot change an active Workbench execution'
+            'An auth override cannot change an active Workbench execution'
         );
     });
 
@@ -310,10 +310,10 @@ describe('run continuation', () => {
                 reference: 'fixture-core',
                 environment: {},
                 session,
-                connection: 'openai',
+                auth: 'openai',
             })
         ).rejects.toThrow(
-            'A connection override cannot change an active Workbench execution'
+            'An auth override cannot change an active Workbench execution'
         );
     });
 

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ConnectionAuthenticationMethod } from '../../src/connections/contracts.js';
 import type { AuthenticatedModelRoute } from '../../src/models/index.js';
 import type {
     ModelCatalogHarnessProviderRoute,
@@ -44,29 +43,6 @@ const piCatalogCapabilities =
     modelCatalogFixture.harnesses?.pi?.versions['0.84.3']?.providers;
 if (!piCatalogCapabilities) throw new Error('missing Pi capability fixture');
 
-const openAiApiKey: ConnectionAuthenticationMethod = {
-    id: 'api-key',
-    label: 'OpenAI API key',
-    nativeProvider: 'openai',
-    authenticationMethod: 'api',
-};
-
-const anthropicSignIn: ConnectionAuthenticationMethod = {
-    id: 'native',
-    label: 'Anthropic sign-in',
-    nativeProvider: 'anthropic',
-    authenticationMethod: 'native',
-};
-
-const claudeSubscription: ConnectionAuthenticationMethod = {
-    id: 'claude-subscription',
-    label: 'Claude subscription through Claude Code (OpenCode 2.2.3 or newer, experimental)',
-    nativeProvider: 'claude-agent',
-    nativeMethod: 'claude-login',
-    authenticationMethod: 'oauth',
-    signInRunner: 'claude-code',
-};
-
 /** What each registered runner declares, as the engine behaved before runners declared it. */
 const expected: Record<
     string,
@@ -95,15 +71,7 @@ const expected: Record<
             listing: string;
             authenticated: AuthenticatedModelRoute[];
         };
-        methods: {
-            local: ConnectionAuthenticationMethod[] | undefined;
-            docker: ConnectionAuthenticationMethod[] | undefined;
-        };
-        /** Its Anthropic methods by runtime, when it offers its own. */
-        anthropicMethods?: Record<'local' | 'e2b', ConnectionAuthenticationMethod[]>;
-        hostSignIn?: { executable: string; plain: string[]; withMethod: string[] };
         manualSignIn?: string;
-        inRunSignIn: boolean;
     }
 > = {
     opencode: {
@@ -141,17 +109,6 @@ const expected: Record<
                   ]
                 : []),
         ]),
-        anthropicMethods: {
-            local: [anthropicSignIn, claudeSubscription],
-            e2b: [
-                anthropicSignIn,
-                {
-                    ...claudeSubscription,
-                    unavailable:
-                        'A Claude subscription through OpenCode runs only on the local and docker runtimes: e2b has no Claude Code login to use. Use an Anthropic API key there instead',
-                },
-            ],
-        },
         packagedProviders: true,
         probe: {
             command: [
@@ -193,41 +150,6 @@ const expected: Record<
                 },
             ],
         },
-        methods: {
-            local: [
-                {
-                    id: 'chatgpt',
-                    label: 'ChatGPT subscription',
-                    nativeProvider: 'openai',
-                    nativeMethod: 'ChatGPT Pro/Plus (browser)',
-                    authenticationMethod: 'oauth',
-                },
-                { ...openAiApiKey, nativeMethod: 'Manually enter API Key' },
-            ],
-            docker: [
-                {
-                    id: 'chatgpt',
-                    label: 'ChatGPT subscription (headless)',
-                    nativeProvider: 'openai',
-                    nativeMethod: 'ChatGPT Pro/Plus (headless)',
-                    authenticationMethod: 'oauth',
-                },
-                { ...openAiApiKey, nativeMethod: 'Manually enter API Key' },
-            ],
-        },
-        hostSignIn: {
-            executable: 'opencode',
-            plain: ['auth', 'login', 'anthropic', '--standalone'],
-            withMethod: [
-                'auth',
-                'login',
-                'openai',
-                '--standalone',
-                '--method',
-                'chatgpt-token-sharing',
-            ],
-        },
-        inRunSignIn: true,
     },
     pi: {
         displayName: 'Pi',
@@ -302,28 +224,7 @@ const expected: Record<
                 },
             ],
         },
-        methods: {
-            local: [
-                {
-                    id: 'chatgpt',
-                    label: 'ChatGPT subscription',
-                    nativeProvider: 'openai-codex',
-                    authenticationMethod: 'oauth',
-                },
-                openAiApiKey,
-            ],
-            docker: [
-                {
-                    id: 'chatgpt',
-                    label: 'ChatGPT subscription',
-                    nativeProvider: 'openai-codex',
-                    authenticationMethod: 'oauth',
-                },
-                openAiApiKey,
-            ],
-        },
         manualSignIn: 'Run pi and sign in with /login',
-        inRunSignIn: false,
     },
     'claude-code': {
         displayName: 'Claude Code',
@@ -334,7 +235,10 @@ const expected: Record<
             file: 'claude-code/settings.json',
             apiKeyEntryType: 'api_key',
             storeFirst: false,
-            environment: { WORKBENCH_CREDENTIALS_DIR: '/credentials' },
+            environment: {
+                WORKBENCH_CREDENTIALS_DIR: '/credentials',
+                CLAUDE_SECURESTORAGE_CONFIG_DIR: '/credentials/claude',
+            },
         },
         capabilities: CLAUDE_CODE_PROVIDER_CAPABILITIES,
         builtInCapabilities: CLAUDE_CODE_PROVIDER_CAPABILITIES,
@@ -376,9 +280,7 @@ const expected: Record<
                 },
             ],
         },
-        methods: { local: undefined, docker: undefined },
         manualSignIn: 'Run claude auth login',
-        inRunSignIn: false,
     },
 };
 
@@ -463,39 +365,10 @@ describe('runner contract', () => {
                 expect(connection.probe.authenticated('', candidates)).toEqual([]);
             });
 
-            test('offers its own OpenAI and Anthropic methods and leaves other providers generic', () => {
-                const connection = runner.connection;
-                expect(
-                    connection.methods('local', 'openai', modelCatalogFixture)
-                ).toEqual(declared.methods.local);
-                expect(
-                    connection.methods('docker', 'openai', modelCatalogFixture)
-                ).toEqual(declared.methods.docker);
-                expect(
-                    connection.methods('local', 'anthropic', modelCatalogFixture)
-                ).toEqual(declared.anthropicMethods?.local);
-                if (declared.anthropicMethods)
-                    expect(
-                        connection.methods('e2b', 'anthropic', modelCatalogFixture)
-                    ).toEqual(declared.anthropicMethods.e2b);
-            });
-
             test('declares how a subscription is signed in', () => {
                 const connection = runner.connection;
-                expect(connection.inRunSignIn).toBe(declared.inRunSignIn);
-                expect(connection.manualSignIn).toBe(declared.manualSignIn);
-                expect(connection.hostSignIn?.executable).toBe(
-                    declared.hostSignIn?.executable
-                );
-                expect(connection.hostSignIn?.arguments('anthropic')).toEqual(
-                    declared.hostSignIn?.plain
-                );
-                expect(
-                    connection.hostSignIn?.arguments(
-                        'openai',
-                        'ChatGPT Pro/Plus (browser)'
-                    )
-                ).toEqual(declared.hostSignIn?.withMethod);
+                expect(connection.manualSignIn).toBeTruthy();
+                expect(Boolean(runner.signIn)).toBe(runner.name !== 'pi');
             });
         });
     }

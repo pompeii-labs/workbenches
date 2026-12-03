@@ -1,14 +1,9 @@
 import { basename } from 'node:path';
+import { RunAuth, type RunnerAuthenticationStatus } from '../auth/run.js';
 import { WorkbenchPackage } from '../catalog/package.js';
 import { SavedWorkbenchCatalog } from '../catalog/saved.js';
 import {
-    ConnectionInspector,
-    ConnectionStore,
-    type RunnerAuthenticationStatus,
-} from '../connections/index.js';
-import {
     ActiveModelCatalog,
-    connectCommand,
     type ModelRoute,
     ModelRouter,
     modelLabel,
@@ -308,10 +303,7 @@ export class WorkbenchInspection {
     private static runnerAuthentication(
         options: WorkbenchInspectionOptions
     ): WorkbenchView['runner_auth'] {
-        const command = connectCommand(
-            options.reference ?? options.workbench.manifest.name,
-            selectedRuntime(options.workbench).name
-        );
+        const command = 'wb auth key <provider>';
         if (options.authentication === 'unavailable') {
             return { status: 'unavailable', connect_command: command };
         }
@@ -321,12 +313,12 @@ export class WorkbenchInspection {
         if (!options.authentication.ready) {
             return {
                 status: 'required',
-                connect_command: options.authentication.connectCommand,
+                connect_command: options.authentication.advice,
             };
         }
         return {
             status: 'ready',
-            connect_command: options.authentication.connectCommand,
+            connect_command: options.authentication.advice,
             ...(options.authentication.configuration
                 ? { provider: options.authentication.configuration.provider }
                 : {}),
@@ -422,15 +414,20 @@ export class WorkbenchInspector {
         let runner: PreparedRunner | undefined;
         let runtime: PreparedRuntime | undefined;
         try {
+            const environment = RunAuth.bindEnvironment(
+                workbench,
+                process.env,
+                this.home
+            );
             const runners = RunnerRegistry.standard();
             const harness = runners.resolve(workbench.manifest.runner);
-            runner = await harness.prepare(workbench, process.env);
+            runner = await harness.prepare(workbench, environment);
             runtime = await RuntimeRegistry.standard()
                 .resolve('local')
                 .prepare({
                     workbench,
                     workspaceDirectory: workbench.repositoryDirectory,
-                    environment: process.env,
+                    environment,
                     runner: harness.runtimeContract(),
                     assets: [
                         { path: workbench.repositoryDirectory, access: 'read-write' },
@@ -442,12 +439,12 @@ export class WorkbenchInspector {
                     // Inspection only reads authentication state and runs nothing.
                     allowUncheckedGpu: true,
                 });
-            const authentication = await new ConnectionInspector({
+            const authentication = await new RunAuth({
                 workbench,
                 runtime,
                 runner,
-                reference,
-                store: new ConnectionStore(this.home),
+                home: this.home,
+                environment,
                 runners,
             }).inspect();
             return WorkbenchInspection.describe({
@@ -455,6 +452,7 @@ export class WorkbenchInspector {
                 reference,
                 origin,
                 authentication,
+                environment,
                 ...gpus,
             });
         } catch {

@@ -1,8 +1,7 @@
 import { defineCommand } from 'citty';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import { CloudClient } from '../cloud/client.js';
 import { cloudRunRequest } from '../cloud/request.js';
-
-import { AuthenticationRequiredError } from '../connections/error.js';
 import { Connection } from '../database/connection.js';
 import { createEventRenderer } from '../rendering/index.js';
 import { parseRepository } from '../repositories/index.js';
@@ -17,6 +16,7 @@ import {
     withRuntime,
 } from '../workbench/index.js';
 import { Services } from '../workbench/services.js';
+import { CliAuthentication } from './authentication.js';
 import { CloudAttachment } from './cloudattachment.js';
 import { CliInput } from './input.js';
 import { CliPresenter } from './presenter.js';
@@ -127,9 +127,9 @@ export const runCommand = defineCommand({
             description: 'Allow this Workbench to access the host Docker daemon',
             default: false,
         },
-        connection: {
+        auth: {
             type: 'string',
-            description: 'Use an authenticated provider connection for this run',
+            description: 'Use native sign-in or a provider key for this run',
         },
         runtime: {
             type: 'string',
@@ -237,7 +237,7 @@ export const runCommand = defineCommand({
                     environmentOverrides: overrides,
                     allowHostDocker: args['allow-host-docker'],
                     allowUncheckedGpu: args['allow-unchecked-gpu'],
-                    ...(args.connection ? { connection: args.connection } : {}),
+                    ...(args.auth ? { auth: args.auth } : {}),
                 });
                 console.log(
                     args.json
@@ -290,7 +290,7 @@ export const runCommand = defineCommand({
                                 : {}),
                             reference: args.workbench,
                             home,
-                            ...(args.connection ? { connection: args.connection } : {}),
+                            ...(args.auth ? { auth: args.auth } : {}),
                             onEvent: (event) => {
                                 if (event.type !== 'run.failed') return;
                                 failure = string(object(event.data)?.message);
@@ -328,7 +328,7 @@ export const runCommand = defineCommand({
                     workspaces,
                     allowHostDocker: args['allow-host-docker'],
                     ...(args['allow-unchecked-gpu'] ? { allowUncheckedGpu: true } : {}),
-                    ...(args.connection ? { connection: args.connection } : {}),
+                    ...(args.auth ? { auth: args.auth } : {}),
                 });
                 const renderer = createEventRenderer({
                     mode: args.json ? 'json' : args.final ? 'final' : 'human',
@@ -343,9 +343,19 @@ export const runCommand = defineCommand({
                         waitForInitialTurn: true,
                     });
                     const client = new CliRunClient();
-                    const followed = await client.follow(handle, (event) =>
-                        renderer.render(event)
-                    );
+                    const followed = await client.follow(handle, async (event) => {
+                        renderer.render(event);
+                        if (
+                            event.type === 'authentication.requested' &&
+                            process.stdin.isTTY &&
+                            !args.json
+                        )
+                            await new CliAuthentication().requested(
+                                event.data,
+                                (id, response) =>
+                                    services.control.answer(stored.id, id, response)
+                            );
+                    });
                     if (followed.interrupted) {
                         process.exitCode = 130;
                         return;
@@ -391,7 +401,7 @@ const runOptions = new Set([
     '--env',
     '--workspace',
     '--allow-host-docker',
-    '--connection',
+    '--auth',
     '--runtime',
     '--allow-unchecked-gpu',
 ]);

@@ -12,7 +12,8 @@ export function buildPiInvocation(
     workspaceDirectory = workbench.repositoryDirectory,
     model = modelLabel(workbench.manifest.model),
     configDirectory?: string,
-    context?: RunnerContext
+    context?: RunnerContext,
+    authenticationKind?: 'key' | 'native'
 ): RunnerInvocation {
     validatePiWorkbench(workbench);
     const normalizedTask = task.trim();
@@ -35,7 +36,10 @@ export function buildPiInvocation(
     ];
     const env = buildPiEnvironment(baseEnv, workspaceDirectory, configDirectory);
     const invocation: RunnerInvocation = {
-        command: piCredentialCommand(command, env, configDirectory),
+        command:
+            authenticationKind === 'key'
+                ? piKeyCommand(command, configDirectory)
+                : piCredentialCommand(command, env, configDirectory),
         cwd: workspaceDirectory,
         env,
     };
@@ -49,7 +53,8 @@ export function buildPiRpcInvocation(
     model = modelLabel(workbench.manifest.model),
     configDirectory?: string,
     session?: RunnerSessionContext,
-    context?: RunnerContext
+    context?: RunnerContext,
+    authenticationKind?: 'key' | 'native'
 ): RunnerInvocation {
     validatePiWorkbench(workbench);
     const route = splitModelRoute(model);
@@ -75,7 +80,10 @@ export function buildPiRpcInvocation(
     ];
     const env = buildPiEnvironment(baseEnv, workspaceDirectory, configDirectory);
     const invocation: RunnerInvocation = {
-        command: piCredentialCommand(command, env, configDirectory),
+        command:
+            authenticationKind === 'key'
+                ? piKeyCommand(command, configDirectory)
+                : piCredentialCommand(command, env, configDirectory),
         cwd: workspaceDirectory,
         env,
     };
@@ -126,15 +134,17 @@ export function piCredentialCommand(
         throw new Error('Pi Docker credentials require staged runner configuration');
     }
     environment.WORKBENCH_PI_CONFIG_DIR = configDirectory;
-    environment.PI_CODING_AGENT_DIR = '/tmp/workbench-pi';
+    delete environment.PI_CODING_AGENT_DIR;
+    // Each run gets its own writable copy whose auth.json is the login place's.
     return [
         '/bin/sh',
         '-c',
         [
-            'config="$PI_CODING_AGENT_DIR"',
+            'config="$(mktemp -d)" || exit 1',
+            'export PI_CODING_AGENT_DIR="$config"',
             'source="$WORKBENCH_PI_CONFIG_DIR"',
             'credentials="$WORKBENCH_CREDENTIALS_DIR"',
-            'mkdir -p "$config" "$credentials"',
+            'mkdir -p "$credentials"',
             'cp -R "$source"/. "$config"/ 2>/dev/null || true',
             'if [ ! -f "$credentials/auth.json" ]; then printf "{}\\n" > "$credentials/auth.json"; fi',
             'chmod 600 "$credentials/auth.json"',
@@ -142,8 +152,22 @@ export function piCredentialCommand(
             'ln -s "$credentials/auth.json" "$config/auth.json"',
             '"$@"',
             'code=$?',
+            'rm -rf "$config"',
             'exit "$code"',
         ].join('\n'),
+        'workbench-pi',
+        ...command,
+    ];
+}
+
+/** A key route must not read Pi's native auth file ahead of the selected variable. */
+function piKeyCommand(command: string[], configDirectory?: string): string[] {
+    if (!configDirectory)
+        throw new Error('Pi key authentication requires staged configuration');
+    return [
+        '/bin/sh',
+        '-c',
+        'set -eu; rm -f "$PI_CODING_AGENT_DIR/auth.json"; exec "$@"',
         'workbench-pi',
         ...command,
     ];

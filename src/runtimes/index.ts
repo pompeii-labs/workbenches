@@ -4,7 +4,6 @@ export type {
     RuntimeBuildRequest,
     RuntimeCommandOptions,
     RuntimeCommandResult,
-    RuntimeCredentialBinding,
     RuntimeExecutionRequest,
     RuntimeInfrastructureMetadata,
     RuntimePhase,

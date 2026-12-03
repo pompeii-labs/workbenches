@@ -145,9 +145,9 @@ describe('runner registry', () => {
             'openai',
         ]);
         expect(invocation.env).toMatchObject({
-            PI_CODING_AGENT_DIR: '/tmp/workbench-pi',
             WORKBENCH_PI_CONFIG_DIR: expect.stringContaining('/runtime/'),
         });
+        expect(invocation.env).not.toHaveProperty('PI_CODING_AGENT_DIR');
         expect(run.command).toContain('openai-codex');
         expect(run.command[run.command.indexOf('--skill') + 1]).toMatch(
             /^\/runtime\/workbench-pi-.+\/skills\/review$/

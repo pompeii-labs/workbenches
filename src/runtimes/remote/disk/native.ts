@@ -1,14 +1,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeCredentialPaths } from '../../../connections/index.js';
 import type { TransferRules } from '../../staging/rules.js';
 import { quote } from '../../staging/shell.js';
 import type { TransferSandbox } from '../../staging/transfer.js';
 import { SandboxDownload } from './download.js';
 import type { DiskAssetSnapshot } from './snapshot.js';
 
-/** Copies native state and credentials out of one remote sandbox into their host stores. */
+/** Copies native session state out of one remote sandbox into its host store. */
 export class NativeStateCapture {
     constructor(
         private readonly sandbox: Pick<TransferSandbox, 'run' | 'download'>,
@@ -32,17 +31,13 @@ export class NativeStateCapture {
             for (const [index, snapshot] of snapshots.entries()) {
                 if (
                     snapshot.binding.kind !== 'state' &&
-                    snapshot.binding.kind !== 'credentials' &&
                     snapshot.binding.kind !== 'git'
                 )
                     continue;
                 if (completed.has(index)) continue;
                 const root = snapshot.binding.runtimePath;
                 const remoteArchive = `/tmp/workbench-native-state-${index}.tar.gz`;
-                const selection =
-                    snapshot.binding.kind === 'credentials'
-                        ? `cd ${quote(root)}; set --; for file in ${nativeCredentialPaths().map(quote).join(' ')}; do if [ -e "$file" ] || [ -L "$file" ]; then set -- "$@" "$file"; fi; done; tar -czf ${quote(remoteArchive)} -T /dev/null "$@"`
-                        : `tar -C ${quote(root)} --exclude=./.git --exclude=./.workbench-state -czf ${quote(remoteArchive)} .`;
+                const selection = `tar -C ${quote(root)} --exclude=./.git --exclude=./.workbench-state -czf ${quote(remoteArchive)} .`;
                 const result = await sandbox.run(selection);
                 if (result.code !== 0)
                     throw new Error(

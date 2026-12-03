@@ -1,5 +1,5 @@
 import { WORKBENCH_USER_AGENT } from '../user-agent.js';
-import { isRecord, type TerminalSize } from './protocol.js';
+import { isRecord } from './protocol.js';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -58,52 +58,6 @@ export class WorkerApi {
 
     async revoke(key: string): Promise<void> {
         await this.request('/v1/workers/self', { method: 'DELETE', token: key });
-    }
-
-    /**
-     * Asks a worker to connect a runner for the caller with the chosen
-     * provider and method. Returns its id, and the name of the machine's
-     * owner when it is not the caller's own.
-     */
-    async connect(
-        login: string,
-        worker: string,
-        choice: { runner: string; provider: string; method: string }
-    ): Promise<{ id: string; owner: string | null }> {
-        const value = await this.request(this.#connections(worker), {
-            method: 'POST',
-            token: login,
-            body: choice,
-        });
-        if (
-            !isRecord(value) ||
-            typeof value.id !== 'string' ||
-            !value.id ||
-            (value.owner !== null && typeof value.owner !== 'string')
-        )
-            throw malformed();
-        return { id: value.id, owner: value.owner };
-    }
-
-    /**
-     * Opens the person's terminal on their sign-in, at its size, which starts
-     * it on the worker. Closing the socket cancels it.
-     */
-    terminal(login: string, worker: string, id: string, size: TerminalSize): WebSocket {
-        const url = new URL(`${this.apiUrl}${this.#connections(worker, id)}/terminal`);
-        url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
-        url.searchParams.set('cols', String(size.cols));
-        url.searchParams.set('rows', String(size.rows));
-        return new WebSocket(url.toString(), {
-            headers: {
-                Authorization: `Bearer ${login}`,
-                'User-Agent': WORKBENCH_USER_AGENT,
-            },
-        });
-    }
-
-    #connections(worker: string, id?: string): string {
-        return `/v1/workers/${encodeURIComponent(worker)}/connections${id ? `/${encodeURIComponent(id)}` : ''}`;
     }
 
     async request(

@@ -24,8 +24,8 @@ export interface WorkerAssignment {
     runner: string;
     runtime: WorkerRuntime;
     member_id: string | null;
-    /** The connection the run was asked to use, which its continuations keep. */
-    connection: string | null;
+    /** The auth the run was asked to use, which its continuations keep. */
+    auth: string | null;
     started_by: string | null;
     task: string;
     accepted_at: string;
@@ -143,7 +143,7 @@ function parseAssignment(value: unknown): WorkerAssignment | undefined {
         runner: typeof value.runner === 'string' ? value.runner : 'unknown',
         runtime: value.runtime,
         member_id: text(value.member_id),
-        connection: text(value.connection),
+        auth: text(value.auth),
         started_by: text(value.started_by),
         task: typeof value.task === 'string' ? value.task : '',
         accepted_at: value.accepted_at,

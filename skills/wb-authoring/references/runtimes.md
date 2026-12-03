@@ -96,7 +96,7 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && chmod -R a+rX "$(npm root -g)"
 ```
 
-An OpenCode Workbench that runs on a Claude subscription uses OpenCode 2's Claude Agent provider, so it is experimental with OpenCode 2: install OpenCode 2.2.3 or newer and Claude Code too, both pinned. The run reads Claude Code's own login, so the image holds no credential: on a worker it is the member's Claude Code sign-in, elsewhere a `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` in the consumer's environment. E2B and Daytona refuse this route.
+An OpenCode Workbench that runs on a Claude subscription uses OpenCode 2's Claude Agent provider, so it is experimental with OpenCode 2: install OpenCode 2.2.3 or newer and Claude Code too, both pinned. The image holds no credential. Native sign-in runs inside local or Docker, where Claude Code owns the login; on a worker it stays in the starting member's folder. The reference CLI uses model keys only on E2B and Daytona. Native sign-in there is a feature of the optional workbenches.dev service.
 
 ```dockerfile
 ARG OPENCODE_VERSION=<pinned 2.2.3 or newer>

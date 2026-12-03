@@ -75,7 +75,6 @@ export class FakeOpenCodeServer {
             },
             fetch: (input, init) => this.fetch(input, init),
             startupTimeoutMs: 100,
-            authenticationTimeoutMs: 500,
         });
     }
 
@@ -346,7 +345,7 @@ export class FakeOpenCodeServer {
         };
     }
 
-    private async fetch(input: string | URL | Request, init: RequestInit = {}) {
+    async fetch(input: string | URL | Request, init: RequestInit = {}) {
         const url = new URL(String(input));
         expect(init.headers && new Headers(init.headers).get('Authorization')).toBe(
             `Basic ${btoa('opencode:test-password')}`

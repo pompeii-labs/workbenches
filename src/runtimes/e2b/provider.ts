@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../../connections/error.js';
+import { AuthenticationRequiredError } from '../../auth/error.js';
 import type { PreparedRuntime, RuntimePrepareRequest } from '../contracts.js';
 import { DiskTransfer } from '../remote/disk/transfer.js';
 import { RemoteProvider } from '../remote/provider.js';
@@ -36,7 +36,7 @@ export class E2BRuntimeProvider extends RemoteProvider {
             })();
         if (!client) {
             throw new AuthenticationRequiredError(
-                'E2B_API_KEY is required for the E2B runtime. Run wb connect --runtime e2b once, or set E2B_API_KEY.'
+                'E2B_API_KEY is required for the E2B runtime. Run wb auth key e2b, or set E2B_API_KEY.'
             );
         }
         const template = await new E2BTemplateManager(client).prepare(request);

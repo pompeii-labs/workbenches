@@ -7,7 +7,6 @@ import { createGzip } from 'node:zlib';
 
 import tar from 'tar-stream';
 
-import { nativeCredentialPaths } from '../../../connections/index.js';
 import type { OutcomeSink } from '../../../outcomes/collection.js';
 import type {
     OutcomeChangeset,
@@ -22,7 +21,6 @@ import type { AssetSource } from '../../staging/source.js';
 import type { AssetBinding, StagedAsset } from '../../staging/transfer.js';
 import { ArchiveWriter } from '../../staging/writer.js';
 import { SandboxArchive } from './archive.js';
-import { StateSelection } from './selection.js';
 import { type StateSource, StateStore } from './state.js';
 
 export interface SnapshotOutcome {
@@ -44,7 +42,7 @@ export interface RecoverySnapshot {
 export interface SnapshotSources {
     /** Where workspace, package, and asset files are read from. */
     assets: AssetSource;
-    /** Where staged engine-owned native state and credentials are read from. */
+    /** Where staged engine-owned native session state is read from. */
     local: AssetSource;
     /** Which archive paths are safe to send and to take back. */
     rules: TransferRules;
@@ -104,16 +102,11 @@ export class DiskAssetSnapshot implements StagedAsset {
         persistentDirectory: string | undefined,
         sources: SnapshotSources
     ): Promise<DiskAssetSnapshot> {
-        if (
-            binding.kind === 'state' ||
-            binding.kind === 'credentials' ||
-            binding.kind === 'git'
-        ) {
+        if (binding.kind === 'state' || binding.kind === 'git') {
             // Engine-owned native state is always read from the local store.
             return new StateStore(
                 new SandboxArchive(sources.rules),
-                binding.hostPath,
-                binding.kind === 'credentials' ? nativeCredentialPaths() : undefined
+                binding.hostPath
             ).withSource((source) =>
                 DiskAssetSnapshot.createFrom(binding, maximumBytes, {
                     source: sources.local,
@@ -159,17 +152,11 @@ export class DiskAssetSnapshot implements StagedAsset {
             );
             excludedPaths.push(...syncExcludedPaths);
             const paths = isDirectory
-                ? binding.kind === 'credentials'
-                    ? await new StateSelection(
-                          sourcePath,
-                          nativeCredentialPaths(),
-                          rules.provider
-                      ).existing()
-                    : await plan.selectPaths(
-                          { ...binding, hostPath: sourcePath },
-                          excludedPaths,
-                          syncExcludedPaths
-                      )
+                ? await plan.selectPaths(
+                      { ...binding, hostPath: sourcePath },
+                      excludedPaths,
+                      syncExcludedPaths
+                  )
                 : ['.workbench-file'];
             const entries = isDirectory
                 ? await plan.describeEntries(sourcePath, paths, sourcePath)
@@ -237,11 +224,11 @@ export class DiskAssetSnapshot implements StagedAsset {
 
     async persistState(archive: string, maximumBytes: number): Promise<number> {
         if (!this.stateSource) throw new Error('Snapshot is not managed native state');
-        return new StateStore(
-            this.archives,
-            this.binding.hostPath,
-            this.binding.kind === 'credentials' ? nativeCredentialPaths() : undefined
-        ).install(archive, this.stateSource.version, maximumBytes);
+        return new StateStore(this.archives, this.binding.hostPath).install(
+            archive,
+            this.stateSource.version,
+            maximumBytes
+        );
     }
 
     recoverySnapshot(directory: string): RecoverySnapshot {

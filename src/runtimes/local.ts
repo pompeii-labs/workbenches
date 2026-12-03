@@ -1,3 +1,5 @@
+import { runnerEnvironment } from '../auth/environment.js';
+import { ActiveModelCatalog, ModelRouter } from '../models/index.js';
 import type { OutcomeSink, RuntimeOutcomeCollection } from '../outcomes/collection.js';
 import { HostOutcomeCapture } from '../outcomes/runtime.js';
 import { ProcessProbe } from '../processes/probe.js';
@@ -18,7 +20,11 @@ import type {
     RuntimeSessionOptions,
 } from './contracts.js';
 import { RuntimeError } from './error.js';
-import { readCredentialRoot, withoutHostVariables } from './hostvariables.js';
+import {
+    readCredentialRoot,
+    withoutHostVariables,
+    workerRunnerEnvironment,
+} from './hostvariables.js';
 import { runnerExecutable } from './runner.js';
 
 export interface LocalRuntimeDependencies {
@@ -157,7 +163,34 @@ export class LocalRuntime implements PreparedRuntime {
         this.credentialRoot = readCredentialRoot(request.environment);
         this.path = request.environment.PATH;
         this.environment = {
-            ...withoutHostVariables(request.environment),
+            ...runnerEnvironment(request.environment, [
+                ...Object.keys(request.workbench.manifest.env),
+                ...new ModelRouter(
+                    ActiveModelCatalog.current()
+                ).providerEnvironmentNames(request.workbench),
+            ]),
+            ...workerRunnerEnvironment(request.environment),
+            // The runner keeps its login in the person's login place, as in Docker.
+            ...(this.credentialRoot
+                ? request.runner?.credentialEnvironment?.(this.credentialRoot)
+                : {}),
+            ...(request.repository?.delivery === 'pr'
+                ? Object.fromEntries(
+                      [
+                          'GH_TOKEN',
+                          'GIT_TERMINAL_PROMPT',
+                          'GIT_CONFIG_COUNT',
+                          'GIT_CONFIG_KEY_0',
+                          'GIT_CONFIG_VALUE_0',
+                          'GIT_CONFIG_KEY_1',
+                          'GIT_CONFIG_VALUE_1',
+                          'GIT_CONFIG_KEY_2',
+                          'GIT_CONFIG_VALUE_2',
+                          'GIT_CONFIG_KEY_3',
+                          'GIT_CONFIG_VALUE_3',
+                      ].map((name) => [name, request.environment[name]])
+                  )
+                : {}),
             ...(request.repository
                 ? {
                       WORKBENCH_REPOSITORY: request.repository.name,

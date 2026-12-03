@@ -108,7 +108,7 @@ describe.skipIf(!enabled)('real one-shot execution preparation', () => {
                                 workspaceDirectory: workspace,
                                 home,
                                 runId,
-                                connection: 'openrouter',
+                                auth: 'openrouter',
                                 task: 'Use your existing tools to return result.txt containing exactly durable-result followed by a newline. Do not modify project files. Finish with one short sentence.',
                                 onEvent: (event) => void events.push(event),
                             },

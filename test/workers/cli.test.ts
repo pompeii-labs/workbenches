@@ -183,7 +183,7 @@ describe('wb worker', () => {
             expect(await record()).toContain('--user enable workbench-worker.service');
             const hello = await server.next((message) => message.type === 'hello');
             expect(hello).toMatchObject({
-                protocol: 2,
+                protocol: 3,
                 runtimes: ['docker'],
                 slots: 1,
             });
@@ -203,7 +203,7 @@ describe('wb worker', () => {
                 max_minutes: 60,
                 workspace: null,
                 env: {},
-                connection: null,
+                auth: null,
                 run_token: 'placeholder-run-token',
             });
             expect(

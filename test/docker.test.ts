@@ -11,9 +11,6 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ConnectionCheck } from '../src/connections/check.js';
-import { NativeCredentialFile } from '../src/connections/nativecredentials.js';
-import { ConnectionSetup } from '../src/connections/setup.js';
 import { OutcomeOutput } from '../src/outcomes/output.js';
 import { RunnerRegistry } from '../src/runners/registry.js';
 import type { PreparedRunner } from '../src/runners/runner.js';
@@ -21,7 +18,6 @@ import { RunEvents } from '../src/runs/events.js';
 import { RunStore } from '../src/runs/index.js';
 import { ExecutionPreparation } from '../src/runs/preparation.js';
 import { DockerBuildContext } from '../src/runtimes/docker/build-context.js';
-import { DockerCredentialVolume } from '../src/runtimes/docker/credentials.js';
 import {
     type DockerCommandResult,
     DockerManagedContainers,
@@ -294,6 +290,22 @@ describe('Docker runtime provider', () => {
         expect(empty).not.toHaveProperty('GH_TOKEN');
         expect(empty).not.toHaveProperty('GH_HOST');
         expect(empty).not.toHaveProperty('GH_REPO');
+        // The host's process basics describe the host, never the image.
+        const host = new DockerMountPlan(
+            request(fixture, {
+                PATH: '/opt/homebrew/bin:/usr/bin',
+                TMPDIR: '/var/folders/xy/T/',
+                SHELL: '/bin/zsh',
+                USER: 'host-user',
+                LANG: 'en_US.UTF-8',
+            })
+        ).containerEnvironment();
+        expect(host).not.toHaveProperty('PATH');
+        expect(host).not.toHaveProperty('TMPDIR');
+        expect(host).not.toHaveProperty('SHELL');
+        expect(host).not.toHaveProperty('USER');
+        expect(host).not.toHaveProperty('LANG');
+        expect(host.HOME).toBe('/tmp/workbench-home');
     });
 
     test('reports unavailable host Docker dependencies before image work', async () => {
@@ -603,52 +615,7 @@ describe('Docker runtime provider', () => {
         }
     });
 
-    test('runs native authentication in the runner credential volume', async () => {
-        const fixture = await createFixture({
-            image: 'ghcr.io/example/lux:0.1.0',
-        });
-        const commands: string[][] = [];
-        let interactiveCommand: string[] = [];
-        let interactiveEnvironment = '';
-        const runtime = await new DockerRuntimeProvider({
-            host: new NodeHost(),
-            findExecutable: () => '/usr/bin/docker',
-            command: dockerMock(commands),
-            interact(command, options) {
-                interactiveCommand = command;
-                interactiveEnvironment = containerEnvironmentOf(command, options.env);
-                return Promise.resolve(0);
-            },
-            user: () => ({ uid: 501, gid: 20 }),
-        }).prepare({ ...request(fixture), purpose: 'connect' });
-        try {
-            await expect(
-                runtime.interact({
-                    command: ['opencode', 'auth', 'login'],
-                    cwd: runtime.workspaceDirectory,
-                    env: runtime.environment,
-                })
-            ).resolves.toBe(0);
-            const volume = DockerCredentialVolume.nameFor('opencode');
-            expect(
-                commands.some(
-                    (command) =>
-                        command[1] === 'volume' &&
-                        command[2] === 'create' &&
-                        command[3] === volume
-                )
-            ).toBeTrue();
-            expect(interactiveCommand).toContain(`${volume}:/workbench-credentials`);
-            expect(interactiveCommand).toContain('--interactive');
-            expect(interactiveEnvironment).toContain(
-                'XDG_DATA_HOME=/workbench-credentials\n'
-            );
-        } finally {
-            await runtime.cleanup();
-        }
-    });
-
-    test("mounts the sign-ins a worker names instead of the home's volume", async () => {
+    test('mounts the login place a run names as the credential root', async () => {
         const fixture = await createFixture({
             image: 'ghcr.io/example/lux:0.1.0',
         });
@@ -688,117 +655,20 @@ describe('Docker runtime provider', () => {
             );
             expect(interactiveEnvironment).not.toContain('WORKBENCH_CREDENTIAL_ROOT');
             expect(runtime.credentialRoot).toBe('/workbench-credentials');
-            // The host reads and renews the member's own file.
-            expect(await runtime.credentials?.read('opencode/auth.json')).toBe(
-                '{"openai":{}}\n'
-            );
+            expect(runtime.credentials).toBeUndefined();
         } finally {
             await runtime.cleanup();
         }
     });
 
-    test('connects a native-only provider through the runtime registry and reports it saved', async () => {
-        const fixture = await createFixture({ image: 'ghcr.io/example/lux:0.1.0' });
-        const volume = new Map<string, string>();
-        const base = dockerMock([]);
-        const authFile = '/workbench-credentials/opencode/auth.json';
-        // The registry wraps each prepared runtime, the path a real connect takes.
-        const registry = new RuntimeRegistry([
-            new DockerRuntimeProvider({
-                host: new NodeHost(),
-                findExecutable: () => '/usr/bin/docker',
-                user: () => ({ uid: 501, gid: 20 }),
-                command: async (command, options) => {
-                    const path = command.at(-1) ?? '';
-                    if (
-                        command[1] === 'run' &&
-                        path.startsWith('/workbench-credentials/')
-                    ) {
-                        if (options?.input === undefined) {
-                            return result(0, volume.get(path) ?? '');
-                        }
-                        volume.set(path, options.input);
-                        return result(0);
-                    }
-                    // What `opencode auth list` prints for the volume's entries.
-                    if (
-                        command[1] === 'run' &&
-                        command.some((part) => part.includes('opencode auth list'))
-                    ) {
-                        const entries = Object.keys(
-                            JSON.parse(volume.get(authFile) ?? '{}')
-                        );
-                        return result(
-                            0,
-                            entries.map((name) => `●  ${name} api\n`).join('')
-                        );
-                    }
-                    return base(command);
-                },
-            }),
-        ]);
-        const runner: PreparedRunner = {
-            name: 'opencode',
-            failureLabel: 'OpenCode',
-            assets: [],
-            build: () => ({ command: [], cwd: '/workspace', env: {} }),
-            native: (runtime, command) => ({
-                command,
-                cwd: runtime.workspaceDirectory,
-                env: runtime.environment,
-            }),
-            publicInvocation: () => ({}),
-            events: () => ({
-                consume: () => ({ events: [] }),
-                summary: () => ({ finalText: '', turnCompleted: false }),
-            }),
-            startSession: () => Promise.reject(new Error('unused')),
-            cleanup: async () => {},
-        };
-        const setup = new ConnectionSetup({
-            home: fixture.root,
-            target: {
-                runtime: 'docker',
-                harness: 'opencode',
-                provider: 'openrouter',
-                method: {
-                    id: 'native',
-                    label: 'OpenRouter sign-in',
-                    nativeProvider: 'openrouter',
-                    authenticationMethod: 'native',
-                },
-            },
-            environment: {},
-            workbench: {
-                workbench: fixture.workbench,
-                reference: 'lux-core',
-                workspaceDirectory: fixture.root,
-            },
-            check: (options) =>
-                new ConnectionCheck({
-                    ...options,
-                    runtimes: registry,
-                    runners: openCodePreparing(runner),
-                }),
-        });
-
-        await expect(
-            setup.save(NativeCredentialFile.for('opencode').apiKey('fixture-key'))
-        ).resolves.toEqual({ ready: true, saved: true, fromEnvironment: false });
-        expect(JSON.parse(volume.get(authFile) ?? '{}')).toEqual({
-            openrouter: { type: 'api', key: 'fixture-key' },
-        });
-        await expect(setup.verify()).resolves.toMatchObject({ ready: true });
-    });
-
-    test('runs authenticate from the stored volume entry with no provider variable', async () => {
+    test('runs authenticate from the login place with no provider variable', async () => {
         const fixture = await createFixture({ image: 'ghcr.io/example/lux:0.1.0' });
         const home = join(fixture.root, 'home');
         const native = join(fixture.root, 'native');
         await mkdir(native, { recursive: true });
-        const volumeName = DockerCredentialVolume.nameFor('opencode');
+        const place = `type=bind,source=${join(home, 'logins')},target=/workbench-credentials`;
         const authFile = '/workbench-credentials/opencode/auth.json';
-        // What connect stored: the volume, keyed by path inside the container.
+        // The native login in the login place, keyed by path inside the container.
         const volume = new Map([
             [authFile, '{"openrouter":{"type":"api","key":"fixture-key"}}\n'],
         ]);
@@ -820,7 +690,7 @@ describe('Docker runtime provider', () => {
                             options?.env
                         ).match(/^XDG_DATA_HOME=(.*)$/m)?.[1];
                         const listed =
-                            command.includes(`${volumeName}:/workbench-credentials`) &&
+                            command.includes(place) &&
                             volume.has(`${dataHome}/opencode/auth.json`);
                         return result(0, listed ? '●  OpenRouter api\n' : '');
                     }
@@ -876,7 +746,7 @@ describe('Docker runtime provider', () => {
         try {
             const prepared = await preparation.prepare();
             expect(prepared.configuration.provider).toBe('openrouter');
-            expect(prepared.runtime.credentials).toBeDefined();
+            expect(prepared.runtime.credentialRoot).toBe('/workbench-credentials');
             prepared.runtime.launchService(() => ({
                 command: ['opencode', 'serve'],
                 cwd: prepared.runtime.workspaceDirectory,
@@ -884,7 +754,7 @@ describe('Docker runtime provider', () => {
             }));
             const [server] = launched;
             if (!server) throw new Error('The run did not launch the runner');
-            expect(server.argv).toContain(`${volumeName}:/workbench-credentials`);
+            expect(server.argv).toContain(place);
             const dataHome = server.environment.match(/^XDG_DATA_HOME=(.*)$/m)?.[1];
             expect(dataHome).toBe('/workbench-credentials');
             expect(volume.has(`${dataHome}/opencode/auth.json`)).toBeTrue();
@@ -894,41 +764,14 @@ describe('Docker runtime provider', () => {
         }
     });
 
-    test('hands the credential volume to the host user from a root helper', async () => {
-        const fixture = await createFixture({ image: 'ghcr.io/example/lux:0.1.0' });
-        const commands: string[][] = [];
-        const runtime = await new DockerRuntimeProvider({
-            host: new NodeHost(),
-            findExecutable: () => '/usr/bin/docker',
-            command: dockerMock(commands),
-            user: () => ({ uid: 501, gid: 20 }),
-        }).prepare({ ...request(fixture), purpose: 'connect' });
-        try {
-            const chown = commands.find((command) =>
-                command.includes('chown "$1:$2" /workbench-credentials')
-            );
-            if (!chown) throw new Error('The credential volume was not initialized');
-            // Images whose default user is not root could not chown the volume otherwise.
-            expect(chown[chown.indexOf('--user') + 1]).toBe('0:0');
-            expect(chown.slice(-2)).toEqual(['501', '20']);
-            expectIsolatedHelper(chown);
-            // chown needs exactly one capability back after dropping all of them.
-            expect(chown[chown.indexOf('--cap-add') + 1]).toBe('CHOWN');
-        } finally {
-            await runtime.cleanup();
-        }
-    });
-
-    test('keeps a credential volume only for runners with a credential file', async () => {
-        for (const [runner, kept] of [
-            ['opencode', true],
-            ['pi', true],
-            ['claude-code', true],
-        ] as const) {
+    test('mounts the login place for every runner and creates no volume', async () => {
+        for (const runner of ['opencode', 'pi', 'claude-code'] as const) {
             const fixture = await createFixture({ image: 'ghcr.io/example/lux:0.1.0' });
             fixture.workbench.manifest.runner = runner;
+            const root = join(fixture.root, 'logins');
             const commands: string[][] = [];
             let launched: string[] = [];
+            const prepared = request(fixture);
             const runtime = await new DockerRuntimeProvider({
                 host: new NodeHost(),
                 findExecutable: () => '/usr/bin/docker',
@@ -938,31 +781,22 @@ describe('Docker runtime provider', () => {
                     return Promise.resolve(0);
                 },
                 user: () => ({ uid: 501, gid: 20 }),
-            }).prepare({ ...request(fixture), purpose: 'connect' });
+            }).prepare({
+                ...prepared,
+                environment: {
+                    ...prepared.environment,
+                    WORKBENCH_CREDENTIAL_ROOT: root,
+                },
+            });
             try {
                 await runtime.interact({
                     command: [runner, '--version'],
                     cwd: runtime.workspaceDirectory,
                     env: runtime.environment,
                 });
-                const volume = DockerCredentialVolume.nameFor(runner);
-                const created = commands.some(
-                    (command) => command[1] === 'volume' && command[2] === 'create'
-                );
-                const helpers = commands.some((command) =>
-                    command.join(' ').includes('/workbench-credentials')
-                );
-                expect({ runner, created, helpers }).toEqual({
-                    runner,
-                    created: kept,
-                    helpers: kept,
-                });
-                expect(Boolean(runtime.credentials)).toBe(kept);
-                expect(launched.includes(`${volume}:/workbench-credentials`)).toBe(
-                    kept
-                );
-                expect(launched.join(' ').includes('/workbench-credentials')).toBe(
-                    kept
+                expect(commands.some((command) => command[1] === 'volume')).toBeFalse();
+                expect(launched).toContain(
+                    `type=bind,source=${root},target=/workbench-credentials`
                 );
             } finally {
                 await runtime.cleanup();
@@ -970,64 +804,26 @@ describe('Docker runtime provider', () => {
         }
     });
 
-    test('writes credential files through a labeled offline helper with content on stdin', async () => {
+    test('mounts no login without a login place', async () => {
         const fixture = await createFixture({ image: 'ghcr.io/example/lux:0.1.0' });
-        const helpers: Array<{ command: string[]; input?: string }> = [];
-        const volume = new Map<string, string>();
-        const base = dockerMock([]);
+        let launched: string[] = [];
         const runtime = await new DockerRuntimeProvider({
             host: new NodeHost(),
             findExecutable: () => '/usr/bin/docker',
-            command: async (command, options) => {
-                const path = command.at(-1) ?? '';
-                if (
-                    command[1] === 'run' &&
-                    path.startsWith('/workbench-credentials/')
-                ) {
-                    helpers.push({
-                        command,
-                        ...(options?.input !== undefined
-                            ? { input: options.input }
-                            : {}),
-                    });
-                    if (options?.input !== undefined) {
-                        volume.set(path, options.input);
-                        return result(0);
-                    }
-                    return result(0, volume.get(path) ?? '');
-                }
-                return base(command);
+            command: dockerMock([]),
+            interact(command) {
+                launched = command;
+                return Promise.resolve(0);
             },
             user: () => ({ uid: 501, gid: 20 }),
         }).prepare({ ...request(fixture), purpose: 'connect' });
         try {
-            const files = runtime.credentials;
-            if (!files) throw new Error('Docker did not expose its credential volume');
-            expect(await files.read('opencode/auth.json')).toBeUndefined();
-            await files.write(
-                'opencode/auth.json',
-                '{"openrouter":{"key":"fixture"}}\n'
-            );
-            expect(await files.read('opencode/auth.json')).toBe(
-                '{"openrouter":{"key":"fixture"}}\n'
-            );
-            const write = helpers.find((helper) => helper.input !== undefined);
-            expect(write?.input).toContain('fixture');
-            for (const helper of helpers) {
-                expect(helper.command.join(' ')).not.toContain('fixture');
-                expectIsolatedHelper(helper.command);
-                expect(helper.command[helper.command.indexOf('--user') + 1]).toBe(
-                    '501:20'
-                );
-                expect(helper.command).toContain(
-                    `${DockerCredentialVolume.nameFor('opencode')}:/workbench-credentials`
-                );
-            }
-            expect(write?.command).toContain('--interactive');
-            expect(write?.command.join('\n')).toContain(`trap 'rm -f "$1.tmp"' EXIT`);
-            await expect(files.write('../escape', 'x')).rejects.toThrow(
-                'Invalid credential path'
-            );
+            await runtime.interact({
+                command: ['opencode', '--version'],
+                cwd: runtime.workspaceDirectory,
+                env: runtime.environment,
+            });
+            expect(launched.join(' ')).not.toContain('/workbench-credentials');
         } finally {
             await runtime.cleanup();
         }
@@ -1178,7 +974,12 @@ describe('Docker runtime provider', () => {
                 return child;
             },
             user: () => ({ uid: 501, gid: 20 }),
-        }).prepare(request(fixture, { OPENROUTER_API_KEY: 'super-secret-value' }));
+        }).prepare(
+            request(fixture, {
+                OPENROUTER_API_KEY: 'super-secret-value',
+                WORKBENCH_CREDENTIAL_ROOT: join(fixture.root, 'logins'),
+            })
+        );
         try {
             await runtime.preflight();
             const process = runtime.launch({
@@ -1195,7 +996,7 @@ describe('Docker runtime provider', () => {
             expect(spawnedCommand).toContain('--read-only');
             expect(spawnedCommand).toContain('501:20');
             expect(spawnedCommand).toContain(
-                `${DockerCredentialVolume.nameFor('opencode')}:/workbench-credentials`
+                `type=bind,source=${join(fixture.root, 'logins')},target=/workbench-credentials`
             );
             // The secret reaches the container by name, never through argv or a file.
             expect(spawnedCommand.join(' ')).not.toContain('super-secret-value');
@@ -1690,19 +1491,6 @@ function dockerMock(
  * Credential helpers print secrets, so no log driver may keep their output,
  * and they run with no capabilities, network, privilege gain, or image pull.
  */
-function expectIsolatedHelper(command: string[]): void {
-    expect(command.slice(0, 2)).toEqual(['/usr/bin/docker', 'run']);
-    const option = (name: string) => command[command.indexOf(name) + 1];
-    expect(command).toContain('--rm');
-    expect(command).toContain('--read-only');
-    expect(command).toContain('dev.workbenches.managed=true');
-    expect(option('--log-driver')).toBe('none');
-    expect(option('--cap-drop')).toBe('ALL');
-    expect(option('--security-opt')).toBe('no-new-privileges');
-    expect(option('--pull')).toBe('never');
-    expect(option('--network')).toBe('none');
-}
-
 function result(code: number, stdout = '', stderr = ''): DockerCommandResult {
     return { code, stdout, stderr };
 }

@@ -18,7 +18,6 @@ import { WorkerJanitor } from './janitor.js';
 import { WorkerLog } from './log.js';
 import { WorkerMachineProbe } from './machine.js';
 import { WorkerRuntimeOffer } from './offer.js';
-import { WorkerSignIns } from './signin.js';
 
 /**
  * The daemon process the background service starts. It runs the engine in
@@ -73,8 +72,6 @@ export class WorkerProcess {
                 log,
                 version: packageMetadata.version,
                 ...(git ? {} : { repositoryRefusal: GIT_REFUSAL }),
-                signIns: (send) =>
-                    new WorkerSignIns({ home, runners, environment, log, send }),
                 janitor: new WorkerJanitor(home, services),
                 host: new WorkerEngine({
                     containers: new DockerRunContainers(

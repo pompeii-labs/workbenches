@@ -1,3 +1,4 @@
+import { AuthenticationRequiredError } from '../../auth/error.js';
 import type { WorkbenchEventDraft } from '../../runs/events.js';
 import { RunnerProcessExit } from '../exit.js';
 import type {
@@ -359,7 +360,16 @@ export class ClaudeCodeSession implements RunnerSession {
         if (!owned || !turn) return;
         const failure = this.events.failureDetail();
         if (turn.cancelling) this.endTurn(turn, 'cancelled');
-        else if (failure) {
+        else if (this.events.expiredLogin()) {
+            // A dead login is cleared, so the next run asks instead of failing again.
+            await this.process.signOut().catch(() => undefined);
+            this.endTurn(
+                turn,
+                new AuthenticationRequiredError(
+                    'Claude Code’s sign-in expired and could not be renewed. Sign in again, or run with --auth and a provider key'
+                )
+            );
+        } else if (failure) {
             this.endTurn(
                 turn,
                 new Error(

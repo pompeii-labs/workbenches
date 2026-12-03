@@ -224,7 +224,7 @@ wb run project-core --repo owner/project --ref main \
   --task "Add pagination and tests"
 ```
 
-Repository access uses inherited `GH_TOKEN`, then `GITHUB_TOKEN`, or an existing `gh auth login`. No GitHub App, registry account, or hosted Workbench service is required. This authentication is separate from `wb connect`, which selects model provider connections. Private repositories require repository read access; PR creation also requires Contents and Pull requests write permissions. CI inspection requires Actions and Checks read permissions. Workflow changes may require additional GitHub permissions.
+Repository access uses inherited `GH_TOKEN`, then `GITHUB_TOKEN`, or an existing `gh auth login`. No GitHub App, registry account, or hosted Workbench service is required. Repository access is separate from model authentication through `wb auth`. Private repositories require repository read access; PR creation also requires Contents and Pull requests write permissions. CI inspection requires Actions and Checks read permissions. Workflow changes may require additional GitHub permissions.
 
 The engine resolves the selected ref to an exact commit and checks it out under the session's managed storage. It never uploads or synchronizes your current project. The current directory remains the session-discovery scope. Repository mode cannot be combined with `--dir`, named host workspace bindings, host Docker access, or `--dry-run`.
 
@@ -240,79 +240,47 @@ Resume retains the managed checkout and runner Git state. The agent decides when
 
 The initial checkout is shallow. Submodules are preserved but not initialized, and Git LFS pointer files are not automatically downloaded. Branches, tags, and commits are accepted as the starting ref; the credential's actual permissions determine which later GitHub operations work. Requested attachments continue to use the normal returned-results contract; project edits remain workspace changes.
 
-### Connect model and runtime providers
+### Authentication
 
-The Workbench author selects the runner, model, allowed provider routes, and native runner configuration. Those choices cannot be overridden when the Workbench runs. Connect a runner once for each runtime where you use it. The default flow is independent of saved Workbenches and starts with the execution boundary:
-
-```sh
-wb connect
-# Model provider → runtime → harness → provider → authentication method → credential
-# Or E2B or Daytona runtime → masked API-key prompt
-wb run project-core --task "Review this migration"
-```
-
-The model-provider path saves the preferred route for that runner and runtime, puts the provider credential into the store that runtime reads, and then checks it. It ends with `Saved: <Provider> for <Runner> in <runtime>` for a stored entry, `Ready: ...` for an inherited or native login, or exactly what is missing and the one command that fixes it, exiting 3. The default belongs to the runner and runtime, not a Workbench, and compatible Workbenches reuse it. Each runtime reads a different store:
-
-| Runtime | Credential store | How `wb connect` fills it | How it is checked |
-| --- | --- | --- | --- |
-| `local` | The runner's own sign-in on this machine | It does not; sign in with the runner (such as `opencode auth login` or `claude auth login`) or set the provider variable | With a Workbench, the runner itself lists the provider; otherwise only the provider variable counts |
-| `docker` | A per-runner named volume mounted at `/workbench-credentials`, for a runner with a native credential file; none otherwise | A short-lived helper container from the Workbench image, with no network and a read-only root, receives the file on standard input. A runner without a credential file gets nothing written | The same inspection `wb smoke` runs, inside the container |
-| `e2b` | `~/.workbench/runtime-credentials/e2b/<runner>/`, synced into each sandbox, for a runner with a native credential file; none otherwise | Written on the host, files `0600` in `0700` directories. A runner without a credential file gets nothing written and reads the provider variable | The entry exists on the host, or the provider variable is set; no sandbox is created, so the first run confirms it |
-| `daytona` | `~/.workbench/runtime-credentials/daytona/<runner>/`, synced into each sandbox like the E2B store | Written on the host, files `0600` in `0700` directories | The entry exists on the host, or the provider variable is set; no sandbox is created, so the first run confirms it |
-
-Readiness respects the chosen method: a provider variable holds an API key, so it counts as ready for an API-key or native method (it takes precedence for a run) but never for a subscription. The default is saved only once the route is ready; a connect that exits 3 or is cancelled leaves the previous default in place, and `--remove` drops the default when it pointed at the removed provider. Flags that would have no effect, such as `--stdin` with a subscription method or on `local`, are rejected before anything is read or written. A piped key must be the bare value: one trailing newline is removed, and whitespace or a `NAME=` prefix is rejected. Every API-key method (OpenRouter, Anthropic, an OpenAI API key, and the E2B and Daytona runtime keys) takes a pasted key: a hidden prompt in a terminal (`OpenRouter API key for Docker runs (input hidden)`), or `--stdin` otherwise. A subscription method runs the runner's command-line sign-in fresh against a private temporary data home, then keeps only that provider's entry. `wb connect` never reads another tool's credential files, so your own runner sign-in is neither read nor copied. Only the selected provider's entry is written, merged into the store beside existing entries. During connection setup, credential values are never printed, logged, passed in argv, or placed in a child process environment.
-
-OpenCode, Pi, and Claude Code support saved provider API keys on Docker, E2B, and Daytona. Claude Code receives saved Anthropic, OpenRouter, and Vercel keys as provider variables, separately from subscription sign-ins. Connecting reports `Saved: ...` when an entry was read back, or `Ready: ...` for an inherited or native login. Docker confirms the entry with the runner; E2B and Daytona confirm it on the first run. Inherited provider variables override saved Claude Code keys.
+The Workbench author selects the runner, model, allowed routes, and native configuration. Authentication has two kinds: native runner sign-in and provider API keys. It chooses credentials for one invocation, without changing those package choices or saving a route preference.
 
 ```sh
-wb connect my-expert --runtime docker
-printf '%s' "$OPENROUTER_API_KEY" | wb connect --runtime e2b --harness opencode --provider openrouter --stdin
-wb connect --runtime e2b --harness opencode --provider openrouter --remove
+wb auth key openrouter
+wb auth status project-core
+wb auth signin claude-code
+wb auth signin opencode --runtime docker --workbench project-core
+wb run project-core --auth openrouter --task "Review this migration"
 ```
 
-`--remove` with `--provider` deletes that provider's entry from that runtime's store and keeps the others. Docker writes and checks go through a Workbench image, so Docker needs a Workbench reference. API keys are stored in the runner's own documented credential format. A runner without a command-line sign-in cannot connect a subscription for another runtime; use an API-key method there. A runner without a native credential file has no store to write: `wb connect` checks readiness, advises what is missing, and stores nothing. Inherited provider variables and `--env-file` still take effect for a run, so a key passed with `--env-file` works for one run without connecting. Whether a stored entry or the provider variable wins is the runner's own rule, listed in the [runner capability table](EXECUTION.md#reference-runner-adapters).
+Without `--auth`, a run first probes the runner's existing native sign-in inside its runtime. If none covers the model, it tries keys in model-maker, OpenRouter, then declared-route order, restricted to the manifest's allowed routes. For each provider an inherited nonempty key wins over a saved key. `--auth native` requires native sign-in and never falls back to a key; `--auth <provider>` requires that provider's key and never falls back to native or another provider. `run`, `resume`, and a continuation through `send` accept `--auth`; an override cannot change an active execution.
 
-OpenCode also runs Anthropic models on a Claude subscription through Claude Agent, its built-in provider that runs Claude Code. The method is `claude-subscription`, and `--connection claude-agent` selects it for one run. It needs OpenCode 2.2.3 or newer, so it is experimental. Claude Code keeps the login, so `wb connect` writes nothing for OpenCode and only checks that Claude Code reports a subscription in that runtime. It works on `local` and `docker`, and E2B and Daytona refuse it. [EXECUTION.md](EXECUTION.md#reference-runner-adapters) has the details.
+Workbench owns one login folder per person per machine, `~/.workbench/logins`; on a worker, each member's folder. Every local and Docker run on the machine uses it, so one sign-in per runner serves them all. A run never reads the person's own runner login. Claude Code on a Mac keeps its login in the keychain, which no container can read, so its Docker runs keep a second login under `logins/docker`.
 
-The E2B runtime-provider path saves its host-only API key once, without starting a sandbox or incurring E2B usage:
+| Runtime | Native sign-in |
+| --- | --- |
+| `local` | The login place, inspected with the runner's native probe. |
+| `docker` | The login place, mounted read-write at `/workbench-credentials`. |
+| `e2b`, `daytona` | The reference CLI uses keys only, with no host runner-login store. Native sign-in there is a feature of the optional workbenches.dev service. |
+
+`wb auth key <provider>` saves a private key through a hidden terminal prompt or explicit `--stdin`; `--remove` removes it. A piped key is the bare value, never a `NAME=value` assignment, and whitespace is rejected after removing a trailing newline. Provider keys are held in the Workbench key store with mode `0600` inside a private directory. They can instead come from inherited variables, `--env-file`, or `--env`; prefer inherited variables or an env file to keep values out of shell history.
+
+`wb auth status [alias] [--runtime <name>] [--json]` reports, without values, one line per runner per login place on this machine and every key by provider and source. With a saved Workbench it explains the selected authentication and why. `wb auth signin <runner>` starts the runner's documented native command ahead of a task, into the login place. Where Docker shares the local login, `--runtime docker` signs in locally; a separate Docker login needs `--workbench <alias>` for its image. Pi sign-in is not driven yet: use a provider key.
+
+A login can die after a run starts, for example a Claude Code refresh token that expired or was revoked. The run fails with exit 3 and the authentication code, and the dead login is signed out, so the next run asks for a sign-in. The failed run itself does not continue.
 
 ```sh
-wb connect --runtime e2b
-wb connect --runtime e2b --status
+wb auth key openrouter --stdin
+wb auth key openrouter --remove
+wb run project-core --auth native --task "Review this migration"
 ```
 
-The terminal prompt masks the key. For automation, pipe it explicitly with `wb connect --runtime e2b --stdin`; there is no key-valued command-line flag that could enter shell history. Remove the saved key with `wb connect --runtime e2b --remove`. The key is stored in `~/.workbench/runtime.secrets.json` with mode `0600`, separately from model credentials. An inherited `E2B_API_KEY` overrides the saved key for one process.
+Only the selected provider key, manifest-declared environment, engine-owned bindings, and runtime-appropriate process basics reach the runner. Keys for other model routes are removed; key selection also removes native credential variables. Native selection removes model keys so they cannot bill a native run. Unrelated ambient secrets do not reach the run. Credentials never enter a package, saved run, normalized event, dry-run output, or artifact.
 
-Daytona works the same way and keeps its own key in the same file:
+OpenCode 2.2.3 or newer can run Anthropic models on a Claude subscription through its Claude Agent provider on local and Docker. Claude Code must be installed and signed in inside that runtime. It owns the login; the run uses the manifest's exact model id. `--auth native` selects native authentication, not a provider alias. See the [runner capability table](EXECUTION.md#reference-runner-adapters).
 
-```sh
-wb connect --runtime daytona
-wb connect --runtime daytona --status
-wb connect --runtime daytona --stdin
-wb connect --runtime daytona --remove
-```
+Provisioning keys stay in the host control plane and come from host environment `E2B_API_KEY` or `DAYTONA_API_KEY`, or from `wb auth key e2b` or `wb auth key daytona`, with the environment winning. They are separate from model keys. `DAYTONA_API_URL` selects a nondefault Daytona endpoint. Provisioning keys never enter the sandbox.
 
-An inherited `DAYTONA_API_KEY` overrides the saved Daytona key for one process. Set `DAYTONA_API_URL` to use a Daytona API endpoint other than the public one. The key is never printed, is never passed to the sandbox, and is not accepted as a command-line value. Saving it creates no sandbox and incurs no Daytona usage.
-
-Passing a Workbench reference narrows the provider choices to routes allowed by that package and checks readiness with that Workbench's runner and runtime. `--runtime` selects one of its declared runtimes, and without it `wb connect <ref>` uses the first declared runtime. So `wb smoke`, `wb view`, and run preflight always name the runtime in their connect hint, such as `wb connect my-expert --runtime docker`.
-
-`wb connect` records which compatible provider and authentication method should be preferred for that runner and runtime. A single run can select a different configured or authenticated connection without changing the default:
-
-```sh
-wb run project-core --connection openrouter --task "Review this migration"
-```
-
-An override must match one of the provider routes allowed by the Workbench. Resolution order is the explicit `--connection` override, the runner/runtime default, then the first allowed authenticated route in manifest order. Connection defaults, including the selected authentication method, are stored in `~/.workbench/connections.json`. No login command is injected into a Workbench conversation, and no Workbench package or model is modified by selecting a default.
-
-If the selected credential of a runner that supports first-run sign-in is missing, the first foreground task run starts the real execution runtime, asks the runner for the configured browser or headless authorization flow, displays its URL and instructions, waits for completion, and then continues that same run. Detached execution refuses to start an invisible first-time login and directs the user to run a foreground task once. For runners without first-run sign-in, and for API-key entry, nothing happens during a run; connect the key with `wb connect` or pass it with `--env-file`.
-
-The provider menu is the intersection of providers serving catalog models and the selected harness version's capability map; model availability alone never implies that a harness supports a provider. Versioned harness maps may be delivered with the verified model metadata, with an engine-bundled map for the pinned harness version as the offline and compatibility fallback. Runtime-specific constraints, such as browser versus headless authentication, remain enforced by the engine.
-
-Local Workbenches use the runner's normal local credential store. For a runner with a native credential file, Docker keeps its credentials in a private named volume, and E2B keeps them beneath the private Workbench data directory, copies that store only into fresh E2B sandboxes using that runner, and synchronizes changes back during orderly cleanup. The E2B control key and native provider credentials are separate: `E2B_API_KEY` stays on the host, while the runner's provider credential must exist inside the sandbox so the runner can authenticate. Credentials are never written to the Workbench package, workspace, run records, normalized events, or artifacts.
-
-Environment-backed provider routes remain supported through inherited environment, `--env-file`, or `--env`. The CLI checks whether an allowed route is ready but does not interpret or rewrite provider tokens. Because some runners keep all provider logins in one native file, an E2B sandbox receives the native store for that runner rather than a parsed provider-specific subset. Treat the sandbox provider and Workbench image as part of the credential trust boundary.
-
-`wb connect --worker <slug> <runner>` connects a runner on an organization's worker, for your own runs there, from any machine; see [Member sign-ins](#member-sign-ins).
+A run without credentials can report `needs_auth`. The `authentication.requested` event names the pending request, offered options, and a 30-minute deadline. Answer `native` to start an offered native login, then follow its link and answer with the one-time code only when `needs_code` is true. Device flows may also report `user_code`. While the person finishes a started sign-in, `wait --after` past its latest report blocks until it changes, completes, or expires. Answer `retry` to recheck keys without switching to native sign-in. `authentication.completed` closes the request and the same run continues. Codes go once to the native process input, never into events, logs, or receipts, and the control payload is scrubbed on settle. Expiry and cancellation stop the login process. Never answer with a provider key or password, and never inject a login command into a model conversation. Workers use this same event and answer path; see [Member sign-ins](#member-sign-ins).
 
 Each runner is distributed by its own project and must be installed in the selected runtime:
 
@@ -465,7 +433,6 @@ runtimes:
 ```
 
 ```sh
-wb connect --runtime e2b
 wb build project-core
 wb smoke project-core
 wb run project-core --task "Review this migration"
@@ -477,9 +444,9 @@ The image can be a public OCI reference or a Workbench-local Dockerfile. The ref
 
 Before launch, the engine snapshots only the declared runtime assets. The primary workspace is staged at `/workspace`, named workspaces at `/workspaces/<name>`, and the Workbench package at `/workbench`. Gitignored workspace files, repository metadata, common credential stores, dependency trees, and common secret-bearing files such as `.env` are excluded. Read-only assets are copied into the sandbox and are never synchronized back. A separately staged asset nested beneath a writable directory is excluded from that parent snapshot. Remote edits, additions, modes, and deletions are collected against the original baseline as durable pending changesets, never automatically applied to the host. Read-write single-file assets are rejected.
 
-Input and output transfers each have a 512 MiB safety limit, enforced against uncompressed content. The saved E2B key, or an overriding `E2B_API_KEY`, is used only by the host control plane and is never sent to the sandbox. The sandbox receives manifest-declared environment values for allowed model routes and, when its selected runner has a native credential file, the private native credential store for it. Connecting E2B saves the key but performs no E2B work; the separate model-provider connection path does not require the key. If the configured credential of a runner that supports first-run sign-in is missing, the first real foreground task run performs the headless authorization inside the sandbox that was created for that run, then continues the run after authorization succeeds.
+Input and output transfers each have a 512 MiB safety limit, enforced against uncompressed content. The saved E2B provisioning key, or an overriding `E2B_API_KEY`, is used only by the host control plane and never sent to the sandbox. The sandbox receives the selected model key and manifest-declared environment. Saving a provisioning key performs no E2B work, and model-key setup does not require a provisioning key.
 
-E2B runner credentials live beneath `~/.workbench/runtime-credentials/e2b/<runner>`, with private directory permissions. They are staged separately from packages and workspaces, then synchronized back before the disposable sandbox is destroyed. Existing local credentials are not modified if staging or startup fails. A host process crash before cleanup can lose a newly completed remote login.
+The reference CLI uses model keys only on E2B, selected from inherited environment or the private Workbench key store. It allocates no host runner-login store and performs no native sign-in in the sandbox. Native sign-in there is a feature of the optional workbenches.dev service.
 
 Normal completion collects outcomes before destroying the sandbox. Failure and cancellation collect partial outcomes when possible. If collection fails, the engine retains a private recovery checkpoint and pauses the original sandbox when possible. The 60-minute provider timeout pauses a crash survivor without preserving its memory. `wb clean` can find managed E2B sandboxes in the same scoped Workbench data store and removes only those whose run is terminal, or whose run is missing and whose sandbox is paused, and only when `--apply` is passed. A running sandbox with no matching local run is protected because it may belong to another host using the same scoped store. Prepared E2B templates are cached and are outside the `wb clean` contract.
 
@@ -501,7 +468,6 @@ runtimes:
 ```
 
 ```sh
-wb connect --runtime daytona
 wb smoke project-core --runtime daytona
 wb run project-core --runtime daytona --task "Review this migration"
 ```
@@ -512,7 +478,7 @@ The engine creates a fresh Daytona sandbox for each execution and deletes it at 
 
 Staging, exclusions, pending outcomes, and the default 512 MiB transfer limits match E2B: `/workspace`, `/workspaces/<name>`, and `/workbench` hold isolated copies, and remote changes return as pending outcomes that only `wb outcome <id> --apply` applies. `cpu`, `memory_gb`, and `disk_gb` requirements become the snapshot's resources, and so the sandbox's. The sandbox has a 60 minute lifetime: the engine sets Daytona's wall-clock TTL, which destroys the sandbox that long after creation in any state, even if the CLI process dies. It carries the labels `dev.workbenches.managed`, `dev.workbenches.run`, and `dev.workbenches.scope`.
 
-The reference CLI does not use Daytona's stop, start, pause, archive, or recover operations to preserve or recover sandboxes. It deletes each sandbox at cleanup and resumes linked sessions in fresh sandboxes. The engine provides no interactive native runner authentication flow or cost estimate on Daytona. Model credentials come from the runtime- and runner-scoped store saved by `wb connect`, the environment, or `--env-file`. See the [Daytona provider contract](EXECUTION.md#reference-daytona-provider) for the full list of limits.
+The reference CLI does not use Daytona's stop, start, pause, archive, or recover operations to preserve or recover sandboxes. It deletes each sandbox at cleanup and resumes linked sessions in fresh sandboxes. The CLI uses model keys only on Daytona and provides no cost estimate. Model keys come from `wb auth key`, inherited environment, or `--env-file`. Native sign-in there is a feature of the optional workbenches.dev service. See the [Daytona provider contract](EXECUTION.md#reference-daytona-provider) for the full list of limits.
 
 ### Returned results
 
@@ -609,11 +575,11 @@ wb wait wb_... --run --after 42 --timeout 120 --json
 
 `wait` prints one snapshot with state, sequence, final response and usage, outcome ID, and pending permission/question/authentication requests. It returns the first completed turn after the cursor, even if queued work starts immediately. `turn_completed` means that turn replied, not that execution or runtime cleanup finished. Repeat with `--after` set to the returned `sequence` to observe the next boundary or final `completed` result. Without a cursor, observation starts at the beginning of that run. See [Exit codes](#exit-codes). A timeout or interrupted wait never cancels the run. Waiting does not attach a controlling client, start authentication, or keep a runtime alive.
 
-`answer` resolves only a currently reported request ID. `allow` grants a permission once; `deny` rejects it. Multiple questions accept JSON string arrays, such as `[["First option"],["Second option"]]`. Use `--response-file`, `--stdin`, or `--reject` when appropriate. Authentication requests expose the runner's URL and instructions, never a credential-submission channel. `ps --json` includes `state`, `needs_input`, and pending requests. Native runner capabilities still apply: these commands do not invent permissions or questions for a harness that does not support them.
+`answer` resolves only a currently reported request ID. `allow` grants a permission once; `deny` rejects it. Multiple questions accept JSON string arrays, such as `[["First option"],["Second option"]]`. Use `--response-file`, `--stdin`, or `--reject` when appropriate. A `needs_auth` request accepts `native`, its one-time code when `needs_code` is true, or `retry`; never a provider key or password. Its deadline is 30 minutes. `ps --json` includes `state`, `needs_input`, and pending requests. Native runner capabilities still apply: these commands do not invent permissions or questions for a harness that does not support them.
 
 Run and session data is never removed by `wb clean` until `--apply` is passed. The default policy selects terminal, non-resumable sessions and obsolete run history older than 30 days. Active runs are never eligible. Native resumable context and its latest run are protected unless `--include-sessions` is also passed. Repository sessions also retain all earlier attempt outcomes needed for cumulative delivery until the session is removed. To explicitly clear all terminal history, including resumable context, use `wb clean --older-than 0s --include-sessions --apply`. `--json` returns the same preview or result as a machine-readable report, including byte counts and protected resources.
 
-Durable Docker runner containers and E2B sandboxes carry Workbench ownership metadata scoped to the current data directory. Normal exits destroy them. `wb clean` detects scoped resources whose run is terminal. It also detects Docker containers whose run is missing and paused E2B sandboxes whose run is missing. Removal still requires `--apply`. It does not remove images, build caches, E2B templates, runner credential volumes, or unrelated runtime resources.
+Durable Docker runner containers and E2B sandboxes carry Workbench ownership metadata scoped to the current data directory. Normal exits destroy them. `wb clean` detects scoped resources whose run is terminal. It also detects Docker containers whose run is missing and paused E2B sandboxes whose run is missing. Removal still requires `--apply`. It does not remove images, build caches, E2B templates, login places, or unrelated runtime resources.
 
 ### Agent-driven sessions
 
@@ -655,10 +621,9 @@ wb worker status [--json]
 wb worker logs [-f]
 wb worker stop [--now]
 wb worker remove [--now]
-wb connect --worker mini claude-code               # or opencode or pi, from any machine
 ```
 
-Run `wb login` first. Without it, `wb connect --worker` and the first `start` on a machine fail with `Sign in first with wb login`. `start` on a machine that is not yet a worker registers it first, with your own `wb login` for the default organization or the one `--org` names; you need to be a member of it, and you become the worker's owner. It stores a worker key in `$WORKBENCH_HOME/worker/worker.json` (mode 0600). The key can only connect as that worker, and your login key never reaches it. On a registered machine `--name` may be left out; a different name fails with `This machine is already the worker mini. Run wb worker remove first.` The registration follows `--api-url`, and the worker keeps using the API it registered with.
+Run `wb login` first. Without it, the first `start` on a machine fails with `Sign in first with wb login`. `start` on a machine that is not yet a worker registers it first, with your own `wb login` for the default organization or the one `--org` names; you need to be a member of it, and you become the worker's owner. It stores a worker key in `$WORKBENCH_HOME/worker/worker.json` (mode 0600). The key can only connect as that worker, and your login key never reaches it. On a registered machine `--name` may be left out; a different name fails with `This machine is already the worker mini. Run wb worker remove first.` The registration follows `--api-url`, and the worker keeps using the API it registered with.
 
 `start` then installs and starts a background service, and returns: a launchd agent in the user's background domain (`user/<uid>`) on macOS, and a systemd user service with lingering enabled on Linux, so the worker keeps running after the SSH session ends. It prints `Worker mini is online for acme. 1 slot, runtimes docker, local. Follow it with: wb worker logs -f` once the worker connects, or that it started and is still connecting. A worker offers every runtime this machine can run; `--runtimes` only narrows that, for example `--runtimes docker` turns local runs off. `--slots` sets how many runs it takes at once. Both are remembered for the next `start`. The service runs with the `PATH` of the shell that started it, so Docker and runner CLIs are found the same way.
 
@@ -678,10 +643,10 @@ Everything a worker does differently from `wb run` on the same machine is here.
 | Who runs | The owner, and every member of the organization once the owner shares it |
 | As whom | The machine's account, local or docker, with no sandbox |
 | Home of a local run | The starting member's directory; an empty one for a run started with an organization API key |
-| Credentials | The connection the run asks for, else the member's connection for its runner when the Workbench's model routes allow its provider, else the provider keys workbenches.dev sends with the run. A member connection the routes allow but that is not signed in fails with an error naming `wb connect --worker`, never moving to the organization's keys |
+| Credentials | Auth resolves inside the worker: existing native sign-in first, then allowed organization keys sent with the run, or the explicit `auth` requirement without fallback. Native logins stay in the starting member's folder; the worker never saves model keys. Missing auth uses the run's `needs_auth` event and answer path. |
 | The account's own logins | Never used: runner sign-ins, `gh`, git configuration, and Docker settings of the account stay out of every run. A docker run uses only the account's Docker CLI plugins, such as buildx, to build a Dockerfile image |
 | Docker | Every run reaches the daemon of the account's current Docker context, resolved when the worker starts. A docker run mounts the starting member's sign-ins as the runner's credential root |
-| Claude Code on macOS | The member's login is kept in a keychain of the member's own, in their directory, which the worker unlocks before each local run and sign-in. No container can read it, so a Claude Code docker run on a Mac fails before any model call and says to use a Linux worker |
+| Claude Code on macOS | The member's login is kept in a keychain of the member's own, in their directory, which the worker unlocks before each local run and sign-in. No container can read it, so the member's Claude Code docker runs on a Mac use a second login under their folder's `docker/`, signed in once when a docker run first asks |
 | OpenCode's ChatGPT subscription | Signs in with its device code, since the browser callback cannot reach the worker |
 | Repositories | Cloned only from GitHub or the worker's own API, following no redirect, with the run's own token |
 | Runner versions | A local run is refused when the machine's runner is older than the engine supports |
@@ -707,7 +672,7 @@ Disk: 1073741824 bytes held (805306368 workspaces, 268435456 outcomes); 42949672
 [mini] 14:30:00 reconnected after 4s offline, 0 events resent
 ```
 
-Log lines carry names, ids, states, and a short task excerpt. A run is named by its workbenches.dev run id, and `by` names the member who started it when they have connected a runner on this worker with `wb connect --worker`. Log lines never contain credentials, environment values, or task output. The worker also sends them to workbenches.dev.
+Log lines carry names, ids, states, and a short task excerpt. A run is named by its workbenches.dev run id, and `by` names the member who started it when that member's name is known locally. Log lines never contain credentials, sign-in codes, environment values, or task output. The worker also sends them to workbenches.dev.
 
 `stop` waits for active runs to finish and takes no new ones meanwhile, printing how many runs it is waiting on; `--now` cancels them first. Once no run is active, the worker waits up to 5 seconds for workbenches.dev to store its last events, and sends anything not stored again after the next `start`. Either way the service is stopped and does not start again at boot until the next `start`. `remove` stops the worker the same way, removes the service, revokes the key with workbenches.dev, and deletes it locally. When the API cannot be reached the key is kept, so `remove` can be run again.
 
@@ -727,24 +692,13 @@ Worker sessions expire exactly seven days after their last run ends. A continuat
 
 #### Member sign-ins
 
-Each member who runs on a worker has a directory, `$WORKBENCH_HOME/worker/members/<member id>/`, which is the home of their local runs and holds their runner connections. A member connects a runner there from any machine where they are logged in with `wb login`, their laptop or the worker itself, and the runner does not need to be installed on that machine:
+Each member who runs on a worker has a directory, `$WORKBENCH_HOME/worker/members/<member id>/`, which is the home of their local runs and holds their runner logins. Auth resolves inside the worker where the runner runs, using the same policy as a local invocation: native first, then allowed keys, unless the run explicitly requires `native` or a provider. Workers never store model keys. Organization secrets arrive as run environment and remain separate from native logins.
 
-```sh
-wb connect --worker mini claude-code
-wb connect --worker mini opencode --provider openai --method chatgpt
-wb connect --worker mini opencode --provider anthropic --method claude-subscription
-wb connect --worker mini pi --provider google --method api-key
-```
+`WORKBENCH_CREDENTIAL_ROOT` points at the member's data home. Docker mounts that folder read-write as the runner's credential root, so local and Docker runs use and renew the member's login, the same login place a CLI keeps under `~/.workbench/logins`. The account's own runner logins and sign-in tokens never reach a run; a run without a starting member gets an empty member directory.
 
-`wb connect --worker` asks the same provider and method questions `wb connect --runtime local` asks for that runner, or takes them from `--provider` and `--method`, and sends only the choice to workbenches.dev, which asks the worker to carry it out for that member. The worker resolves the method from the same runner code and refuses one the runner does not offer. A connection that is not finished within 10 minutes expires. Your CLI login key never leaves your machine. What you sign in with stays on the worker, where anyone who runs there can read it, so on someone else's worker `wb connect --worker` says so first: `mini is Ada Lovelace's machine. Anyone who runs there can read what you sign in with.`
+A run needing authentication reports `authentication.requested` through its ordinary `events` message and becomes `needs_auth`, exactly like a local detached run. Worker transport protocol 3 carries `run.start.auth` as `native`, a provider, or null. The site answers with a `command` message of kind `answer`, carrying `request_id` and `response`. A matching pending authentication request accepts `native`, its one-time code when requested, or `retry`. `authentication.completed` travels in the same event stream. The request expires after 30 minutes.
 
-A subscription method runs the runner's own command-line sign-in for the chosen provider and method, with the member's directory as its home, as the member's local runs run, in a pseudo-terminal on the worker at your terminal's size: `claude auth login --claudeai` for Claude Code, and `opencode auth login` with the provider and method for OpenCode. Its terminal is your terminal: what it draws reaches you through workbenches.dev as it is, and your keys go back raw, so its links, codes, prompts, and menus work as they do on your own machine, Ctrl-C included. Closing `wb connect` cancels it on the worker. Your browser is on another machine, so Claude Code shows a code after you sign in, which you paste at its `Paste code here if prompted` prompt, and OpenCode's ChatGPT subscription signs in with its device code instead of its browser callback. The runner keeps the login in the member's sign-ins, their data home `.local/share` inside their directory: OpenCode in `opencode/auth.json`, and Claude Code in `claude/.credentials.json` on Linux. On macOS Claude Code keeps it in a keychain instead, and a member's directory is their home, so the worker gives each member directory a login keychain of its own, `Library/Keychains/login.keychain-db`. Its random password is kept beside it, owner-only, it never locks on a timer or on sleep, and the worker unlocks it before every local run and sign-in, so macOS never asks for a keychain. The account's own keychains are never touched. OpenCode's Claude subscription runs Claude Code's sign-in, keeps nothing of OpenCode's own, and its runs reach that Claude Code login through Claude Agent. Pi has no command-line sign-in, so a Pi subscription cannot be connected on a worker yet; an API key can be.
-
-An API key method asks for the key, which `wb connect` reads with the input hidden and relays once through workbenches.dev, which keeps nothing. Whitespace in what you paste, such as the line break a long key wraps at, is dropped. The worker saves the key in the member's directory (`connections.json`, mode 0600) for the provider's standard variable, such as `OPENROUTER_API_KEY`. It is never logged, written to an event, or sent to workbenches.dev.
-
-A member's most recent connection for a runner is their default on that worker, like `wb connect` on your own machine. A run they start uses it unless it asks for another connection, and only a run that uses it gets the saved key, local and docker, ahead of an organization key of the same name. Their runs read a runner's login in their sign-ins on either runtime: a docker run mounts the member's sign-ins read-write as the runner's credential root, so it uses and renews the same login their local runs do. That mount takes the place of the Workbench home's credential volume, so one member's docker runs never see another's sign-ins or runner state.
-
-A run uses only the connections of the member who started it. Without one for its runner, or with one whose provider the Workbench's model routes leave out (a ChatGPT sign-in for a Workbench routed only through OpenRouter, say), it uses the provider keys workbenches.dev sends with the run, as a hosted run does. With one the routes allow that is not signed in, it fails and says to connect again. A run started with an organization API key has no member and uses only those keys. A run that asks for a connection the routes leave out fails with `<workbench> does not allow connection <provider>` and the providers it is routed through. With neither, the run fails before any model call with the preflight reason and `Run wb connect --worker mini claude-code.` The account's own runner sign-ins and credential variables never reach a run.
+Sign-in exposes only its link, `needs_code`, optional `user_code`, and the answer across the worker connection. Claude Code receives the one-time code once at its own prompt; raw sign-in output, terminal input, credentials, and exports are never relayed. Codes never enter the worker log, events, or receipts, and authentication control payloads are scrubbed on settle. The native runner retains the login in the member's folder or its own platform storage.
 
 ### Internal workbenches, push, publish, unpublish, withdraw, delete
 
@@ -834,7 +788,7 @@ A source that cannot be resolved prints `error: <message>` on stderr with no JSO
 | 0 | Success. For `wait`: idle, `turn_completed`, or `completed` |
 | 1 | Failure |
 | 2 | `wait` only: the run needs input |
-| 3 | No authenticated model route or runtime credential. Any command can return it, including `run`, `resume`, `attach`, `send`, `smoke`, `build`, `connect`, and `outcome --recover`. `wait` reports such a run as failed (1). |
+| 3 | No authenticated model route or runtime credential. Any command can return it, including `run`, `resume`, `attach`, `send`, `smoke`, `build`, `auth`, and `outcome --recover`. `wait` reports such a run as failed (1). |
 | 124 | `wait` only: timeout. The run is unchanged |
 | 130 | Cancelled or interrupted |
 
@@ -996,7 +950,7 @@ The host must keep the latest value it received, whole, and must not edit, merge
 
 #### Model routing without globals
 
-`ModelRouter` and the runners take the catalog snapshot through their constructors and read nothing else. `ModelRouter.configure` builds a runner's configuration for a chosen provider route, the same one `--connection <provider>` resolves, from the router's snapshot, the runner (its `name` and `connection`, which a `Runner` has), the manifest's `model` block, and the names of the environment variables the host can supply. The route is reached through the runner's own native provider map with an API key, never a sign-in. The CLI composes its registries from `ActiveModelCatalog.activate(snapshot)`, which sets a process-wide snapshot. The `./models` subpath exports that class as `ActiveModelCatalog`. `ModelCatalog` is the CLI's cached subclass and is exported from the package root only. The Docker, E2B, and Daytona providers, `ConnectionInspector`, and workbench inspection read that snapshot, so a host that uses them activates one first. The catalog cache on disk stays in the CLI.
+`ModelRouter` and the runners take the catalog snapshot through their constructors and read nothing else. `ModelRouter.configure` builds a runner's configuration for a chosen provider route, the same one `--auth <provider>` requires, from the router's snapshot, the runner (its `name` and `connection`, which a `Runner` has), the manifest's `model` block, and the names of the environment variables the host can supply. The route is reached through the runner's own native provider map with an API key, never a sign-in. The CLI composes its registries from `ActiveModelCatalog.activate(snapshot)`, which sets a process-wide snapshot. The `./models` subpath exports that class as `ActiveModelCatalog`. `ModelCatalog` is the CLI's cached subclass and is exported from the package root only. The Docker, E2B, and Daytona providers, `RunAuth`, and workbench inspection read that snapshot, so a host that uses them activates one first. The catalog cache on disk stays in the CLI.
 
 ## Project policies
 
