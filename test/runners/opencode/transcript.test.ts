@@ -90,6 +90,52 @@ describe('OpenCodeTranscript', () => {
         ]);
     });
 
+    test('follows a turn through the inputs OpenCode writes when it compacts', () => {
+        const finished = { finish: 'stop', time: { created: 1, completed: 2 } };
+        const compaction = (id: string, overflow = false) => ({
+            info: { id, role: 'user' },
+            parts: [{ id: `part_${id}`, type: 'compaction', auto: true, overflow }],
+        });
+        const proceed = (id: string) => ({
+            info: { id, role: 'user' },
+            parts: [
+                { id: `part_${id}`, type: 'text', text: 'Continue', synthetic: true },
+            ],
+        });
+        const transcript = new OpenCodeTranscript([
+            user('msg_1'),
+            assistant('a_1', 'msg_1', { finish: 'tool-calls' }),
+            compaction('compact_1'),
+            assistant('summary_1', 'compact_1', { summary: true, ...finished }),
+            proceed('continue_1'),
+            assistant('a_2', 'continue_1', { finish: 'tool-calls' }),
+            compaction('compact_2', true),
+            assistant('summary_2', 'compact_2', { summary: true, ...finished }),
+            user('replay_2'),
+            assistant('a_3', 'replay_2', finished),
+            user('msg_2'),
+            assistant('a_4', 'msg_2', finished),
+        ]);
+        const turn = transcript.turnOf('msg_1');
+        expect(turn.answers.map((answer) => answer.id)).toEqual([
+            'a_1',
+            'summary_1',
+            'a_2',
+            'summary_2',
+            'a_3',
+        ]);
+        expect(turn.end).toEqual({ kind: 'completed', finish: 'stop' });
+        // The summary ends its own step, not the turn.
+        expect(
+            new OpenCodeTranscript([
+                user('msg_1'),
+                compaction('compact_1'),
+                assistant('summary_1', 'compact_1', { summary: true, ...finished }),
+                proceed('continue_1'),
+            ]).turnOf('msg_1').end
+        ).toBe(undefined);
+    });
+
     test('judges the end from the latest answer to the last input only', () => {
         const finished = { finish: 'stop', time: { created: 1, completed: 2 } };
         const answered = new OpenCodeTranscript([

@@ -16,6 +16,8 @@ export class OpenCodeSessionState {
     failure: Error | undefined;
     /** Whether `failure` came from losing the event stream, which a catch-up can recover. */
     streamFailure = false;
+    /** The ids of every input this session sent. Any other user message is one OpenCode wrote. */
+    readonly sent = new Set<string>();
 
     assertOpen(): void {
         if (this.closed) throw new Error('runner session is closed');

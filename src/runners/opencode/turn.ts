@@ -7,6 +7,8 @@ export interface ActiveTurn {
     /** Every input of the turn: that message and the steering inputs sent after it. */
     inputMessageIds: Set<string>;
     assistantOutputIds: Map<string, string>;
+    /** Assistant messages that summarize the session after a compaction. */
+    summaries: Set<string>;
     steering: TurnSteering;
     promise: Promise<RunnerTurnResult>;
     resolve: (result: RunnerTurnResult) => void;
@@ -22,6 +24,7 @@ export function createActiveTurn(messageId: string): ActiveTurn {
         inputMessageId: messageId,
         inputMessageIds: new Set([messageId]),
         assistantOutputIds: new Map(),
+        summaries: new Set(),
         steering: new TurnSteering(),
         cancelRequested: false,
         seenActivity: false,
