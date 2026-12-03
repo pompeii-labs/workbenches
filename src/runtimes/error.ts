@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { RuntimePhase } from './contracts.js';
 
 export class RuntimeError extends Error {

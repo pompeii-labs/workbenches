@@ -27,13 +27,13 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 
 | Command | What it does |
 | --- | --- |
-| `wb run <ALIAS> [PROMPT]` | Requires a task through the positional prompt, `--task`, `--task-file`, or `--stdin`. `--final`, `--json`, or `--detach` choose the output. `--dir` sets the workspace; `--repo owner/name [--ref]` works on an isolated GitHub checkout; `--workspace NAME=PATH` binds named workspaces; `--env-file`, `--env NAME=value`, `--connection`, `--runtime`, `--allow-host-docker`, `--allow-unchecked-gpu` (only after the person confirms the host has the GPU discovery missed). Unknown options are rejected. |
+| `wb run <ALIAS> [PROMPT]` | Requires a task through the positional prompt, `--task`, `--task-file`, or `--stdin`. `--final`, `--json`, or `--detach` choose the output. `--dir` sets the workspace; `--repo owner/name [--ref]` works on an isolated GitHub checkout; `--workspace NAME=PATH` binds named workspaces; `--env-file`, `--env NAME=value`, `--auth native\|PROVIDER`, `--runtime`, `--allow-host-docker`, `--allow-unchecked-gpu` (only after the person confirms the host has the GPU discovery missed). Unknown options are rejected. |
 | `wb ps [--all] [--json]` | Active and resumable sessions, with `needs_input` and pending requests. |
 | `wb status [--line\|--json]` | Live progress of every active run on the machine and runs that ended in the last 10 minutes: plan bar from the agent's todo list, current todo, elapsed time, cost, and pending input first. `--line` prints one line for a status bar such as Claude Code's `statusLine`. |
 | `wb wait <SESSION\|RUN> [--run] [--after SEQ] [--timeout SECONDS] [--json]` | Read-only. Returns at the next turn boundary, terminal state, or input request. |
-| `wb send <SESSION> [TEXT\|--task-file F\|--stdin] [--steer\|--queue] [--json]` | Send to an idle session, steer the active turn, or queue a follow-up. Uses the inherited environment for credentials. |
-| `wb resume <SESSION> [PROMPT\|--task T\|--task-file F\|--stdin] [--detach] [--json\|--final] [--env-file] [--env] [--connection]` | Continue a resumable session with new input. Use `wb send` for agent-driven session control. |
-| `wb answer <SESSION> <REQUEST> [RESPONSE\|--response-file F\|--stdin\|--reject] [--json]` | Answer one pending permission or question. |
+| `wb send <SESSION> [TEXT\|--task-file F\|--stdin] [--steer\|--queue] [--auth] [--json]` | Send to an idle session, steer the active turn, or queue a follow-up. A closed-session continuation resolves auth again; `--auth` can require native or a provider key for it. |
+| `wb resume <SESSION> [PROMPT\|--task T\|--task-file F\|--stdin] [--detach] [--json\|--final] [--env-file] [--env] [--auth]` | Continue a resumable session with new input. Use `wb send` for agent-driven session control. |
+| `wb answer <SESSION> <REQUEST> [RESPONSE\|--response-file F\|--stdin\|--reject] [--json]` | Answer one pending permission, question, or authentication request. Authentication accepts `native`, the requested one-time code, or `retry`, never a key or password. |
 | `wb attach [SESSION] [--json\|--final]` | Replay and follow the latest run. Read-only. |
 | `wb kill <SESSION>` | Cancel the active run. |
 | `wb outcome <RUN\|OUTCOME> [--json] [--apply] [--export DIR] [--workspace DIR]` | Inspect a run's durable result, apply pending changes, or export a bundle. `--recover` collects partial work from a failed E2B run's sandbox without new model work; `--discard-recovery` abandons it. |
@@ -61,16 +61,16 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 | `wb image push <IMAGE> <org/name@version> [--org <slug>] [--client docker]` | Resolve the exact stored version first, then export and push its image once to `images.workbenches.dev/org/name:<version tag>`, reusing blobs and uploading bounded chunks. Push the version with `wb push` first. Tags replace every character outside `[A-Za-z0-9._-]` with `_`. A version may reference its own or an earlier version's tag in the same Workbench repository. Registry refusals pass through unchanged. `--org` must match; the removed image flags fail before any request and show the new form. |
 | `wb image login [--org] [--client docker]` | Log a Docker-compatible client into the registry. |
 
-## Connections and settings
+## Authentication and settings
 
 | Command | What it does |
 | --- | --- |
-| `wb connect [WORKBENCH] [--runtime] [--harness] [--provider] [--method] [--stdin\|--remove]` | Save the default provider and sign-in method for a runner and runtime, fill that runtime's credential store, and check it. `--stdin` reads an API key (a terminal gets a hidden prompt instead), `--remove` deletes the provider's entry. Exits 3 when not ready. |
-| `wb connect --runtime e2b\|daytona [--stdin\|--status\|--remove]` | Save, check, or remove a sandbox provider key. |
-| `wb connect --worker <WORKER> <RUNNER> [--provider] [--method]` | Sign the calling member in to a runner on a workbenches.dev worker, from any machine with `wb login`. Relays the runner's own sign-in, or a hidden API-key prompt, to the worker; needs a person at the terminal. |
+| `wb auth key <PROVIDER> [--stdin\|--remove]` | Save or remove a private model-catalog provider key, or the host-only `e2b` or `daytona` provisioning key. A terminal gets a hidden prompt; automation uses explicit stdin. |
+| `wb auth status [ALIAS] [--runtime NAME] [--json]` | Report key names and authentication availability without values; with a Workbench, explain selection and the reason. |
+| `wb auth signin <RUNNER> [--runtime local\|docker] [--workbench ALIAS]` | Drive the runner's native login ahead of a task. Docker requires a Workbench for its image. |
 | `wb update [--check]` | Update the CLI binary. |
 
-## Workers (workbenches.dev)
+## Workers (workbenches.dev, optional)
 
 | Command | What it does |
 | --- | --- |
@@ -95,14 +95,14 @@ The CLI reports anonymous save and run counts only for registry Workbenches publ
 | `catalog.json`, `packages/` | Saved aliases and package snapshots. |
 | `wb.db`, `files/` | Sessions, runs, and events (one SQLite database), and the runner state, checkouts, and live-run scratch they refer to. |
 | `outcomes/`, `blobs/` | Durable results. |
-| `connections.json` | `wb connect` defaults. No secrets. |
+| `auth.secrets.json` | Private provider and provisioning keys, never read or print it. |
 | `metadata/models/` | The cached model catalog, refreshed every 6 hours. |
 
-Registry organization keys and runtime keys live in owner-only files in the same directory. Never open them: check them with `wb whoami` and `wb connect --runtime <name> --status`.
+Registry organization keys live in separate owner-only files in the same directory; check the organization with `wb whoami`. Model keys are checked with `wb auth status`. Provisioning keys use the host environment. Never open credential files or print their values.
 
 ## Environment the CLI reads
 
-- Provider keys named in the model catalog (see `connections.md`).
+- Provider keys named in the model catalog (see [auth.md](auth.md)).
 - `E2B_API_KEY`, `DAYTONA_API_KEY`, `DAYTONA_API_URL`.
 - `GH_TOKEN`, `GITHUB_TOKEN` for private GitHub sources and `--repo` runs (falls back to `gh auth token`). A `GH_TOKEN` exported as an empty string means no token: the `gh auth token` fallback is skipped.
 - `WORKBENCH_HOME`, `NO_COLOR`, `FORCE_COLOR`.

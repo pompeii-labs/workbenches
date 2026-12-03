@@ -1,5 +1,5 @@
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { CatalogRegistryReference } from '../catalog/index.js';
-import { AuthenticationRequiredError } from '../connections/error.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
 import type { Connection } from '../database/connection.js';
 import { RunnerRegistry } from '../runners/registry.js';
@@ -10,6 +10,7 @@ import type { ResolvedWorkbench } from '../types.js';
 import { withRuntime } from '../workbench/runtimes.js';
 import { Workbench } from '../workbench/workbench.js';
 import { RunAudience } from './audience.js';
+import { RunCancelledError } from './cancelled.js';
 import { RunControl, type RunControlRequest } from './control.js';
 import { RunEvents } from './events.js';
 import {
@@ -78,6 +79,7 @@ export class InteractiveRunWorker {
         let abortRequested = options.signal?.aborted ?? false;
         const abort = () => {
             abortRequested = true;
+            this.nativeRequests.interruptAuthentication('interrupted');
             if (this.session) {
                 void this.finish(true, 'interrupted').catch(() => {});
             }
@@ -120,8 +122,7 @@ export class InteractiveRunWorker {
                 allowHostDocker: request.allow_host_docker ?? false,
                 allowUncheckedGpu: request.allow_unchecked_gpu ?? false,
                 interactive: metadata.mode === 'interactive',
-                allowAuthentication: metadata.mode !== 'detached',
-                ...(request.connection ? { connection: request.connection } : {}),
+                ...(request.auth ? { auth: request.auth } : {}),
                 ...(request.session_id
                     ? {
                           session: {
@@ -140,6 +141,9 @@ export class InteractiveRunWorker {
                     this.nativeRequests.waitForPermission(permission),
                 onQuestion: (question) => this.nativeRequests.waitForQuestion(question),
                 onWithdraw: (id) => this.nativeRequests.withdraw(id),
+                onAuthentication: async (request) => {
+                    this.nativeRequests.authentication = request;
+                },
                 dependencies: {
                     env: options.environment ?? process.env,
                     runs: this.store,
@@ -201,6 +205,10 @@ export class InteractiveRunWorker {
             await this.termination;
             return this.exitCode;
         } catch (error) {
+            if (error instanceof RunCancelledError) {
+                await this.finish(true, error.message);
+                return this.exitCode;
+            }
             await this.fail(error);
             return this.exitCode;
         } finally {
@@ -228,6 +236,11 @@ export class InteractiveRunWorker {
 
     private async handle(request: RunControlRequest): Promise<void> {
         try {
+            if (request.kind === 'authentication')
+                return await this.nativeRequests.answerAuthentication(
+                    request,
+                    this.control
+                );
             if (request.kind === 'attach_client') {
                 return await this.updateClient(request, true);
             }
@@ -465,6 +478,10 @@ export class InteractiveRunWorker {
                 cancelled,
                 ...(request.reason ? { reason: request.reason } : {}),
             };
+            if (cancelled)
+                this.nativeRequests.interruptAuthentication(
+                    request.reason ?? 'requested'
+                );
             await this.control.resolve(request, {
                 outcome: 'accepted',
                 disposition: cancelled ? 'cancelled' : 'closed',

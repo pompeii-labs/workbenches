@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-    type ConnectStart,
-    parseServerMessage,
-    type ServerMessage,
-} from '../../src/workers/protocol.js';
+import { parseServerMessage, WORKER_PROTOCOL } from '../../src/workers/protocol.js';
 
 const start = {
     type: 'run.start',
@@ -29,7 +25,7 @@ const start = {
         url: 'https://api.example.test/acme/game.git',
     },
     env: { OPENROUTER_API_KEY: 'placeholder-key' },
-    connection: 'openrouter',
+    auth: 'openrouter',
     run_token: 'placeholder-run-token',
 };
 
@@ -112,21 +108,21 @@ describe('worker protocol', () => {
         ).toEqual({ type: 'stored', run_id: 'run_1', sequence: 9 });
     });
 
-    test('parses a run.start without a member, image pull, workspace, or connection', () => {
+    test('parses a run.start without a member, image pull, workspace, or auth', () => {
         const parsed = parseServerMessage(
             JSON.stringify({
                 ...start,
                 started_by: { member_id: null },
                 image_pull: null,
                 workspace: null,
-                connection: null,
+                auth: null,
             })
         );
         expect(parsed).toMatchObject({
             started_by: { member_id: null },
             image_pull: null,
             workspace: null,
-            connection: null,
+            auth: null,
         });
     });
 
@@ -184,55 +180,33 @@ describe('worker protocol', () => {
         ).toThrow('run.start.workspace.ref');
     });
 
-    test('parses the sign-in relay messages', () => {
-        const connect: ConnectStart = {
-            type: 'connect.start',
-            connect_id: 'con_1',
-            member_id: 'mem_1',
-            member_name: 'matty',
-            runner: 'opencode',
-            provider: 'openai',
-            method: 'chatgpt',
-        };
-        expect(parseServerMessage(JSON.stringify(connect))).toEqual(connect);
-        expect(() =>
-            parseServerMessage(JSON.stringify({ ...connect, provider: null }))
-        ).toThrow('connect.start.provider');
-        expect(() =>
-            parseServerMessage(JSON.stringify({ ...connect, method: 7 }))
-        ).toThrow('connect.start.method');
-        const relayed: ServerMessage[] = [
-            { type: 'connect.attach', connect_id: 'con_1', cols: 120, rows: 40 },
-            { type: 'connect.input', connect_id: 'con_1', data: 'DQ==' },
-            { type: 'connect.resize', connect_id: 'con_1', cols: 80, rows: 24 },
-            { type: 'connect.secret', connect_id: 'con_1', text: 'sk-key' },
-            { type: 'connect.cancel', connect_id: 'con_1' },
-        ];
-        for (const message of relayed)
+    test('protocol 3 round-trips auth and has no sign-in relay', () => {
+        expect(WORKER_PROTOCOL).toBe(3);
+        for (const auth of ['native', 'openrouter', null]) {
+            const message = { ...start, type: 'run.start' as const, auth };
             expect(parseServerMessage(JSON.stringify(message))).toEqual(message);
-        expect(() =>
-            parseServerMessage(JSON.stringify({ ...connect, member_id: undefined }))
-        ).toThrow('connect.start.member_id');
-        expect(() =>
+        }
+        expect(
             parseServerMessage(
-                JSON.stringify({ type: 'connect.input', connect_id: 'c' })
+                JSON.stringify({ ...start, auth: undefined, connection: 'native' })
             )
-        ).toThrow('connect.input.data');
-        expect(() =>
-            parseServerMessage(
-                JSON.stringify({
-                    type: 'connect.attach',
-                    connect_id: 'c',
-                    cols: 0,
-                    rows: 24,
-                })
-            )
-        ).toThrow('connect.attach.cols');
-        expect(() =>
-            parseServerMessage(
-                JSON.stringify({ type: 'connect.secret', connect_id: 'c', text: '' })
-            )
-        ).toThrow('connect.secret.text');
+        ).toMatchObject({ auth: null });
+        for (const suffix of [
+            'start',
+            'update',
+            'output',
+            'attach',
+            'input',
+            'resize',
+            'secret',
+            'cancel',
+        ])
+            expect(
+                parseServerMessage(JSON.stringify({ type: `connect.${suffix}` }))
+            ).toBeUndefined();
+        expect(() => parseServerMessage(JSON.stringify({ ...start, auth: 3 }))).toThrow(
+            'run.start.auth'
+        );
     });
 
     test('ignores unknown types and refuses malformed known ones', () => {

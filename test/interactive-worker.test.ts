@@ -2,8 +2,9 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-import { ConnectionStore } from '../src/connections/store.js';
+import { ClaudeCodeSignIn } from '../src/auth/claudecode.js';
+import type { RunnerSignInDriver } from '../src/auth/contracts.js';
+import { AuthKeys } from '../src/auth/keys.js';
 import { Connection } from '../src/database/connection.js';
 import { RepositoryDeliveryStore } from '../src/repositories/receipts.js';
 import { RunnerRegistry } from '../src/runners/registry.js';
@@ -48,71 +49,181 @@ afterEach(async () => {
 });
 
 describe('interactive run worker', () => {
-    test('passes a configured unauthenticated connection into a foreground runner session', async () => {
+    test('an expired sign-in fails with exit 3 using the injected clock', async () => {
         const home = await temporaryHome();
-        await new ConnectionStore(home).save(
-            { runner: 'opencode', runtime: 'local' },
-            {
-                provider: 'openai',
-                nativeProvider: 'openai',
-                authenticationMethod: 'oauth',
-                method: 'chatgpt',
-                nativeMethod: 'ChatGPT Pro/Plus (headless)',
-            }
-        );
         const stored = await fixtureRun(home, {
-            mode: 'foreground',
+            mode: 'detached',
+            task: 'expire sign-in',
+        });
+        let time = new Date('2026-09-01T12:00:00.000Z');
+        const execution = workerFor(
+            home,
+            stored.id,
+            new ControlledAdapter(),
+            undefined,
+            undefined,
+            () => time
+        ).execute({ environment: {} });
+        const waiting = await servicesFor(home).supervision.wait(stored, {
+            timeoutMilliseconds: 2000,
+        });
+        expect(waiting.state).toBe('needs_auth');
+        time = new Date(time.getTime() + 30 * 60_000);
+        await expect(
+            servicesFor(home).control.answer(
+                stored.id,
+                required(waiting.pending_requests[0]).id,
+                'retry'
+            )
+        ).rejects.toThrow('Authentication answer was not accepted');
+        expect(await execution).toBe(3);
+        const events = await servicesFor(home).runs.readEvents(stored.id);
+        expect(events.at(-1)).toMatchObject({
+            type: 'run.failed',
+            data: {
+                message: 'Sign-in not completed.',
+                code: 'authentication_required',
+                exit_code: 3,
+            },
+        });
+    });
+
+    test('cancels a run while authentication is pending without reporting a failure', async () => {
+        const home = await temporaryHome();
+        const stored = await fixtureRun(home, {
+            mode: 'detached',
+            task: 'wait for sign-in',
+        });
+        const execution = workerFor(home, stored.id, new ControlledAdapter()).execute({
+            environment: {},
+        });
+        const waiting = await servicesFor(home).supervision.wait(stored, {
+            timeoutMilliseconds: 2000,
+        });
+        expect(waiting.state).toBe('needs_auth');
+        await handleFor(home, stored.id).cancel('requested');
+        expect(await execution).toBe(130);
+        const events = await servicesFor(home).runs.readEvents(stored.id);
+        expect(events.some((event) => event.type === 'run.failed')).toBeFalse();
+        expect(events.at(-1)?.type).toBe('run.cancelled');
+    });
+
+    test('detached authentication transcript: native, code, completed', async () => {
+        const home = await temporaryHome();
+        const stored = await fixtureRun(home, {
+            mode: 'detached',
             task: 'authenticated task',
         });
         const adapter = new ControlledAdapter({ autoComplete: true });
 
-        await expect(
-            workerFor(home, stored.id, adapter).execute({ environment: {} })
-        ).resolves.toBe(0);
-        expect(adapter.authentication).toEqual({
-            provider: 'openai',
-            nativeProvider: 'openai',
-            authenticationMethod: 'oauth',
-            method: 'chatgpt',
-            nativeMethod: 'ChatGPT Pro/Plus (headless)',
-        });
-        expect(adapter.prompts).toEqual(['authenticated task']);
-    });
-
-    test('does not start an invisible authentication flow for a detached run', async () => {
-        const home = await temporaryHome();
-        await new ConnectionStore(home).save(
-            { runner: 'opencode', runtime: 'local' },
+        const login = { loggedIn: false, submissions: 0 };
+        const execution = workerFor(home, stored.id, adapter, undefined, login).execute(
             {
-                provider: 'openai',
-                nativeProvider: 'openai',
-                authenticationMethod: 'oauth',
-                method: 'chatgpt',
-                nativeMethod: 'ChatGPT Pro/Plus (headless)',
+                environment: {},
             }
         );
+        const services = servicesFor(home);
+        const waiting = await services.supervision.wait(stored, {
+            timeoutMilliseconds: 2000,
+        });
+        expect(waiting.state).toBe('needs_auth');
+        expect(adapter.starts).toBe(0);
+        const request = required(waiting.pending_requests[0]);
+        await services.control.answer(stored.id, request.id, 'native');
+        const signing = await services.supervision.wait(stored, {
+            afterSequence: waiting.sequence,
+            timeoutMilliseconds: 2000,
+        });
+        expect(signing.state).toBe('needs_auth');
+        expect(signing.pending_requests[0]?.details.sign_in).toMatchObject({
+            needs_code: true,
+            url: 'https://auth.example/signin',
+        });
+        const unchanged = await services.supervision.wait(stored, {
+            afterSequence: signing.sequence,
+            timeoutMilliseconds: 100,
+        });
+        expect(unchanged.state).toBe('timeout');
+        // A waiter blocked on the sign-in wakes when the run moves on.
+        const blocked = services.supervision.wait(stored, {
+            afterSequence: signing.sequence,
+            timeoutMilliseconds: 5000,
+        });
+        const receipt = await services.control.answer(
+            stored.id,
+            request.id,
+            'MUST_NOT_RENDER_SIGNIN_CODE'
+        );
+        expect(await execution).toBe(0);
+        expect((await blocked).state).not.toBe('timeout');
+        const finished = await services.supervision.snapshot(
+            await services.runs.read(stored.id)
+        );
+        expect(finished.state).toBe('completed');
+        expect(login.submissions).toBe(1);
+        expect(JSON.stringify(await services.runs.readEvents(stored.id))).not.toContain(
+            'MUST_NOT_RENDER_SIGNIN_CODE'
+        );
+        expect(JSON.stringify(receipt)).not.toContain('MUST_NOT_RENDER_SIGNIN_CODE');
+        expect(
+            connectionFor(home).one(
+                'SELECT payload FROM control_requests WHERE run_id = ?',
+                stored.id
+            )
+        ).toBeUndefined();
+        console.log(
+            JSON.stringify({
+                transcript: 'detached native',
+                states: [waiting.state, signing.state, finished.state],
+                answers: ['native', '[sign-in code delivered]'],
+                submissions: login.submissions,
+                exit_code: 0,
+            })
+        );
+    });
+
+    test('detached authentication transcript: add key, retry, completed', async () => {
+        const home = await temporaryHome();
         const stored = await fixtureRun(home, {
             mode: 'detached',
             task: 'must wait for authentication',
         });
         const adapter = new ControlledAdapter({ autoComplete: true });
 
-        await expect(
-            workerFor(home, stored.id, adapter).execute({ environment: {} })
-        ).resolves.toBe(3);
+        const execution = workerFor(home, stored.id, adapter).execute({
+            environment: {},
+        });
+        const services = servicesFor(home);
+        const waiting = await services.supervision.wait(stored, {
+            timeoutMilliseconds: 2000,
+        });
+        expect(waiting.state).toBe('needs_auth');
         expect(adapter.starts).toBe(0);
-        expect(await servicesFor(home).runs.readEvents(stored.id)).toContainEqual(
-            expect.objectContaining({
-                type: 'run.failed',
-                data: {
-                    message:
-                        'Authentication is required for openai. Start a foreground task run once to finish openai sign-in.',
-                    code: 'authentication_required',
-                    exit_code: 3,
-                },
+        new AuthKeys(home).save('OPENAI_API_KEY', 'placeholder-added-key');
+        await services.control.answer(
+            stored.id,
+            required(waiting.pending_requests[0]).id,
+            'retry'
+        );
+        expect(await execution).toBe(0);
+        const finished = await services.supervision.snapshot(
+            await services.runs.read(stored.id)
+        );
+        expect(finished.state).toBe('completed');
+        const events = await services.runs.readEvents(stored.id);
+        expect(
+            events.find((event) => event.type === 'run.started')?.data
+        ).toMatchObject({ model_route: { provider: 'openai', method: 'api' } });
+        console.log(
+            JSON.stringify({
+                transcript: 'detached retry',
+                home: 'temporary WORKBENCH_HOME',
+                states: [waiting.state, finished.state],
+                key_added: 'OPENAI_API_KEY',
+                answer: 'retry',
+                exit_code: 0,
             })
         );
-        expect((await servicesFor(home).runs.read(stored.id)).exit_code).toBe(3);
     });
 
     test('executes an initial detached task as a resumable native session', async () => {
@@ -1049,7 +1160,6 @@ class ControlledAdapter implements RunnerSessionAdapter {
     cancellations = 0;
     starts = 0;
     session: RunnerSessionStartOptions['session'];
-    authentication: RunnerSessionStartOptions['authentication'];
     private host?: RunnerSessionStartOptions['host'];
     private releaseFirst?: () => void;
     private readonly promptWaiters: Array<() => void> = [];
@@ -1099,7 +1209,6 @@ class ControlledAdapter implements RunnerSessionAdapter {
         this.starts += 1;
         this.host = options.host;
         this.session = options.session;
-        this.authentication = options.authentication;
         await this.options.startAfter;
         return {
             id: 'native-session-1',
@@ -1201,7 +1310,10 @@ class InteractiveWorkerTestRunner extends Runner {
     readonly credentials = RunnerRegistry.standard().resolve('opencode').credentials;
     readonly connection = RunnerRegistry.standard().resolve('opencode').connection;
 
-    constructor(readonly session: RunnerSessionAdapter) {
+    constructor(
+        readonly session: RunnerSessionAdapter,
+        override readonly signIn?: RunnerSignInDriver
+    ) {
         super();
     }
 
@@ -1226,9 +1338,6 @@ class InteractiveWorkerTestRunner extends Runner {
                     workspaceDirectory: runtime.workspaceDirectory,
                     environment: runtime.environment,
                     configuration: options.configuration,
-                    ...(options.authentication
-                        ? { authentication: options.authentication }
-                        : {}),
                     host: options.host,
                     ...(options.session ? { session: options.session } : {}),
                 }),
@@ -1243,7 +1352,9 @@ function workerFor(
     adapter: RunnerSessionAdapter,
     reportLaunch?: NonNullable<
         ConstructorParameters<typeof InteractiveRunWorker>[6]
-    >['reportLaunch']
+    >['reportLaunch'],
+    login?: { loggedIn: boolean; submissions: number },
+    now: () => Date = () => new Date('2026-09-01T12:00:00.000Z')
 ) {
     const services = servicesFor(home);
     return new InteractiveRunWorker(
@@ -1256,19 +1367,59 @@ function workerFor(
         {
             loadWorkbench: async () => workbench(),
             findExecutable: (name) => `/bin/${name}`,
-            registry: new RunnerRegistry([new InteractiveWorkerTestRunner(adapter)]),
+            registry: new RunnerRegistry([
+                new InteractiveWorkerTestRunner(
+                    adapter,
+                    login
+                        ? ({ runtime, runner, signal }) =>
+                              new ClaudeCodeSignIn({
+                                  launch: () =>
+                                      runtime.launchSession(
+                                          runner.native(runtime, ['fixture-signin']),
+                                          { stdin: 'pipe' }
+                                      ),
+                                  probe: async () => login.loggedIn,
+                                  cancel: (child) => runtime.cancel(child),
+                              }).start(signal)
+                        : undefined
+                ),
+            ]),
             runtimeRegistry: new RuntimeRegistry([
                 new LocalRuntimeProvider({
                     host: new NodeHost(),
                     findExecutable: (name) => `/bin/${name}`,
-                    spawn: () => ({
-                        exited: Promise.resolve(0),
-                        stdout: new Blob(['No credentials found\n']).stream(),
-                        stderr: new Blob([]).stream(),
-                    }),
+                    spawn: (command) => {
+                        if (command[0] === 'fixture-signin' && login) {
+                            const exit = Promise.withResolvers<number>();
+                            return {
+                                exited: exit.promise,
+                                stdout: new Blob([
+                                    'https://auth.example/signin\n',
+                                ]).stream(),
+                                stderr: new Blob([]).stream(),
+                                stdin: {
+                                    write: () => {
+                                        login.loggedIn = true;
+                                        login.submissions++;
+                                        exit.resolve(0);
+                                    },
+                                },
+                                kill: () => exit.resolve(143),
+                            };
+                        }
+                        return {
+                            exited: Promise.resolve(0),
+                            stdout: new Blob([
+                                login?.loggedIn
+                                    ? '● OpenAI oauth\n'
+                                    : 'No credentials found\n',
+                            ]).stream(),
+                            stderr: new Blob([]).stream(),
+                        };
+                    },
                 }),
             ]),
-            now: () => new Date('2026-09-01T12:00:00.000Z'),
+            now,
             captureOutcomes: false,
             ...(reportLaunch ? { reportLaunch } : {}),
         }

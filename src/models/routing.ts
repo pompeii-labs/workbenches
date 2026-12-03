@@ -1,5 +1,5 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
-import type { RunnerConnectionSelection } from '../connections/store.js';
+import type { AuthSelection } from '../auth/contracts.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { WorkbenchManifest, WorkbenchModelPolicy } from '../types.js';
 import { modelLabel } from './label.js';
 import type {
@@ -31,6 +31,8 @@ export interface AuthenticatedModelRoute {
 }
 
 export interface ResolvedRunnerConfiguration {
+    /** Whether this invocation uses a provider variable or the runner's existing sign-in. */
+    authenticationKind?: 'key' | 'native';
     runner: string;
     canonicalModel: string;
     model: string;
@@ -75,7 +77,7 @@ export interface ResolveModelRouteOptions {
     workbench: RoutedWorkbench;
     authenticatedProviders?: Iterable<string>;
     authenticatedRoutes?: Iterable<AuthenticatedModelRoute>;
-    preferredConnection?: RunnerConnectionSelection;
+    preferredConnection?: AuthSelection;
     requireAuthentication?: boolean;
 }
 
@@ -146,7 +148,7 @@ export class ModelRouter {
             (options.requireAuthentication ? undefined : routes[0]);
         if (!selected) {
             throw new AuthenticationRequiredError(
-                `No authenticated route is available for ${modelLabel(options.workbench.manifest.model)}. Run ${connectCommand(options.workbench.manifest.name)}.`
+                `No authenticated route is available for ${modelLabel(options.workbench.manifest.model)}. Run wb auth key <provider>.`
             );
         }
         const nativeProvider =
@@ -172,7 +174,7 @@ export class ModelRouter {
 
     /**
      * Builds a runner's configuration for a chosen provider route, the same
-     * configuration `wb run --connection <provider>` resolves, reached through
+     * configuration `wb run --auth <provider>` resolves, reached through
      * the runner's own native provider map with an API key. It reads only its
      * arguments and this router's catalog. It does not inspect the machine or
      * any stored connection, so a host states which credentials it holds by
@@ -297,23 +299,4 @@ export class ModelRouter {
         if (model) return model;
         throw new Error(`Provider ${provider} does not serve model ${id}`);
     }
-}
-
-/**
- * The command that connects `reference`. It names the runtime whenever it is
- * known, because `wb connect <ref>` alone picks the first declared runtime.
- */
-export function connectCommand(reference: string, runtime?: string): string {
-    return `wb connect ${shellWord(reference)}${runtime ? ` --runtime ${shellWord(runtime)}` : ''}`;
-}
-
-/** What to do when no route is authenticated: connect once, or bring a key for one run. */
-export function connectAdvice(command: string): string {
-    return `Run ${command}, or pass the provider key for one run with --env-file`;
-}
-
-function shellWord(value: string): string {
-    return /^[A-Za-z0-9_./:@#-]+$/.test(value)
-        ? value
-        : `'${value.replaceAll("'", `'\\''`)}'`;
 }

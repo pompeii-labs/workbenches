@@ -43,6 +43,7 @@ export class WorkspaceProtection {
         'id_ed25519',
         'credentials',
         'runtime.secrets.json',
+        'auth.secrets.json',
     ];
 
     private readonly protectedExtensions = [

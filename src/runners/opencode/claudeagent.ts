@@ -1,7 +1,3 @@
-import type {
-    ConnectionAuthenticationMethod,
-    ConnectionRuntime,
-} from '../../connections/contracts.js';
 import type { AuthenticatedModelRoute, ModelRoute } from '../../models/index.js';
 import { withoutClaudeVariables } from '../claude-code/invocation.js';
 import { claudeCodeLogin } from '../claude-code/routes.js';
@@ -21,22 +17,6 @@ const CLAUDE_AGENT_METHOD = 'claude-login';
 const CLAUDE_AGENT_VERSION = '2.2.3';
 /** Runtimes where a run reaches a Claude Code login without copying it. */
 const CLAUDE_AGENT_RUNTIMES: readonly string[] = ['local', 'docker'];
-
-/** The Claude subscription method for Anthropic, as OpenCode offers it on `runtime`. */
-export function claudeAgentMethod(
-    runtime: ConnectionRuntime
-): ConnectionAuthenticationMethod {
-    const unavailable = claudeAgentUnavailable(runtime);
-    return {
-        id: 'claude-subscription',
-        label: 'Claude subscription through Claude Code (OpenCode 2.2.3 or newer, experimental)',
-        nativeProvider: CLAUDE_AGENT_PROVIDER,
-        nativeMethod: CLAUDE_AGENT_METHOD,
-        authenticationMethod: 'oauth',
-        signInRunner: 'claude-code',
-        ...(unavailable ? { unavailable } : {}),
-    };
-}
 
 /** Why `runtime` cannot run the Claude Agent route, or undefined when it can. */
 export function claudeAgentUnavailable(runtime: string): string | undefined {
@@ -72,20 +52,16 @@ export function claudeAgentProviders(
 /**
  * The environment OpenCode passes to Claude Code on the Claude Agent route:
  * no inherited Claude or Anthropic variable, so neither a key nor a gateway
- * bills the run, then the login the `claude-code` runner uses in this runtime,
- * and a `CLAUDE_CODE_OAUTH_TOKEN` from the person's own environment.
+ * bills the run, then the login the `claude-code` runner uses in this runtime.
  */
 export function claudeAgentEnvironment(
     environment: Record<string, string | undefined>,
-    runtime: { name: string; credentialRoot?: string | undefined },
-    token: string | undefined
+    runtime: { credentialRoot?: string | undefined }
 ): Record<string, string | undefined> {
-    const login = claudeCodeLogin(runtime.name, runtime.credentialRoot);
-    const value = token?.trim();
+    const login = claudeCodeLogin(runtime.credentialRoot);
     return {
         ...withoutClaudeVariables(environment),
         ...(login ? { CLAUDE_SECURESTORAGE_CONFIG_DIR: login } : {}),
-        ...(value ? { CLAUDE_CODE_OAUTH_TOKEN: value } : {}),
     };
 }
 

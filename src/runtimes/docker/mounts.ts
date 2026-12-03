@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-
+import { sandboxEnvironment } from '../../auth/environment.js';
 import { ActiveModelCatalog, ModelRouter } from '../../models/index.js';
 import type { ResolvedWorkbench } from '../../types.js';
 import type { RuntimePrepareRequest } from '../contracts.js';
@@ -140,6 +140,10 @@ export class DockerMountPlan {
 
     containerEnvironment(): Record<string, string | undefined> {
         return {
+            ...sandboxEnvironment(
+                this.request.environment,
+                DockerMountPlan.environmentNames(this.request.workbench)
+            ),
             HOME: '/tmp/workbench-home',
             ...(this.request.repository
                 ? {
@@ -147,12 +151,6 @@ export class DockerMountPlan {
                       WORKBENCH_REPOSITORY_REVISION: this.request.repository.revision,
                   }
                 : {}),
-            ...Object.fromEntries(
-                DockerMountPlan.environmentNames(this.request.workbench).map((name) => [
-                    name,
-                    this.request.environment[name],
-                ])
-            ),
             ...this.forwardedEnvironment(),
             ...(this.request.repository?.delivery === 'pr'
                 ? Object.fromEntries(

@@ -1,3 +1,5 @@
+import { AuthRedaction } from '../auth/redaction.js';
+
 export const WORKBENCH_EVENT_TYPES = [
     'run.started',
     'run.ready',
@@ -62,6 +64,7 @@ export interface RunEventsOptions {
 }
 
 export class RunEvents {
+    readonly #redaction = new AuthRedaction();
     readonly runId: string;
 
     private readonly runner: string;
@@ -96,8 +99,12 @@ export class RunEvents {
             timestamp: this.now().toISOString(),
             type,
             runner: this.runner,
-            data,
+            data: this.#redaction.redact(data),
         };
+    }
+
+    protect(value: string | undefined): void {
+        this.#redaction.protect(value);
     }
 
     emitDraft(draft: WorkbenchEventDraft): Promise<WorkbenchEvent> {

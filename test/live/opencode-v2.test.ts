@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openCodeConnection } from '../../src/runners/opencode/connection.js';
 import { launchLocalOpenCodeServer } from '../../src/runners/opencode/server.js';
 import { OpenCodeServerSession } from '../../src/runners/opencode/session.js';
 import { fixtureConfiguration, fixtureWorkbench } from '../runners/opencode/fixture.js';
@@ -127,14 +126,6 @@ test.skipIf(process.env.WORKBENCH_OPENCODE_V2_E2E !== '1')(
                 code: await imported.exited,
                 error: importError.includes('Imported 1 credential'),
             }).toEqual({ code: 0, error: true });
-            expect(
-                await openCodeConnection.hostSignIn?.exportCredential?.(
-                    'opencode',
-                    { ...environment, OPENCODE_CONFIG: config },
-                    'fixture',
-                    '2.0.29'
-                )
-            ).toEqual({ type: 'api', key: 'fixture-key' });
             const start = async (nativeSessionId?: string) => {
                 const next = new OpenCodeServerSession({
                     workbench,
@@ -157,7 +148,6 @@ test.skipIf(process.env.WORKBENCH_OPENCODE_V2_E2E !== '1')(
                     password: () => 'fixture-password',
                     launch: launchLocalOpenCodeServer(),
                     startupTimeoutMs: 20000,
-                    authenticationTimeoutMs: 1000,
                     cleanup: async () => {},
                     ...(nativeSessionId
                         ? {

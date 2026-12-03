@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { ResolvedWorkbench, WorkbenchWorkspaceBinding } from '../types.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
 import type { WorkbenchSmokeResult } from './smoke.js';
@@ -59,7 +59,7 @@ export class SmokeReport {
                               ? { route: authentication.configuration.model }
                               : {}),
                       }
-                    : { connect_command: authentication.connectCommand }),
+                    : { connect_command: authentication.advice }),
                 authenticated_providers: authentication.authenticatedProviders,
             },
             requirements: {

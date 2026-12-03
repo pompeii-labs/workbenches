@@ -11,9 +11,6 @@ import {
     writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-
-import { HostCredentialFiles } from '../../../src/connections/credentials.js';
-import { NativeCredentialFile } from '../../../src/connections/nativecredentials.js';
 import type {
     ModelCatalogSnapshot,
     ResolvedRunnerConfiguration,
@@ -166,7 +163,12 @@ interface FakeRuntimeOptions {
     /** Maps host paths into the runtime. Identity on local. */
     mount?: (path: string) => string;
     credentials?: PreparedRuntime['credentials'];
+    /** The person's login place in this runtime, as the engine binds it. */
+    credentialRoot?: string;
 }
+
+/** The CLI's login place on the host, as a local run binds it. */
+const loginPlace = '/home/person/.workbench/logins';
 
 /** A runtime that records launches and keeps runtime files in memory. */
 function fakeRuntime(name: string, options: FakeRuntimeOptions) {
@@ -178,6 +180,10 @@ function fakeRuntime(name: string, options: FakeRuntimeOptions) {
     const runtime = {
         name,
         ...(options.credentials ? { credentials: options.credentials } : {}),
+        // The engine binds every local run to the login place.
+        ...((options.credentialRoot ?? (name === 'local' ? loginPlace : undefined))
+            ? { credentialRoot: options.credentialRoot ?? loginPlace }
+            : {}),
         workbench: options.workbench,
         workspaceDirectory: mount(options.workspace),
         environment: {
@@ -223,37 +229,40 @@ function host(events: WorkbenchEventDraft[] = []): RunnerSessionHost {
 }
 
 for (const provider of ['anthropic', 'openrouter', 'vercel']) {
-    test(`Docker Claude Code reads the saved ${provider} key from documented settings env`, async () => {
+    test(`Docker Claude Code uses the selected ${provider} key instead of legacy settings`, async () => {
         const projectFiles = await project();
         const ready = await prepare(projectFiles.workbench);
         const directory = join(projectFiles.root, 'credentials');
         await mkdir(directory);
-        const credentials = new HostCredentialFiles(directory);
-        const file = NativeCredentialFile.for('claude-code');
-        await file.save(credentials, provider, file.apiKey('fixture-saved-key'));
-        const target = fakeRuntime('docker', {
-            workbench: projectFiles.workbench,
-            workspace: projectFiles.workspace,
-            environment: { WORKBENCH_CREDENTIALS_DIR: directory },
-            credentials,
-        });
-        const environment = await ready.connectionEnvironment(target.runtime);
+        await writeFile(
+            join(directory, 'settings.json'),
+            JSON.stringify({
+                env: { ANTHROPIC_API_KEY: 'fixture-saved-key' },
+            })
+        );
         const variable =
             provider === 'anthropic'
                 ? 'ANTHROPIC_API_KEY'
                 : provider === 'openrouter'
                   ? 'OPENROUTER_API_KEY'
                   : 'AI_GATEWAY_API_KEY';
-        expect(JSON.parse(await readFile(join(directory, file.path), 'utf8'))).toEqual({
-            env: { [variable]: 'fixture-saved-key' },
+        const target = fakeRuntime('docker', {
+            workbench: projectFiles.workbench,
+            workspace: projectFiles.workspace,
+            environment: {
+                WORKBENCH_CREDENTIALS_DIR: directory,
+                [variable]: 'fixture-selected-key',
+            },
         });
-        expect(environment[variable]).toBe('fixture-saved-key');
         await start(ready, target.runtime, provider, undefined, [], 'api');
         expect(
             target.launched[0]?.env[
                 provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN'
             ]
-        ).toBe('fixture-saved-key');
+        ).toBe('fixture-selected-key');
+        expect(JSON.stringify(target.launched[0]?.env)).not.toContain(
+            'fixture-saved-key'
+        );
         expect(JSON.stringify(target.launched[0]?.command)).not.toContain(
             'fixture-saved-key'
         );
@@ -327,9 +336,11 @@ describe('Claude Code runner launches', () => {
         const { runtime, launched } = fakeRuntime('local', {
             workbench,
             workspace,
+            credentialRoot: loginPlace,
             environment: {
                 CLAUDECODE: '1',
                 ANTHROPIC_BASE_URL: 'https://inherited.invalid',
+                CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
             },
             workspaces: [{ name: 'docs', path: docs, access: 'read-write' }],
         });
@@ -367,10 +378,10 @@ describe('Claude Code runner launches', () => {
                 deny: [],
             },
         });
+        // The login place, never the person's own login or an inherited token.
         expect(claudeEnvironment(invocation)).toEqual({
-            CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
             CLAUDE_CONFIG_DIR: join(state, 'claude-code'),
-            CLAUDE_SECURESTORAGE_CONFIG_DIR: '',
+            CLAUDE_SECURESTORAGE_CONFIG_DIR: `${loginPlace}/claude`,
             CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
         });
@@ -417,7 +428,7 @@ describe('Claude Code runner launches', () => {
         });
     });
 
-    test('docker: runtime paths, an API key or a host token, and no login', async () => {
+    test('docker: runtime paths, an API key or the mounted login place', async () => {
         const { workspace, workbench } = await project();
         const mount = (path: string) =>
             path.startsWith('/tmp/b3-workbench-claude-')
@@ -455,41 +466,37 @@ describe('Claude Code runner launches', () => {
             '/runner/b3-workbench-claude-'
         );
 
-        const withToken = fakeRuntime('docker', { workbench, workspace, mount });
-        await start(keyed, withToken.runtime);
-        const [subscription] = withToken.launched;
+        const signedIn = fakeRuntime('docker', {
+            workbench,
+            workspace,
+            mount,
+            credentialRoot: '/workbench-credentials',
+        });
+        await start(keyed, signedIn.runtime);
+        const [subscription] = signedIn.launched;
         if (!subscription) throw new Error('no launch');
-        expect(subscription.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('host-oauth-token');
-        expect(subscription.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toStartWith(
-            '/runner/'
+        expect(subscription.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+        expect(subscription.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBe(
+            '/workbench-credentials/claude'
         );
         expect(subscription.env.ANTHROPIC_API_KEY).toBeUndefined();
     });
 
     for (const remote of ['e2b', 'daytona']) {
-        test(`${remote}: an API key or the person's own token, never a login`, async () => {
+        test(`${remote}: an API key only, never a login or a token`, async () => {
             const { workspace, workbench } = await project();
-            const unauthenticated = await prepare(workbench);
-            const none = fakeRuntime(remote, { workbench, workspace });
-            await expect(start(unauthenticated, none.runtime)).rejects.toThrow(
-                `Claude Code on the ${remote} runtime needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN`
-            );
-            expect(none.launched).toEqual([]);
-
             const ready = await prepare(workbench, {
                 CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
             });
-            const subscribed = fakeRuntime(remote, { workbench, workspace });
-            await start(ready, subscribed.runtime);
-            const [subscription] = subscribed.launched;
-            if (!subscription) throw new Error('no launch');
-            expect(claudeEnvironment(subscription)).toEqual({
-                CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
-                CLAUDE_CONFIG_DIR: ready.assets[0]?.path,
-                CLAUDE_SECURESTORAGE_CONFIG_DIR: ready.assets[0]?.path,
-                CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-                CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '0',
+            const none = fakeRuntime(remote, {
+                workbench,
+                workspace,
+                environment: { CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token' },
             });
+            await expect(start(ready, none.runtime)).rejects.toThrow(
+                `Claude Code on the ${remote} runtime needs ANTHROPIC_API_KEY or a sign-in`
+            );
+            expect(none.launched).toEqual([]);
 
             const keyed = fakeRuntime(remote, {
                 workbench,
@@ -543,32 +550,32 @@ describe('Claude Code runner launches', () => {
 });
 
 describe('Claude Code credential probe environment', () => {
-    test('local reads the person login and a host token, never an inherited key', async () => {
+    test('local reads the login place, never an inherited key or token', async () => {
         const { workspace, workbench } = await project();
-        const ready = await prepare(workbench, {
-            CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
-        });
+        const ready = await prepare(workbench);
         const { runtime } = fakeRuntime('local', {
             workbench,
             workspace,
-            environment: { ANTHROPIC_API_KEY: 'anthropic-key', CLAUDECODE: '1' },
+            credentialRoot: loginPlace,
+            environment: {
+                ANTHROPIC_API_KEY: 'anthropic-key',
+                CLAUDECODE: '1',
+                CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
+            },
         });
         const probe = ready.native(runtime, ['claude', 'auth', 'status', '--json']);
 
         expect(probe.command).toEqual(['claude', 'auth', 'status', '--json']);
         expect(claudeEnvironment(probe)).toEqual({
             CLAUDE_CONFIG_DIR: ready.assets[0]?.path,
-            CLAUDE_SECURESTORAGE_CONFIG_DIR: '',
-            CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
+            CLAUDE_SECURESTORAGE_CONFIG_DIR: `${loginPlace}/claude`,
         });
     });
 
     for (const remote of ['e2b', 'daytona']) {
-        test(`${remote} reads only the empty session store, with the person's own token`, async () => {
+        test(`${remote} reads only the empty session store`, async () => {
             const { workspace, workbench } = await project();
-            const ready = await prepare(workbench, {
-                CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
-            });
+            const ready = await prepare(workbench);
             const { runtime } = fakeRuntime(remote, {
                 workbench,
                 workspace,
@@ -578,7 +585,6 @@ describe('Claude Code credential probe environment', () => {
             expect(claudeEnvironment(ready.native(runtime, ['claude']))).toEqual({
                 CLAUDE_CONFIG_DIR: ready.assets[0]?.path,
                 CLAUDE_SECURESTORAGE_CONFIG_DIR: ready.assets[0]?.path,
-                CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth-token',
             });
         });
     }
@@ -690,7 +696,7 @@ describe('Claude Code cost across processes', () => {
         expect(costs(events)).toEqual([0]);
     });
 
-    test('a Console login reads the person login and reports its metered cost', async () => {
+    test('a Console login in the login place reports its metered cost', async () => {
         const { workspace, workbench } = await project();
         const ready = await prepare(workbench);
         const fake = fakeRuntime('local', { workbench, workspace });
@@ -703,7 +709,9 @@ describe('Claude Code cost across processes', () => {
             events,
             'api'
         );
-        expect(fake.launched[0]?.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBe('');
+        expect(fake.launched[0]?.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBe(
+            `${loginPlace}/claude`
+        );
         await turn(session, fake.natives[0] as FakeClaudeCode, 0.4);
         expect(costs(events)).toEqual([0.4]);
     });

@@ -24,7 +24,7 @@ wb view expert                      # routes, runtimes, auth readiness
 wb smoke expert                     # free locally; billable sandbox on e2b and daytona
 ```
 
-`run` accepts only a saved alias. If `view` or `smoke` reports no authenticated route or any other preflight failure, stop: credentials belong to the person. Setup, credentials, sign-in, and troubleshooting are in the wb-cli skill. Never run `wb connect` for them and never read or print a key.
+`run` accepts only a saved alias. If `view` or `smoke` reports no authenticated route or any other preflight failure, stop: credentials belong to the person. Setup, authentication, sign-in, and troubleshooting are in the wb-cli skill and its `references/auth.md`. Never start a sign-in or save a key for them without authorization, and never read or print a key.
 
 ## Write the brief
 
@@ -53,7 +53,7 @@ Record `session_id`, `run_id`, and `after_sequence` from the receipt. A session 
 - `--dir` sets the target workspace. Omit it only when the current directory is the target. Never use it to select the package.
 - `--repo owner/name [--ref REF]` works on an isolated GitHub checkout instead.
 - `--workspace NAME=PATH` binds each named workspace `wb view` lists. Never guess sibling repository paths.
-- `--runtime`, `--env-file`, and `--connection` choose the runtime, supply keys, and pick a provider.
+- `--runtime`, `--env-file`, and `--auth` choose the runtime, supply keys, and require native sign-in or a provider key. Without `--auth`, existing native sign-in precedes allowed keys in model-maker, OpenRouter, declared-route order.
 - For a quick synchronous answer use `--final` instead of `--detach --json`.
 - Before retrying anything, check `wb ps --json` so you do not start a duplicate run.
 
@@ -103,7 +103,7 @@ wb send <session_id> --task-file ./next.md --queue --json      # after the curre
 
 A plain `send` to an active turn is rejected on purpose. Prefer `--queue`; steering mid-edit can leave half-applied changes. A receipt may name a new `run_id`; wait on that run with its `after_sequence`.
 
-`send` to a finished session uses only your inherited environment for credentials. Use `wb resume <session_id> --task "..." --detach --json` when the continuation needs `--env-file`, `--connection`, or `--allow-host-docker`. If a run crashed mid-task, `send` "continue from your uncommitted diff" to the same session before starting over. `wb kill <session_id>` cancels.
+`send` to a finished session resolves auth again, with inherited environment taking precedence over saved keys. It accepts `--auth` for a continuation. Use `wb resume <session_id> --task "..." --detach --json` when the continuation needs `--env-file` or `--allow-host-docker`. A `needs_auth` request accepts `native`, a requested one-time code, or `retry`; hand sign-in decisions to the person and never supply a provider key as an answer. If a run crashed mid-task, `send` "continue from your uncommitted diff" to the same session before starting over. `wb kill <session_id>` cancels.
 
 ## Collect and verify
 

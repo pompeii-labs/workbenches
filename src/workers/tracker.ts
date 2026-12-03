@@ -171,7 +171,7 @@ export class WorkerRunTracker {
                         runtime: assignment.runtime,
                         member_id: assignment.member_id,
                         runner: assignment.runner,
-                        connection: assignment.connection,
+                        auth: assignment.auth,
                     },
                 }
             )

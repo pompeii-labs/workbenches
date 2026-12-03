@@ -100,9 +100,7 @@ export abstract class RemoteRuntime<S extends RemoteSandbox, A extends StagedAss
     private finalInfrastructure: RuntimeInfrastructureMetadata | undefined;
 
     protected constructor(protected readonly options: RemoteRuntimeOptions) {
-        this.nativeAuthentication = options.request.credentials
-            ? 'persistent'
-            : 'unavailable';
+        this.nativeAuthentication = 'unavailable';
         this.workspaceDirectory = options.paths.pathFor(
             options.request.workspaceDirectory
         );

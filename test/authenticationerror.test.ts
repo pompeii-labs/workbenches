@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AuthenticationRequiredError } from '../src/connections/error.js';
+import { AuthenticationRequiredError } from '../src/auth/error.js';
 import { RuntimeError } from '../src/runtimes/error.js';
 import { SmokeReport } from '../src/runtimes/smokereport.js';
 import type { ResolvedWorkbench } from '../src/types.js';

@@ -290,13 +290,7 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
             if (this.keeping) {
                 await this.lifetime.keep(sandbox.id, this.keeping);
             } else if (this.lingerMinutes) {
-                await this.lifetime.linger(
-                    sandbox,
-                    this.options.paths.bindings.find(
-                        (binding) => binding.kind === 'credentials'
-                    )?.runtimePath,
-                    this.lingerMinutes
-                );
+                await this.lifetime.linger(sandbox, this.lingerMinutes);
                 this.lingering = sandbox.id;
             } else {
                 await this.lifetime.delete(sandbox.id);

@@ -121,7 +121,8 @@ class PreparedPiRunner implements PreparedRunner {
             runtime.workspaceDirectory,
             configuration.model,
             runtime.pathFor(this.#staged.directory),
-            this.#staged.context.remap((path) => runtime.pathFor(path))
+            this.#staged.context.remap((path) => runtime.pathFor(path)),
+            configuration.authenticationKind
         );
     }
 
@@ -131,7 +132,10 @@ class PreparedPiRunner implements PreparedRunner {
             return {
                 command,
                 cwd: runtime.workspaceDirectory,
-                env: environment,
+                env: {
+                    ...environment,
+                    PI_CODING_AGENT_DIR: runtime.pathFor(this.#staged.directory),
+                },
             };
         }
         return {

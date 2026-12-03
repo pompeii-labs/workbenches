@@ -81,11 +81,6 @@ export class MemoryAssetSnapshot implements StagedAsset {
         maximumBytes: number,
         options: PackOptions = {}
     ): Promise<MemoryAssetSnapshot> {
-        if (binding.kind === 'credentials') {
-            throw new Error(
-                `Runner credential storage cannot be staged through an in-memory ${rules.provider} transfer`
-            );
-        }
         if (!Number.isSafeInteger(maximumBytes) || maximumBytes <= 0) {
             throw new Error(
                 `${rules.provider} transfer maximumBytes must be a positive integer`

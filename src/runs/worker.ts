@@ -7,6 +7,7 @@ import { RunControl, type RunControlRequest } from './control.js';
 import { DuplicateEventSequenceError } from './error.js';
 import { RunEvents, type WorkbenchEvent } from './events.js';
 import { InteractiveRunWorker } from './interactive-worker.js';
+import { NativeRequests } from './native-requests.js';
 import type { RunStore, StoredRun } from './store.js';
 import {
     WorkbenchRun,
@@ -81,11 +82,13 @@ export class RunWorker {
         const stopExternalSignal = this.forwardAbort(options.signal, controller);
         const controlAbort = new AbortController();
         const state = { terminal: false };
+        const requests = new NativeRequests();
         const controls = this.processControls(
             options.id,
             controller,
             controlAbort.signal,
-            state
+            state,
+            requests
         );
         const registry = metadata.registry;
         const registryEventId = metadata.registry_event_id;
@@ -109,7 +112,10 @@ export class RunWorker {
                     home: this.home,
                     runId: options.id,
                     signal: controller.signal,
-                    ...(request.connection ? { connection: request.connection } : {}),
+                    onAuthentication: async (request) => {
+                        requests.authentication = request;
+                    },
+                    ...(request.auth ? { auth: request.auth } : {}),
                     onEvent: async (event) => {
                         await this.store.appendEvent(options.id, event);
                     },
@@ -148,6 +154,7 @@ export class RunWorker {
             return 1;
         } finally {
             state.terminal = true;
+            requests.rejectAll();
             controlAbort.abort();
             await controls.catch(() => {});
             await new RunControl(this.connection, options.id)
@@ -225,7 +232,8 @@ export class RunWorker {
         id: string,
         controller: AbortController,
         signal: AbortSignal,
-        state: { terminal: boolean }
+        state: { terminal: boolean },
+        requests: NativeRequests
     ): Promise<void> {
         const control = new RunControl(this.connection, id);
         while (!signal.aborted) {
@@ -233,6 +241,8 @@ export class RunWorker {
             if (!request) continue;
             if (state.terminal) {
                 await this.rejectControl(control, request, 'run_terminal');
+            } else if (request.kind === 'authentication') {
+                await requests.answerAuthentication(request, control);
             } else if (request.kind === 'cancel') {
                 controller.abort();
                 await control.resolve(request, {

@@ -42,12 +42,15 @@ export class WorkerCommands {
                 command_id: command.command_id,
                 status: 'rejected',
                 reason:
-                    error instanceof Error
-                        ? error.message
-                        : 'The command was not delivered',
+                    command.kind === 'answer'
+                        ? 'The answer was not delivered'
+                        : error instanceof Error
+                          ? error.message
+                          : 'The command was not delivered',
             });
         } finally {
             clearTimeout(timer);
+            if (command.kind === 'answer') delete command.payload.response;
         }
     }
 
@@ -68,7 +71,7 @@ export class WorkerCommands {
                 runtime: assignment.runtime,
                 member_id: assignment.member_id,
                 runner: assignment.runner,
-                connection: assignment.connection,
+                auth: assignment.auth,
             },
             ...(start ? { start } : {}),
         });

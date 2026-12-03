@@ -15,6 +15,7 @@ export type SupervisionState =
     | 'failed'
     | 'cancelled'
     | 'needs_input'
+    | 'needs_auth'
     | 'timeout';
 
 export interface PendingRunRequest {
@@ -242,7 +243,8 @@ class RunObservation {
         if (event.type === 'question.answered' || event.type === 'question.rejected')
             this.pending.delete(id);
         if (event.type === 'authentication.requested') {
-            const key = `authentication:${text(data.provider)}`;
+            const key =
+                text(data.request_id) || `authentication:${text(data.provider)}`;
             this.pending.set(key, {
                 id: key,
                 kind: 'authentication',
@@ -251,7 +253,9 @@ class RunObservation {
             });
         }
         if (event.type === 'authentication.completed')
-            this.pending.delete(`authentication:${text(data.provider)}`);
+            this.pending.delete(
+                text(data.request_id) || `authentication:${text(data.provider)}`
+            );
     }
 
     snapshot(run: StoredRun, useStoredOutcome = true): RunSnapshot {
@@ -259,13 +263,15 @@ class RunObservation {
         const pending = terminal ? [] : [...this.pending.values()];
         const state: SupervisionState = terminal
             ? (run.status as 'completed' | 'failed' | 'cancelled')
-            : pending.length
-              ? 'needs_input'
-              : this.active || this.queued.size
-                ? 'running'
-                : this.ready
-                  ? 'idle'
-                  : 'starting';
+            : pending.some((request) => request.kind === 'authentication')
+              ? 'needs_auth'
+              : pending.length
+                ? 'needs_input'
+                : this.active || this.queued.size
+                  ? 'running'
+                  : this.ready
+                    ? 'idle'
+                    : 'starting';
         const outcomeId =
             this.outcomeId ?? (useStoredOutcome ? run.outcome_id : undefined);
         return {
@@ -318,6 +324,15 @@ class RunObservation {
         }
         if (result.state === 'needs_input' || result.state === 'completed')
             return result;
+        // A sign-in stays pending while the person finishes it. Report it again
+        // only when it changed after the cursor, so a waiter blocks meanwhile.
+        if (result.state === 'needs_auth')
+            return result.pending_requests.some(
+                (request) =>
+                    request.kind === 'authentication' && request.sequence > after
+            )
+                ? result
+                : undefined;
         return !terminalOnly &&
             result.state === 'idle' &&
             this.initial.mode === 'interactive' &&
