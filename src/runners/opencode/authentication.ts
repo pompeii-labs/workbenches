@@ -1,13 +1,8 @@
-import type { RunnerConnectionSelection } from '../../connections/store.js';
-import type { RunnerSessionHost } from '../session.js';
+import { AuthenticationRequiredError } from '../../auth/error.js';
 import { record, string } from './json.js';
 import type { OpenCodeServer } from './server.js';
 
-/**
- * Completes a headless OAuth sign-in for the provider a run uses. It asks the
- * server which methods it offers, starts the automatic one, reports the device
- * URL to the host, and waits for the server to finish.
- */
+/** Starts the automatic device flow exposed by the runner's own server. */
 export class OpenCodeAuthentication {
     constructor(
         private readonly server: Pick<
@@ -15,73 +10,45 @@ export class OpenCodeAuthentication {
             | 'authenticationMethods'
             | 'authorizeProvider'
             | 'completeProviderAuthorization'
-        >,
-        private readonly host: Pick<RunnerSessionHost, 'emit'>
+        >
     ) {}
 
-    async complete(authentication: RunnerConnectionSelection): Promise<void> {
-        if (authentication.authenticationMethod !== 'oauth') {
-            throw new Error(
-                `OpenCode ${authentication.authenticationMethod ?? 'native'} authentication cannot be completed during a Workbench run yet`
-            );
-        }
+    async start(
+        nativeProvider: string
+    ): Promise<{ url: string; userCode?: string; done: Promise<void> }> {
         const methods = record(await this.server.authenticationMethods());
-        const available = methods?.[authentication.nativeProvider];
-        if (!Array.isArray(available)) {
-            throw new Error(
-                `OpenCode did not expose authentication methods for ${authentication.nativeProvider}`
-            );
-        }
-        const method = available.findIndex((value) => {
-            const candidate = record(value);
-            return (
-                candidate?.type === 'oauth' &&
-                (!authentication.nativeMethod ||
-                    candidate.label === authentication.nativeMethod ||
-                    candidate.id === v2Method(authentication.nativeMethod))
-            );
-        });
-        if (method < 0) {
-            throw new Error(
-                authentication.nativeMethod
-                    ? `OpenCode did not expose the configured authentication method: ${authentication.nativeMethod}`
-                    : `OpenCode did not expose a compatible OAuth method for ${authentication.nativeProvider}`
-            );
-        }
+        const available = methods?.[nativeProvider];
+        const method = Array.isArray(available)
+            ? available.findIndex((entry) => {
+                  const candidate = record(entry);
+                  return (
+                      candidate?.type === 'oauth' &&
+                      !/browser|token-sharing/i.test(
+                          `${candidate.id ?? ''} ${candidate.label ?? ''}`
+                      )
+                  );
+              })
+            : -1;
+        if (method < 0) throw new AuthenticationRequiredError('Sign-in not completed.');
         const authorization = record(
-            await this.server.authorizeProvider(authentication.nativeProvider, method)
+            await this.server.authorizeProvider(nativeProvider, method)
         );
         const url = string(authorization?.url);
-        const instructions = string(authorization?.instructions);
-        if (!url || authorization?.method !== 'auto') {
-            throw new Error(
-                `OpenCode did not expose a supported headless authentication flow for ${authentication.nativeProvider}`
-            );
-        }
-        await this.host.emit({
-            type: 'authentication.requested',
-            data: {
-                provider: authentication.provider,
-                native_provider: authentication.nativeProvider,
-                url,
-                ...(instructions ? { instructions } : {}),
-            },
-        });
-        await this.server.completeProviderAuthorization(
-            authentication.nativeProvider,
-            method
-        );
-        await this.host.emit({
-            type: 'authentication.completed',
-            data: {
-                provider: authentication.provider,
-                native_provider: authentication.nativeProvider,
-            },
-        });
+        if (!url || authorization?.method !== 'auto')
+            throw new AuthenticationRequiredError('Sign-in not completed.');
+        const userCode =
+            string(authorization?.userCode) ??
+            string(authorization?.user_code) ??
+            string(authorization?.instructions)?.match(
+                /\bcode:\s*([A-Z0-9-]+)\b/i
+            )?.[1];
+        const done = this.server.completeProviderAuthorization(nativeProvider, method);
+        void done.catch(() => {});
+        return { url, ...(userCode ? { userCode } : {}), done };
     }
 }
 
-/** Legacy saved selections keep working against V2's stable method IDs. */
+/** Legacy worker selections retain OpenCode 2's stable method IDs. */
 export function v2Method(method: string): string {
     if (method === 'ChatGPT Pro/Plus (browser)') return 'chatgpt-token-sharing';
     if (method === 'ChatGPT Pro/Plus (headless)') return 'chatgpt-headless';

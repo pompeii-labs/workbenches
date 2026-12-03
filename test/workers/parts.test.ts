@@ -187,7 +187,6 @@ await Bun.sleep(20000);`
             start,
             'example',
             { PATH: process.env.PATH },
-            undefined,
             {
                 signal: controller.signal,
                 step: () => {},

@@ -99,7 +99,7 @@ export class WorkerRunAdmission {
                 runner: admission.runner,
                 runtime: start.runtime === 'local' ? 'local' : 'docker',
                 member_id: start.started_by.member_id,
-                connection: start.connection,
+                auth: start.auth,
                 started_by: await this.#memberName(start.started_by.member_id),
                 task: excerpt(start.task, 60),
                 accepted_at: this.options.now().toISOString(),

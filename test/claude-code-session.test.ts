@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { AuthenticationRequiredError } from '../src/auth/error.js';
 import { ModelRouter } from '../src/models/index.js';
 import {
     ClaudeCodeSessionAdapter,
     type PreparedClaudeCodeSession,
 } from '../src/runners/claude-code/adapter.js';
+import type { ClaudeCodeSpawn } from '../src/runners/claude-code/process.js';
 import type {
     RunnerPermissionDecision,
     RunnerPermissionRequest,
@@ -62,6 +64,8 @@ async function open(
         question?: (request: RunnerQuestionRequest) => Promise<RunnerQuestionResponse>;
         stopTimeoutMs?: number;
         cleanup?: () => Promise<void>;
+        /** Spawns other than the session's own child, such as a sign-out. */
+        spawn?: ClaudeCodeSpawn;
     } = {}
 ): Promise<Observed> {
     const native = options.native ?? new FakeClaudeCode();
@@ -73,7 +77,7 @@ async function open(
             session: { ...PREPARED, ...options.prepared },
             cleanup: options.cleanup ?? (async () => {}),
         }),
-        spawn: native.spawn,
+        spawn: options.spawn ?? native.spawn,
         stopTimeoutMs: options.stopTimeoutMs ?? 1_000,
         openRouter: NO_OPENROUTER,
     });
@@ -588,6 +592,74 @@ describe('Claude Code session adapter', () => {
                 'Claude Code session failed: Error: invalid key [redacted] Claude Code exited with code 1'
             );
             await expect(observed.session.prompt('later')).rejects.toThrow('exited');
+        } finally {
+            await observed.session.close();
+        }
+    });
+
+    test('a dead login fails the turn as authentication and is signed out for the next run', async () => {
+        const native = new FakeClaudeCode();
+        native.scenario = 'manual';
+        const signOuts: Array<{
+            command: string[];
+            env: Record<string, string | undefined>;
+        }> = [];
+        const spawn: ClaudeCodeSpawn = (command, options) => {
+            if (command.join(' ') !== 'claude auth logout')
+                return native.spawn(command, options);
+            signOuts.push({ command, env: options.env });
+            return {
+                exited: Promise.resolve(0),
+                stdin: { write: () => {}, end: () => {} },
+                stdout: new Response('').body as ReadableStream<Uint8Array>,
+                stderr: new Response('').body as ReadableStream<Uint8Array>,
+                kill: () => {},
+            };
+        };
+        const observed = await open({
+            native,
+            spawn,
+            prepared: {
+                secureStorageDirectory: '/home/person/.workbench/logins/claude',
+            },
+        });
+        try {
+            const turn = observed.session.prompt('work');
+            await native.waitFor((line) => line.type === 'user');
+            const command = lastUser(native);
+            native.turn(command);
+            // What Claude Code prints when its login is expired and cannot be renewed.
+            native.emit({
+                type: 'assistant',
+                error: 'authentication_failed',
+                parent_tool_use_id: null,
+                session_id: native.sessionId,
+                message: {
+                    id: 'msg_auth',
+                    role: 'assistant',
+                    model: '<synthetic>',
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+                        },
+                    ],
+                },
+            });
+            native.finishTurn(command, {
+                is_error: true,
+                result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+            });
+            const failure = await turn.then(
+                () => undefined,
+                (error: unknown) => error
+            );
+            expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+            expect(String(failure)).toContain('sign-in expired');
+            expect(signOuts).toHaveLength(1);
+            expect(signOuts[0]?.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBe(
+                '/home/person/.workbench/logins/claude'
+            );
         } finally {
             await observed.session.close();
         }

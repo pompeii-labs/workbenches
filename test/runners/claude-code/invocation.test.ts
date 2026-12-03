@@ -28,6 +28,7 @@ const options: ClaudeCodeInvocationOptions = {
         CLAUDE_CONFIG_DIR: '/home/user/.claude',
         ANTHROPIC_BASE_URL: 'https://inherited.invalid',
         ANTHROPIC_API_KEY: 'inherited-key',
+        OPENROUTER_API_KEY: 'route-token',
         ANTHROPICISH: 'kept',
     },
     routeEnvironment: {
@@ -121,6 +122,10 @@ describe('Claude Code invocation', () => {
         });
         expect(env.PATH).toBe('/usr/bin');
         expect(env.PWD).toBe('/workspace');
+        expect(env.OPENROUTER_API_KEY).toBeUndefined();
+        expect(
+            Object.values(env).filter((value) => value === 'route-token')
+        ).toHaveLength(1);
         expect(
             buildClaudeCodeInvocation({
                 ...options,

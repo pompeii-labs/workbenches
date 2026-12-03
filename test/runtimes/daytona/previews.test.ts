@@ -10,7 +10,6 @@ import type {
 } from '../../../src/runtimes/contracts.js';
 import { SandboxPreviews } from '../../../src/runtimes/daytona/previews.js';
 import { RuntimeRegistry } from '../../../src/runtimes/index.js';
-import { TarArchive } from '../../../src/runtimes/staging/tar.js';
 import {
     cleanTemporaryDirectories,
     daytonaProvider,
@@ -281,38 +280,19 @@ describe('Daytona previews', () => {
     });
 
     describe('linger', () => {
-        async function announced(client = new FakeClient(), credentials?: string) {
-            // Cleanup copies the credential store out, so it needs an archive to read.
-            client.sandbox.nativeStateDownload = await new TarArchive(
-                TarArchive.pack([]).bytes
-            ).gzip();
-            const started = await running(
-                client,
-                credentials
-                    ? {
-                          credentials: {
-                              runtime: 'daytona',
-                              runner: 'opencode',
-                              directory: credentials,
-                          },
-                      }
-                    : {}
-            );
+        async function announced(client = new FakeClient()) {
+            const started = await running(client);
             client.sandbox.listeningPorts.add(5173);
             await started.announce(line('demo', 5173));
             await started.runtime.previews?.close();
             return started;
         }
 
-        test('removes credential files, keeps the sandbox running, and sets its TTL', async () => {
-            const credentials = await outbox();
-            const { runtime, client } = await announced(new FakeClient(), credentials);
+        test('keeps the sandbox running and sets its TTL', async () => {
+            const { runtime, client } = await announced(new FakeClient());
             client.sandbox.holdProcesses = true;
             service(runtime);
             await runtime.linger?.(30);
-            expect(client.sandbox.runs.map((run) => run.command)).toContain(
-                "rm -rf -- '/workbench-credentials' && test ! -e '/workbench-credentials'"
-            );
             expect(client.sandbox.killedProcesses).toBeGreaterThan(0);
             expect(client.deleted).toEqual([]);
             expect(client.lifecycle).toEqual(['ttl 30 sandbox-fixture']);
@@ -347,22 +327,6 @@ describe('Daytona previews', () => {
             ]);
             await runtime.cleanup();
             expect(client.deleted).toEqual([]);
-        });
-
-        test('deletes the sandbox when its credential files cannot be removed', async () => {
-            const credentials = await outbox();
-            const client = new FakeClient();
-            const { runtime } = await announced(client, credentials);
-            const run = client.sandbox.run.bind(client.sandbox);
-            client.sandbox.run = async (command, options) =>
-                command.startsWith('rm -rf --')
-                    ? { code: 1, stdout: '', stderr: '' }
-                    : run(command, options);
-            await expect(runtime.linger?.(30)).rejects.toThrow(
-                'The credential files in Daytona sandbox sandbox-fixture could not be removed, so the sandbox was deleted instead of kept running'
-            );
-            expect(client.deleted).toEqual(['sandbox-fixture']);
-            expect(client.lifecycle).toEqual([]);
         });
 
         test('refuses a run without previews and a time that is not whole minutes', async () => {

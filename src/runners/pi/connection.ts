@@ -28,51 +28,34 @@ export const piConnection: RunnerConnection = {
                 available.has(`${candidate.nativeProvider}/${candidate.nativeModel}`)
             );
         },
-    },
-    methods(_runtime, provider, catalog) {
-        if (provider !== 'openai') return undefined;
-        const capabilities = piConnection.capabilities(catalog)[provider];
-        return [
-            ...(capabilities?.some(
-                (candidate) =>
-                    candidate.native_provider === 'openai-codex' &&
-                    candidate.auth.includes('oauth')
-            )
-                ? [
-                      {
-                          id: 'chatgpt',
-                          label: 'ChatGPT subscription',
-                          nativeProvider: 'openai-codex',
-                          authenticationMethod: 'oauth' as const,
-                      },
-                  ]
-                : []),
-            ...(capabilities?.some(
-                (candidate) =>
-                    candidate.native_provider === 'openai' &&
-                    candidate.auth.includes('api')
-            )
-                ? [
-                      {
-                          id: 'api-key',
-                          label: 'OpenAI API key',
-                          nativeProvider: 'openai',
-                          authenticationMethod: 'api' as const,
-                      },
-                  ]
-                : []),
-        ];
+        /** Pi reads auth.json from its agent folder, here the login place itself. */
+        statusEnvironment: (place) => ({ PI_CODING_AGENT_DIR: place }),
+        summary(listing) {
+            const providers = [
+                ...new Set(
+                    [...parsePiModels(listing)].map((model) => model.split('/')[0])
+                ),
+            ].sort();
+            return providers.length ? providers.join(', ') : undefined;
+        },
     },
     manualSignIn: 'Run pi and sign in with /login',
-    inRunSignIn: false,
 };
 
-/** The `provider/model` pairs in the listing's table, without its header. */
+/**
+ * The `provider/model` pairs in the listing's table, without its header. Only
+ * rows under the header count: signed out, Pi prints a sentence instead.
+ */
 function parsePiModels(listing: string): Set<string> {
     const models = new Set<string>();
+    let table = false;
     for (const line of listing.split(/\r?\n/)) {
         const [provider, model] = line.trim().split(/\s+/);
-        if (!provider || !model || provider === 'provider') continue;
+        if (provider === 'provider') {
+            table = true;
+            continue;
+        }
+        if (!table || !provider || !model) continue;
         if (!/^[a-z0-9][a-z0-9._-]*$/i.test(provider)) continue;
         if (!/^[a-z0-9][a-z0-9._:/-]*$/i.test(model)) continue;
         models.add(`${provider}/${model}`);

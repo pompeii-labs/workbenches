@@ -123,25 +123,16 @@ class PreparedPiRunner implements PreparedRunner {
             runtime.workspaceDirectory,
             configuration.model,
             runtime.pathFor(this.#staged.directory),
-            this.#staged.context.remap((path) => runtime.pathFor(path))
+            this.#staged.context.remap((path) => runtime.pathFor(path)),
+            configuration.authenticationKind
         );
     }
 
     native(runtime: PreparedRuntime, command: string[]): RunnerInvocation {
-        const environment = { ...runtime.environment };
-        if (runtime.name === 'local') {
-            return {
-                command,
-                cwd: runtime.workspaceDirectory,
-                env: environment,
-            };
-        }
+        const directory = runtime.pathFor(this.#staged.directory);
+        const environment = { ...runtime.environment, PI_CODING_AGENT_DIR: directory };
         return {
-            command: piCredentialCommand(
-                command,
-                environment,
-                runtime.pathFor(this.#staged.directory)
-            ),
+            command: piCredentialCommand(command, environment, directory),
             cwd: runtime.workspaceDirectory,
             env: environment,
         };

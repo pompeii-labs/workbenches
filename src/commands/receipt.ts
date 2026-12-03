@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import { RegistryRequestError } from '../registry/error.js';
 import { RunControlRejected } from '../runs/handle.js';
 import type { SessionInputResult } from '../sessions/control.js';

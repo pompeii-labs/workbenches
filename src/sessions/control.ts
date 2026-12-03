@@ -5,7 +5,8 @@ import type {
 } from '../runners/session.js';
 import type { RunContinuation } from '../runs/continuation.js';
 import type { RunControlReceipt } from '../runs/control.js';
-import { StoredRunHandle } from '../runs/handle.js';
+import { RunControl } from '../runs/control.js';
+import { RunControlRejected, StoredRunHandle } from '../runs/handle.js';
 import { RunStore } from '../runs/store.js';
 import type { RunSupervision } from '../runs/supervision.js';
 import { RunTermination } from '../runs/termination.js';
@@ -36,8 +37,8 @@ export class SessionControl {
         delivery: 'send' | 'steer' | 'queue' = 'send',
         /** The environment a continuation of a closed session runs with. */
         environment: Record<string, string | undefined> = process.env,
-        /** The connection a continuation of a closed session uses. */
-        connection?: string
+        /** The authentication a continuation of a closed session uses. */
+        auth?: string
     ): Promise<SessionInputResult> {
         const activity = await this.lifecycle.resolve(id);
         const run = activity.run;
@@ -54,7 +55,7 @@ export class SessionControl {
                     delivery: 'send',
                     mode: 'detached',
                     environment,
-                    ...(connection ? { connection } : {}),
+                    ...(auth ? { auth } : {}),
                 });
                 return {
                     session_id: result.sessionId,
@@ -67,6 +68,10 @@ export class SessionControl {
                 await target.resolved.cleanup();
             }
         }
+        if (auth)
+            throw new Error(
+                'An auth override cannot change an active Workbench execution'
+            );
         const afterSequence =
             (await this.runs.readEvents(run.id)).at(-1)?.sequence ?? 0;
         const handle = new StoredRunHandle(this.runs, this.connection, run.id);
@@ -99,10 +104,27 @@ export class SessionControl {
             throw new Error(
                 `Input request is unknown or no longer pending: ${requestId}`
             );
-        if (request.kind === 'authentication')
-            throw new Error(
-                'Complete authentication using the reported URL and instructions; answer cannot supply credentials'
-            );
+        if (request.kind === 'authentication') {
+            if (typeof request.details.request_id !== 'string')
+                throw new Error(
+                    'Complete authentication using the reported URL; answer cannot supply credentials for this request'
+                );
+            const receipt = await new RunControl(
+                this.connection,
+                activity.run.id
+            ).submit({
+                kind: 'authentication',
+                authentication: { id: requestId, response },
+            });
+            if (receipt.outcome === 'rejected') throw new RunControlRejected(receipt);
+            return {
+                session_id: activity.id,
+                run_id: activity.run.id,
+                input_id: receipt.id,
+                after_sequence: view.sequence,
+                receipt,
+            };
+        }
         const handle = new StoredRunHandle(this.runs, this.connection, activity.run.id);
         let receipt: RunControlReceipt;
         if (request.kind === 'permission') {

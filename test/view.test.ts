@@ -31,7 +31,7 @@ describe('Workbench view', () => {
             ],
             runner_auth: {
                 status: 'unchecked',
-                connect_command: 'wb connect lux-core --runtime local',
+                connect_command: 'wb auth key <provider>',
             },
             skills: ['lux-migrations'],
             tools: ['cargo', 'lux'],
@@ -43,7 +43,7 @@ describe('Workbench view', () => {
         expect(output).toContain('LUX_TOKEN · optional · bound');
         expect(output).toContain('lux · http · https://api.luxdb.dev/mcp · enabled');
         expect(output).toContain('api · required · read-write');
-        expect(output).toContain('Runner auth  unchecked · wb connect lux-core');
+        expect(output).toContain('Runner auth  unchecked · wb auth key <provider>');
         expect(output).not.toContain('do-not-print-this');
         expect(JSON.stringify(inspection)).not.toContain('do-not-print-this');
     });
@@ -150,7 +150,8 @@ describe('Workbench view', () => {
                         authenticated: false,
                     },
                 ],
-                connectCommand: 'wb connect core',
+                advice: 'Run wb auth key openai',
+                reason: 'The OpenAI key is available',
             },
         });
 

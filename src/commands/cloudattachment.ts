@@ -1,6 +1,6 @@
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { CloudClient } from '../cloud/client.js';
 import { standardEvent } from '../cloud/contracts.js';
-import { AuthenticationRequiredError } from '../connections/error.js';
 import { createEventRenderer } from '../rendering/index.js';
 
 /** Follows a cloud run in the same output modes as a local attach. */

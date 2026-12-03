@@ -66,6 +66,7 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
     private turnCompleted = false;
     private reason: string | undefined;
     private failure: string | undefined;
+    private loginExpired = false;
 
     /** `cost` turns the session's cumulative total into per-turn costs. */
     constructor(
@@ -79,6 +80,7 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         this.turnCompleted = false;
         this.reason = undefined;
         this.failure = undefined;
+        this.loginExpired = false;
     }
 
     consume(value: unknown, reply = true, recordTools = true): ClaudeCodeEventResult {
@@ -138,6 +140,11 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         return this.failure;
     }
 
+    /** Whether the turn failed because the login is dead: expired and not renewable, or revoked. */
+    expiredLogin(): boolean {
+        return this.loginExpired;
+    }
+
     private assistant(
         event: Record<string, unknown>,
         reply: boolean,
@@ -145,6 +152,8 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
     ): ClaudeCodeEventResult {
         const message = record(event.message);
         const main = !string(event.parent_tool_use_id);
+        // Claude Code marks a reply it could not make because the login is dead.
+        if (event.error === 'authentication_failed') this.loginExpired = true;
         const generation = string(event.request_id);
         if (generation && !this.countedGenerations.has(generation)) {
             this.countedGenerations.add(generation);

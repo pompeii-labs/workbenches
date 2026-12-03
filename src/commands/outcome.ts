@@ -2,9 +2,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { defineCommand } from 'citty';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import { CloudClient } from '../cloud/client.js';
-
-import { AuthenticationRequiredError } from '../connections/error.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
 import { Connection } from '../database/connection.js';
 import {
@@ -221,7 +220,7 @@ function e2bRecoveryClient(): E2BSdkClient {
     const key = RuntimeSecretStore.key('e2b', process.env);
     if (!key)
         throw new AuthenticationRequiredError(
-            'E2B_API_KEY is required to manage the original outcome sandbox. Run wb connect --runtime e2b once, or set E2B_API_KEY.'
+            'E2B_API_KEY is required to manage the original outcome sandbox. Run wb auth key e2b, or set E2B_API_KEY.'
         );
     return new E2BSdkClient(key);
 }

@@ -16,6 +16,8 @@ describe('workspace protection', () => {
             'deploy/key.pem',
             'credentials',
             'runtime.secrets.json',
+            'auth.secrets.json',
+            'nested/auth.secrets.json',
             '.workbench-state/current.json',
             '.npmrc',
         ]) {

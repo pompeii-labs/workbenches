@@ -12,14 +12,7 @@ export interface AssetBinding {
     access: 'read-only' | 'read-write';
     excludedHostPaths: string[];
     workspace?: string;
-    kind:
-        | 'workspace'
-        | 'package'
-        | 'asset'
-        | 'credentials'
-        | 'state'
-        | 'outcome'
-        | 'git';
+    kind: 'workspace' | 'package' | 'asset' | 'state' | 'outcome' | 'git';
 }
 
 /**

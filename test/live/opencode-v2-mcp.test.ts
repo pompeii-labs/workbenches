@@ -233,7 +233,6 @@ test.skipIf(process.env.WORKBENCH_OPENCODE_V2_E2E !== '1')(
                 password: () => 'fixture-password',
                 launch: launchLocalOpenCodeServer(),
                 startupTimeoutMs: 20000,
-                authenticationTimeoutMs: 1000,
                 cleanup: async () => {},
             });
             await session.start();

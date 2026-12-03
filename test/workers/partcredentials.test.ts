@@ -12,7 +12,7 @@ import { PartFixture } from './partfixture.js';
 for (const name of ['opencode', 'pi', 'claude-code']) {
     for (const placement of ['host', 'container'] as const) {
         for (const kind of ['agent', 'judge'] as const) {
-            test(`${kind} preserves ${name} member authentication in ${placement} sessions`, async () => {
+            test(`${kind} gives ${name} the member sign-in environment of an ordinary ${placement} run`, async () => {
                 const f = await PartFixture.create();
                 const host = await f.executor();
                 const runner = f.runners.resolve(name);
@@ -47,22 +47,27 @@ for (const name of ['opencode', 'pi', 'claude-code']) {
                     ...host.workbench,
                     manifest: { ...host.workbench.manifest, runner: name },
                 };
-                const environment = await new WorkerRunEnvironment(
-                    home,
-                    f.runners,
-                    base.environment,
-                    undefined,
-                    { unlock: async () => {} }
-                ).build(
-                    {
-                        run_id: 'fixture',
-                        runtime: placement === 'host' ? 'local' : 'docker',
-                        member_id: 'fixture-member',
-                        image_pull: null,
-                        repository: {},
-                    },
-                    name
-                );
+                const environment = {
+                    ...(await new WorkerRunEnvironment(
+                        home,
+                        f.runners,
+                        base.environment,
+                        undefined,
+                        { unlock: async () => {} }
+                    ).build(
+                        {
+                            run_id: 'fixture',
+                            runtime: placement === 'host' ? 'local' : 'docker',
+                            member_id: 'fixture-member',
+                            image_pull: null,
+                            repository: {},
+                        },
+                        name
+                    )),
+                    // The organization key the run start carries, never the machine's own.
+                    OPENAI_API_KEY: base.environment.OPENAI_API_KEY,
+                    OPENROUTER_API_KEY: 'fixture-placeholder-not-a-key',
+                };
                 const dependencies = {
                     ...base,
                     environment,
@@ -136,17 +141,25 @@ for (const name of ['opencode', 'pi', 'claude-code']) {
                             name === 'opencode'
                                 ? runtime.environment.XDG_DATA_HOME
                                 : runtime.environment.WORKBENCH_CREDENTIALS_DIR;
-                        if (!root)
-                            throw new Error('Missing member credential location');
-                        const path =
-                            name === 'opencode'
-                                ? join(root, 'opencode/auth.json')
-                                : name === 'pi'
-                                  ? join(root, 'auth.json')
-                                  : join(root, 'claude-code/settings.json');
-                        expect(await readFile(path, 'utf8')).toBe(
-                            'placeholder-member-sign-in'
+                        // A key route keeps the login place out, as an ordinary run does.
+                        expect(Boolean(root)).toBe(
+                            Boolean(
+                                name === 'opencode'
+                                    ? expected.XDG_DATA_HOME
+                                    : expected.WORKBENCH_CREDENTIALS_DIR
+                            )
                         );
+                        if (root) {
+                            const path =
+                                name === 'opencode'
+                                    ? join(root, 'opencode/auth.json')
+                                    : name === 'pi'
+                                      ? join(root, 'auth.json')
+                                      : join(root, 'claude-code/settings.json');
+                            expect(await readFile(path, 'utf8')).toBe(
+                                'placeholder-member-sign-in'
+                            );
+                        }
                         if (name === 'claude-code' && placement === 'host')
                             expect(
                                 await readFile(

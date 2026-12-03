@@ -46,7 +46,7 @@ function assignment(id: string): WorkerAssignment {
         runner: 'opencode',
         runtime: 'local',
         member_id: null,
-        connection: null,
+        auth: null,
         started_by: null,
         task: '',
         accepted_at: ended,
@@ -197,7 +197,7 @@ test('refuses continuation before the next sweep and after deletion', async () =
                     runtime: 'local',
                     runner: 'opencode',
                     member_id: null,
-                    connection: null,
+                    auth: null,
                 },
             }
         );

@@ -1,11 +1,41 @@
+import type { PendingAuthentication } from '../auth/pending.js';
 import type {
     RunnerPermissionDecision,
     RunnerPermissionRequest,
     RunnerQuestionRequest,
     RunnerQuestionResponse,
 } from '../runners/session.js';
+import { RunCancelledError } from './cancelled.js';
+import type { RunControl, RunControlRequest } from './control.js';
 
 export class NativeRequests {
+    authentication: PendingAuthentication | undefined;
+
+    interruptAuthentication(reason: string): void {
+        this.authentication?.cancel(new RunCancelledError(reason));
+    }
+
+    async answerAuthentication(
+        request: RunControlRequest,
+        control: RunControl
+    ): Promise<void> {
+        try {
+            const answer = request.authentication;
+            if (!answer || this.authentication?.id !== answer.id)
+                throw new Error('Authentication request is no longer active');
+            await this.authentication.answer(answer.response);
+            await control.resolve(request, {
+                outcome: 'accepted',
+                disposition: 'delivered',
+            });
+        } catch {
+            await control.resolve(request, {
+                outcome: 'rejected',
+                code: 'authentication_unavailable',
+                message: 'Authentication answer was not accepted',
+            });
+        }
+    }
     readonly #permissions = new Map<
         string,
         (decision: RunnerPermissionDecision) => void
@@ -65,6 +95,8 @@ export class NativeRequests {
     }
 
     rejectAll(): void {
+        this.authentication?.cancel();
+        this.authentication = undefined;
         this.rejectPermissions();
         this.rejectQuestions();
     }

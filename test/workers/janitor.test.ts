@@ -33,7 +33,7 @@ function finished(runId: string): WorkerAssignment {
         runner: 'opencode',
         runtime: 'local',
         member_id: null,
-        connection: null,
+        auth: null,
         started_by: null,
         task: '',
         accepted_at: '2026-01-01T00:00:00.000Z',

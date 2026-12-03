@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { RunnerRegistry } from '../../src/runners/registry.js';
-import { DockerClient } from '../../src/runtimes/docker/client.js';
-import { DockerCredentialVolume } from '../../src/runtimes/docker/credentials.js';
+import { DockerCredentialMount } from '../../src/runtimes/docker/credentials.js';
 import { PathPlan } from '../../src/runtimes/remote/paths.js';
 import { TransferRules } from '../../src/runtimes/staging/rules.js';
 import type { ResolvedWorkbench } from '../../src/types.js';
@@ -29,18 +31,21 @@ describe('runner credential environment', () => {
     for (const runner of runners) {
         const variable = credentialVariables[runner.name];
 
-        test(`points ${runner.name} at its Docker credential volume`, () => {
-            const volume = new DockerCredentialVolume(
-                new DockerClient('/usr/bin/docker', { user: () => undefined }, []),
-                'ghcr.io/example/lux:0.1.0',
-                runner.name,
-                runner.runtimeContract(),
-                undefined
+        test(`points ${runner.name} at its mounted login place`, () => {
+            const mount = new DockerCredentialMount(
+                '/home/person/.workbench/logins',
+                runner.runtimeContract()
             );
-            expect(volume.environment()).toEqual(
+            expect(mount.environment()).toEqual(
                 variable
                     ? {
                           [variable]: '/workbench-credentials',
+                          ...(runner.name === 'claude-code'
+                              ? {
+                                    CLAUDE_SECURESTORAGE_CONFIG_DIR:
+                                        '/workbench-credentials/claude',
+                                }
+                              : {}),
                           ...(runner.name === 'opencode'
                               ? {
                                     OPENCODE_DB:
@@ -52,7 +57,7 @@ describe('runner credential environment', () => {
             );
         });
 
-        test(`points ${runner.name} at its remote credential store only when one is bound`, () => {
+        test(`never binds a native credential store for ${runner.name} in a sandbox`, () => {
             const workbench = fixture(runner.name);
             const request = {
                 workbench,
@@ -61,27 +66,6 @@ describe('runner credential environment', () => {
                 runner: runner.runtimeContract(),
                 assets: [],
             };
-            const bind = () =>
-                new PathPlan(
-                    {
-                        ...request,
-                        credentials: {
-                            runtime: 'e2b',
-                            runner: runner.name,
-                            directory: `/home/workbench/runtime-credentials/e2b/${runner.name}`,
-                        },
-                    },
-                    new TransferRules('E2B')
-                ).environment();
-            if (variable) {
-                const bound = bind();
-                expect(bound[variable]).toBe('/workbench-credentials');
-                for (const other of variables.filter((name) => name !== variable)) {
-                    expect(bound).not.toHaveProperty(other);
-                }
-            } else {
-                expect(bind).toThrow('keeps no credential file');
-            }
             const unbound = new PathPlan(
                 request,
                 new TransferRules('E2B')
@@ -91,6 +75,45 @@ describe('runner credential environment', () => {
             }
         });
     }
+});
+
+describe('docker login place files', () => {
+    test('reads and writes a runner file, hidden ones included, privately', async () => {
+        const place = await mkdtemp(join(tmpdir(), 'workbench-login-place-'));
+        try {
+            const mount = new DockerCredentialMount(
+                place,
+                RunnerRegistry.standard().resolve('claude-code').runtimeContract()
+            );
+            expect(await mount.read('claude/.credentials.json')).toBeUndefined();
+            await mount.write('claude/.credentials.json', '{"fixture":true}\n');
+            expect(await mount.read('claude/.credentials.json')).toBe(
+                '{"fixture":true}\n'
+            );
+            expect(
+                (await stat(join(place, 'claude/.credentials.json'))).mode & 0o777
+            ).toBe(0o600);
+        } finally {
+            await rm(place, { recursive: true, force: true });
+        }
+    });
+
+    test('never reaches a path out of the place', async () => {
+        const mount = new DockerCredentialMount(
+            '/nonexistent-login-place',
+            RunnerRegistry.standard().resolve('pi').runtimeContract()
+        );
+        for (const path of [
+            '../auth.json',
+            'claude/../../auth.json',
+            './auth.json',
+            '..',
+            '/etc/passwd',
+        ])
+            await expect(mount.write(path, 'x')).rejects.toThrow(
+                'Invalid credential path'
+            );
+    });
 });
 
 function fixture(runner: string): ResolvedWorkbench {

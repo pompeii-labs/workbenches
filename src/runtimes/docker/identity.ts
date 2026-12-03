@@ -1,7 +1,3 @@
-export function dockerCredentialVolume(runner: string): string {
-    return `workbench-${normalize(runner)}-credentials-v0`;
-}
-
 export function dockerLocalImage(name: string, digest: string): string {
     return `workbench-local/${normalize(name)}:${digest.slice(0, 24)}`;
 }

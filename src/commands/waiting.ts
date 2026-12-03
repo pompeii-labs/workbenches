@@ -39,7 +39,7 @@ export class CliWait<T> {
                   ? 1
                   : result.state === 'cancelled'
                     ? 130
-                    : result.state === 'needs_input'
+                    : result.state === 'needs_input' || result.state === 'needs_auth'
                       ? 2
                       : result.state === 'timeout'
                         ? 124

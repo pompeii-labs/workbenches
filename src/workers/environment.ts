@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { runnerEnvironment } from '../auth/environment.js';
 
-import { RepositoryCredentials } from '../repositories/credentials.js';
 import type { RunnerRegistry } from '../runners/registry.js';
 import {
     CONTAINER_FORWARD_VARIABLE,
@@ -58,8 +58,7 @@ function repositoryVariables(env: Record<string, string>): Record<string, string
  * repository run, the variables that point `gh` at the site's proxy; for a
  * local run, the member directory as its home, with its own keychain unlocked
  * on macOS; for a docker run, a Docker
- * client configuration of its own. The member's saved key or token is added
- * by the engine, only to a run that uses their connection.
+ * client configuration of its own. Model keys arrive only with the run.
  *
  * Every run runs as the machine's account, which every member who may run on
  * the worker is trusted with. What keeps members apart is whose sign-ins a
@@ -128,29 +127,6 @@ export class WorkerRunEnvironment {
         return environment;
     }
 
-    /**
-     * What a member's runner sign-in runs with: what a local run of theirs
-     * inherits, with the runner's login pointed into their sign-ins. `id`
-     * names its temporary directory, which `release` removes.
-     */
-    async signIn(
-        id: string,
-        directory: string,
-        runner: string
-    ): Promise<Record<string, string | undefined>> {
-        await this.keychain.unlock(directory);
-        return {
-            ...this.#inherited(),
-            ...(await this.#temporary(id)),
-            ...this.memberEnvironment(directory, runner),
-            ...(this.runners
-                .find(runner)
-                ?.workerSignIn?.environment?.(
-                    WorkerRunEnvironment.credentialRoot(directory)
-                ) ?? {}),
-        };
-    }
-
     /** Where a member's runner sign-ins are: their data home. */
     static credentialRoot(directory: string): string {
         return join(directory, '.local', 'share');
@@ -165,8 +141,8 @@ export class WorkerRunEnvironment {
 
     /**
      * Makes a member directory a runner's home: `HOME`, the XDG config, data
-     * and state locations, and the runner's own credential root the way
-     * `wb connect` points it at a credential store. The member's sign-in runs
+     * and state locations, and the runner's own credential root.
+     * The member's sign-in runs
      * under the same environment, so a run finds exactly what they signed in to.
      */
     memberEnvironment(directory: string, runner: string): Record<string, string> {
@@ -182,20 +158,7 @@ export class WorkerRunEnvironment {
 
     /** This process's environment without credentials, Docker settings, or engine variables. */
     #inherited(): Record<string, string | undefined> {
-        const credentials = new Set(
-            this.runners.list().flatMap((runner) => runner.nativeCredentialVariables)
-        );
-        const environment: Record<string, string | undefined> = {};
-        for (const [name, value] of Object.entries(this.base)) {
-            if (
-                !RepositoryCredentials.isProtected(name) &&
-                !credentials.has(name) &&
-                !name.startsWith('DOCKER_') &&
-                !name.startsWith('WORKBENCH_')
-            )
-                environment[name] = value;
-        }
-        return environment;
+        return runnerEnvironment(this.base);
     }
 
     /** Removes what a finished run held: its Docker client configuration and temporary directory. */

@@ -32,12 +32,6 @@ export interface RuntimeAsset {
     git?: boolean;
 }
 
-export interface RuntimeCredentialBinding {
-    runtime: string;
-    runner: string;
-    directory: string;
-}
-
 /**
  * The native credential files a runtime keeps for its runner, addressed by
  * paths relative to the credential root. Contents are secrets: callers never
@@ -56,8 +50,6 @@ export interface RuntimeRunnerContract {
     executable: string;
     /** The runner holds its session open over piped standard input. */
     standardInput: boolean;
-    /** Variables the runner reads for its own credentials, forwarded into a sandbox when set. */
-    credentialVariables?: string[];
     /** The environment that points the runner at a mounted credential root. */
     credentialEnvironment?(root: string): Record<string, string>;
 }
@@ -72,7 +64,6 @@ export type RuntimePrepareRequest = RuntimeBuildRequest | RuntimeExecutionReques
 export interface RuntimeBuildRequest extends RuntimePrepareFields {
     purpose: 'build';
     runner?: never;
-    credentials?: never;
 }
 
 /** Preparation for launching the Workbench's runner. Without a purpose, it is a run. */
@@ -80,7 +71,6 @@ export interface RuntimeExecutionRequest extends RuntimePrepareFields {
     purpose?: 'connect' | 'run';
     /** What the runtime needs to know about the Workbench's runner. */
     runner: RuntimeRunnerContract;
-    credentials?: RuntimeCredentialBinding;
 }
 
 interface RuntimePrepareFields {

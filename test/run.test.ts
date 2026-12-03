@@ -144,7 +144,7 @@ describe('local run lifecycle', () => {
         expect(spawned).toBeFalse();
     });
 
-    test('dry-run prints translation without invoking the runner', async () => {
+    test('dry-run prints translation after auth inspection without launching a task', async () => {
         const fixture = await createFixture();
         let output = '';
         let spawned = false;
@@ -154,6 +154,7 @@ describe('local run lifecycle', () => {
                 workbenchPath: fixture.packageDirectory,
                 task: 'inspect',
                 dryRun: true,
+                auth: 'openrouter',
             },
             {
                 env: TEST_ENVIRONMENT,

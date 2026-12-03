@@ -1,4 +1,5 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
+import type { PendingAuthentication } from '../auth/pending.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
 import type { ResolvedRunnerConfiguration } from '../models/index.js';
 import type { OutcomeCompleteness } from '../outcomes/contracts.js';
@@ -47,7 +48,8 @@ export interface WorkbenchRunOptions {
     onLaunch?: () => Promise<void> | void;
     reference?: string;
     home?: string;
-    connection?: string;
+    auth?: string;
+    onAuthentication?: (request: PendingAuthentication) => Promise<void>;
 }
 
 export interface WorkbenchRunDependencies {

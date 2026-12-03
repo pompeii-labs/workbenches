@@ -35,7 +35,6 @@ export interface OpenCodeSessionDependencies {
     fetch?: OpenCodeFetch;
     password?: () => string;
     startupTimeoutMs?: number;
-    authenticationTimeoutMs?: number;
 }
 
 export interface PreparedOpenCodeSession {
@@ -63,8 +62,6 @@ export class OpenCodeSessionAdapter implements RunnerSessionAdapter {
             fetch: dependencies.fetch ?? globalThis.fetch,
             password: dependencies.password ?? (() => crypto.randomUUID()),
             startupTimeoutMs: dependencies.startupTimeoutMs ?? 10_000,
-            authenticationTimeoutMs:
-                dependencies.authenticationTimeoutMs ?? 10 * 60_000,
         };
     }
 
@@ -102,7 +99,6 @@ export class OpenCodeSessionAdapter implements RunnerSessionAdapter {
             ...this.dependencies,
             ...prepared,
             startupTimeoutMs,
-            authenticationTimeoutMs: this.dependencies.authenticationTimeoutMs,
             cleanup,
             ...(prepared.nativeDatabase !== false
                 ? {

@@ -1,5 +1,4 @@
 import { RuntimeError } from '../error.js';
-import { quote } from '../staging/shell.js';
 import type { DaytonaClient, DaytonaClock, DaytonaSandbox } from './contracts.js';
 
 /** A sandbox that cannot be deleted is retried this many times, then reported. */
@@ -87,31 +86,11 @@ export class SandboxLifetime {
         }
     }
 
-    /**
-     * Leaves `sandbox` running for `minutes` from now. The credential files
-     * mounted at `credentials` are removed first, and when that fails the
-     * sandbox is deleted instead, so a lingering sandbox never holds them.
-     */
+    /** Leaves `sandbox` running for `minutes` from now. */
     async linger(
         sandbox: Pick<DaytonaSandbox, 'id' | 'run'>,
-        credentials: string | undefined,
         minutes: number
     ): Promise<void> {
-        if (credentials) {
-            const removed = await sandbox
-                .run(
-                    `rm -rf -- ${quote(credentials)} && test ! -e ${quote(credentials)}`
-                )
-                .catch(() => undefined);
-            if (removed?.code !== 0) {
-                await this.delete(sandbox.id);
-                throw new RuntimeError(
-                    'daytona',
-                    'cleanup',
-                    `The credential files in Daytona sandbox ${sandbox.id} could not be removed, so the sandbox was deleted instead of kept running`
-                );
-            }
-        }
         await this.extend(sandbox.id, minutes);
     }
 

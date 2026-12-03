@@ -145,25 +145,30 @@ describe('runner registry', () => {
             'openai',
         ]);
         expect(invocation.env).toMatchObject({
-            PI_CODING_AGENT_DIR: '/tmp/workbench-pi',
-            WORKBENCH_PI_CONFIG_DIR: expect.stringContaining('/runtime/'),
+            PI_CODING_AGENT_DIR: expect.stringContaining('/runtime/'),
         });
         expect(run.command).toContain('openai-codex');
         expect(run.command[run.command.indexOf('--skill') + 1]).toMatch(
             /^\/runtime\/workbench-pi-.+\/skills\/review$/
         );
-        expect(
-            runner.native(preparedRuntime(workbench, 'local'), [
-                'pi',
-                'auth',
-                'check',
-                '--provider',
-                'openai',
-            ])
-        ).toMatchObject({
-            command: ['pi', 'auth', 'check', '--provider', 'openai'],
-            cwd: '/workspace',
-        });
+        // A local check reads the login place too, never the person's own Pi login.
+        const check = runner.native(preparedRuntime(workbench, 'local'), [
+            'pi',
+            'auth',
+            'check',
+            '--provider',
+            'openai',
+        ]);
+        expect(check.command.slice(0, 2)).toEqual(['/bin/sh', '-c']);
+        expect(check.command.slice(-5)).toEqual([
+            'pi',
+            'auth',
+            'check',
+            '--provider',
+            'openai',
+        ]);
+        expect(check.cwd).toBe('/workspace');
+        expect(check.env.PI_CODING_AGENT_DIR).toBeDefined();
         expect(() =>
             runner.build(runtime, 'inspect', {
                 runner: 'opencode',
