@@ -49,24 +49,14 @@ interface Recorded {
     body: string;
 }
 
-/** A socket the fake site accepted: the worker's, or a member's terminal on a sign-in. */
+/** A worker socket the fake site accepted. */
 interface SocketData {
     id: number;
-    terminal?: { connectId: string; cols: number; rows: number };
-}
-
-/** What a test does with a member's terminal socket, as the site relays it. */
-export interface FakeTerminalRelay {
-    opened(socket: ServerWebSocket<SocketData>): void;
-    message(socket: ServerWebSocket<SocketData>, message: Message): void;
-    closed(socket: ServerWebSocket<SocketData>): void;
-    /** A frame the worker sent, for the terminals it concerns. */
-    worker(message: Message): void;
 }
 
 /**
- * A stand-in for workbenches.dev: the worker WebSocket, members' terminal
- * sockets, and the HTTP routes, scripted by each test. Every frame the
+ * A stand-in for workbenches.dev: the worker WebSocket
+ * and the HTTP routes, scripted by each test. Every frame the
  * worker sends is recorded in order.
  */
 export class FakeWorkerServer {
@@ -85,8 +75,6 @@ export class FakeWorkerServer {
         organization: 'acme',
         stored: [],
     });
-    /** Relays members' terminal sockets, when a test sets it. */
-    terminals: FakeTerminalRelay | undefined;
     #socket: ServerWebSocket<SocketData> | undefined;
     #waiters: Array<() => void> = [];
 
@@ -102,27 +90,6 @@ export class FakeWorkerServer {
                     this.connections += 1;
                     if (server.upgrade(request, { data: { id: this.connections } }))
                         return undefined;
-                    return new Response('upgrade failed', { status: 400 });
-                }
-                const terminal = url.pathname.match(
-                    /^\/v1\/workers\/[^/]+\/connections\/([^/]+)\/terminal$/
-                );
-                if (terminal?.[1]) {
-                    this.requests.push({
-                        method: request.method,
-                        path: url.pathname,
-                        authorization,
-                        body: '',
-                    });
-                    const data: SocketData = {
-                        id: 0,
-                        terminal: {
-                            connectId: terminal[1],
-                            cols: Number(url.searchParams.get('cols')),
-                            rows: Number(url.searchParams.get('rows')),
-                        },
-                    };
-                    if (server.upgrade(request, { data })) return undefined;
                     return new Response('upgrade failed', { status: 400 });
                 }
                 const body = await request.text();
@@ -149,25 +116,18 @@ export class FakeWorkerServer {
             },
             websocket: {
                 open: (socket) => {
-                    if (socket.data.terminal) this.terminals?.opened(socket);
-                    else this.#socket = socket;
+                    this.#socket = socket;
                 },
                 message: (socket, data) => {
                     const message = JSON.parse(String(data)) as Message;
-                    if (socket.data.terminal) {
-                        this.terminals?.message(socket, message);
-                        return;
-                    }
                     this.received.push({ ...message, connection: socket.data.id });
-                    this.terminals?.worker(message);
                     if (message.type === 'hello') {
                         const welcome = this.welcome(message);
                         if (welcome) socket.send(JSON.stringify(welcome));
                     }
                     this.notify();
                 },
-                close: (socket) => {
-                    if (socket.data.terminal) this.terminals?.closed(socket);
+                close: () => {
                     this.notify();
                 },
             },
@@ -424,7 +384,7 @@ export function runStart(overrides: Partial<RunStart> = {}): Message {
         max_minutes: 60,
         workspace: null,
         env: { OPENROUTER_API_KEY: 'MUST_NOT_RENDER_ENV_VALUE' },
-        connection: null,
+        auth: null,
         run_token: 'MUST_NOT_RENDER_RUN_TOKEN',
         ...overrides,
     };

@@ -35,11 +35,7 @@ import type {
     DockerPreparation,
     DockerUser,
 } from './contracts.js';
-import {
-    credentialRoot,
-    DockerCredentialMount,
-    type DockerCredentials,
-} from './credentials.js';
+import { credentialRoot, type DockerCredentials } from './credentials.js';
 import { DockerContainerEnvironment } from './environment.js';
 import type { DockerMountPlan } from './mounts.js';
 
@@ -107,14 +103,8 @@ export class DockerRuntime implements PreparedRuntime {
         this.workbench = options.mounts.remap(options.request.workbench);
     }
 
-    get credentials(): DockerCredentials | undefined {
-        return this.options.credentials;
-    }
-
     get credentialRoot(): string | undefined {
-        return this.options.credentials instanceof DockerCredentialMount
-            ? credentialRoot
-            : undefined;
+        return this.options.credentials ? credentialRoot : undefined;
     }
 
     pathFor(hostPath: string): string {

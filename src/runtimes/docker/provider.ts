@@ -1,4 +1,4 @@
-import { HostCredentialFiles } from '../../connections/credentials.js';
+import { workbenchVariableNames } from '../../auth/environment.js';
 import { HostOutcomeCapture } from '../../outcomes/index.js';
 import { RequirementsPreflight } from '../../workbench/requirements.js';
 import { requirementsOf, selectedRuntime } from '../../workbench/runtimes.js';
@@ -11,11 +11,7 @@ import { RuntimeError } from '../error.js';
 import { readCredentialRoot } from '../hostvariables.js';
 import { DockerClient } from './client.js';
 import type { DockerRuntimeDependencies } from './contracts.js';
-import {
-    DockerCredentialMount,
-    type DockerCredentials,
-    DockerCredentialVolume,
-} from './credentials.js';
+import { DockerCredentialMount, type DockerCredentials } from './credentials.js';
 import { DockerImageManager } from './images.js';
 import { DockerMountPlan } from './mounts.js';
 import { DockerRuntime } from './runtime.js';
@@ -68,7 +64,7 @@ export class DockerRuntimeProvider implements RuntimeProvider {
         const client = new DockerClient(
             executable,
             this.dependencies,
-            DockerMountPlan.environmentNames(request.workbench),
+            workbenchVariableNames(request.workbench),
             request.environment,
             request.signal
         );
@@ -105,13 +101,7 @@ export class DockerRuntimeProvider implements RuntimeProvider {
         let outcome: HostOutcomeCapture | undefined;
         try {
             const credentials =
-                request.purpose === 'build'
-                    ? undefined
-                    : await this.credentials(
-                          request,
-                          client,
-                          image.preparation.immutableReference
-                      );
+                request.purpose === 'build' ? undefined : this.credentials(request);
             const mounts = new DockerMountPlan(request, hostSocket);
             await mounts.verify();
             outcome = request.outcome
@@ -137,34 +127,11 @@ export class DockerRuntimeProvider implements RuntimeProvider {
         }
     }
 
-    /**
-     * The runner's credential root. A worker names the starting member's own
-     * sign-ins, which any runner may keep there. Otherwise it is the Workbench
-     * home's volume, and a runner without a credential file gets none.
-     */
-    private async credentials(
-        request: RuntimePrepareRequest,
-        client: DockerClient,
-        image: string
-    ): Promise<DockerCredentials | undefined> {
-        const runner = request.runner;
-        if (!runner) return undefined;
+    /** The person's login place on this machine, mounted as the runner's credential root. */
+    private credentials(request: RuntimePrepareRequest): DockerCredentials | undefined {
         const root = readCredentialRoot(request.environment);
-        if (root)
-            return new DockerCredentialMount(
-                root,
-                new HostCredentialFiles(root),
-                runner
-            );
-        if (!runner.credentialEnvironment) return undefined;
-        const volume = new DockerCredentialVolume(
-            client,
-            image,
-            request.workbench.manifest.runner,
-            runner,
-            client.user
-        );
-        await volume.prepare();
-        return volume;
+        return root && request.runner
+            ? new DockerCredentialMount(root, request.runner)
+            : undefined;
     }
 }

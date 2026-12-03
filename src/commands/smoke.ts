@@ -244,7 +244,7 @@ class SmokeRun {
             : '';
         const authentication = result.authentication.ready
             ? `; auth: ready (${result.authentication.configuration?.provider ?? 'environment'})`
-            : `; auth: required (${result.authentication.connectCommand})`;
+            : `; auth: required (${result.authentication.advice})`;
         const status = result.authentication.ready ? 'ready' : 'needs-auth';
         output.record({
             machine: [
@@ -263,7 +263,7 @@ class SmokeRun {
                     : 'no required tools',
                 result.authentication.ready
                     ? `auth ${result.authentication.configuration?.provider ?? 'environment'}`
-                    : `${result.authentication.connectCommand} (or --env-file for one run)`,
+                    : result.authentication.advice,
                 ...requirements,
             ],
             tone: result.authentication.ready ? 'success' : 'warning',

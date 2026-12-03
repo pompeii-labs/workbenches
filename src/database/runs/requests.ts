@@ -20,7 +20,7 @@ export interface StoredRunRequest {
     reference?: string;
     session_id?: string;
     native_session_id?: string;
-    connection?: string;
+    auth?: string;
     /** Selected runtime. Absent on requests stored before runtimes were selectable. */
     runtime?: string;
 }
@@ -70,7 +70,7 @@ export class RunRequestStore {
             typeof value.workbench_path === 'string' &&
             typeof value.workspace === 'string' &&
             typeof value.task === 'string' &&
-            (value.connection === undefined || typeof value.connection === 'string') &&
+            (value.auth === undefined || typeof value.auth === 'string') &&
             (value.runtime === undefined || typeof value.runtime === 'string') &&
             (value.allow_unchecked_gpu === undefined ||
                 typeof value.allow_unchecked_gpu === 'boolean') &&

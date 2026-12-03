@@ -130,9 +130,6 @@ export class EvalExecution {
         try {
             session = await this.runner.startSession(this.runtime, {
                 configuration: this.configuration,
-                ...(this.prepared?.authentication
-                    ? { authentication: this.prepared.authentication }
-                    : {}),
                 host: {
                     emit: async (event) => {
                         await this.events.emitDraft(event);

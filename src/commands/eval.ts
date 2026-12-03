@@ -156,7 +156,7 @@ export const evalCommand = defineCommand({
             await new EvalLeakLint(packages.arm('workbench').packageDirectory).check(
                 definition
             );
-            const environment = new WorkbenchEnvironment(runners);
+            const environment = new WorkbenchEnvironment();
             const overrides = await environment.load({
                 ...(args['env-file'] ? { envFile: args['env-file'] } : {}),
                 rawArgs,

@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../../connections/error.js';
+import { AuthenticationRequiredError } from '../../auth/error.js';
 import { requirementsOf, selectedRuntime } from '../../workbench/runtimes.js';
 import type { PreparedRuntime, RuntimePrepareRequest } from '../contracts.js';
 import { RuntimeError } from '../error.js';
@@ -82,7 +82,7 @@ export class DaytonaRuntimeProvider extends RemoteProvider {
         const key = this.dependencies.keys.key('daytona', request.environment);
         if (!key?.trim()) {
             throw new AuthenticationRequiredError(
-                'DAYTONA_API_KEY is required for the Daytona runtime. Run wb connect --runtime daytona once, or set DAYTONA_API_KEY.'
+                'DAYTONA_API_KEY is required for the Daytona runtime. Run wb auth key daytona, or set DAYTONA_API_KEY.'
             );
         }
         return this.dependencies.connector.open(

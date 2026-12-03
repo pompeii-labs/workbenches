@@ -10,13 +10,13 @@ import {
 } from 'citty';
 import pc from 'picocolors';
 import packageMetadata from '../package.json' with { type: 'json' };
-
+import { AuthenticationRequiredError } from './auth/error.js';
 import { CloudClient } from './cloud/client.js';
 import { answerCommand } from './commands/answer.js';
 import { attachCommand } from './commands/attach.js';
+import { authCommand } from './commands/auth.js';
 import { buildCommand } from './commands/build.js';
 import { cleanCommand } from './commands/clean.js';
-import { connectCommand } from './commands/connect.js';
 import { deleteCommand } from './commands/delete.js';
 import { evalCommand } from './commands/eval.js';
 import { imageCommand } from './commands/image.js';
@@ -26,6 +26,7 @@ import { listCommand } from './commands/list.js';
 import { loginCommand } from './commands/login.js';
 import { logoutCommand } from './commands/logout.js';
 import { orgCommand } from './commands/org.js';
+import { rejectPublisherFlag } from './commands/org-option.js';
 import { outcomeCommand } from './commands/outcome.js';
 import { exitOnBrokenPipe } from './commands/pipe.js';
 import {
@@ -52,7 +53,6 @@ import { waitCommand } from './commands/wait.js';
 import { whoamiCommand } from './commands/whoami.js';
 import { withdrawCommand } from './commands/withdraw.js';
 import { workerCommand } from './commands/worker.js';
-import { AuthenticationRequiredError } from './connections/error.js';
 import { Connection } from './database/connection.js';
 import { ModelCatalog } from './models/catalog.js';
 import { RegistryClient } from './registry/index.js';
@@ -100,7 +100,7 @@ export const workbenchCommand = defineCommand({
         },
         build: buildCommand,
         clean: cleanCommand,
-        connect: connectCommand,
+        auth: authCommand,
         save: cloudCommand(saveCommand),
         unsave: cloudCommand(unsaveCommand),
         resume: cloudCommand(resumeCommand),
@@ -170,7 +170,10 @@ if (import.meta.main) {
         const explicitHelp = invocation.args.some(
             (argument) => argument === '--help' || argument === '-h'
         );
-        if (usesModelCatalog(invocation.args) && !explicitHelp) {
+        // eval reports its own option errors, with its own error code.
+        if (invocation.args[0] !== 'eval')
+            await validateOptions(workbenchCommand, invocation.args);
+        if (!explicitHelp && usesModelCatalog(invocation.args)) {
             await new ModelCatalog({ home: workbenchHome() }).refresh();
         }
         const showUsage = async <T extends ArgsDef>(
@@ -244,6 +247,7 @@ function usesModelCatalog(args: string[]): boolean {
     if (args[0] === 'eval' && args[1] === 'init') return false;
     if (args.includes('--cloud') || args.includes('--cloud=true')) return false;
     return new Set([
+        'auth',
         'build',
         'eval',
         'init',
@@ -253,6 +257,63 @@ function usesModelCatalog(args: string[]): boolean {
         'smoke',
         'view',
     ]).has(args[0] ?? '');
+}
+
+/** Reject unknown options before loading metadata or touching invocation state. */
+async function validateOptions(command: CommandDef, rawArgs: string[]): Promise<void> {
+    const subCommands = await (typeof command.subCommands === 'function'
+        ? command.subCommands()
+        : command.subCommands);
+    const name = rawArgs[0];
+    const child = name ? subCommands?.[name] : undefined;
+    if (child) {
+        const resolved = await (typeof child === 'function' ? child() : child);
+        return validateOptions(resolved, rawArgs.slice(1));
+    }
+    if (subCommands && name && !name.startsWith('-'))
+        throw new Error(`Unknown command: ${name}`);
+    const args = await (typeof command.args === 'function'
+        ? command.args()
+        : command.args);
+    const allowed = new Set(['--help', '-h', '--version', '-v']);
+    const values = new Set<string>();
+    for (const [key, definition] of Object.entries(args ?? {})) {
+        if (definition.type === 'positional') continue;
+        const names = [
+            `--${key}`,
+            ...[('alias' in definition ? definition.alias : undefined) ?? []]
+                .flat()
+                .map((alias) => `${alias.length === 1 ? '-' : '--'}${alias}`),
+        ];
+        for (const name of names) {
+            allowed.add(name);
+            if (definition.type !== 'boolean') values.add(name);
+        }
+        if (definition.type === 'boolean') allowed.add(`--no-${key}`);
+    }
+    for (let index = 0; index < rawArgs.length; index += 1) {
+        const argument = rawArgs[index];
+        if (argument === '--') return;
+        if (!argument?.startsWith('-') || argument === '-') continue;
+        const name = argument.split('=')[0] ?? argument;
+        if (name === '--auth') {
+            const value = argument.includes('=')
+                ? argument.slice(argument.indexOf('=') + 1)
+                : rawArgs[index + 1];
+            if (!value || value.startsWith('-'))
+                throw new Error('--auth requires native or a provider');
+        }
+        if (!allowed.has(name)) {
+            rejectPublisherFlag({ [name.replace(/^--/, '')]: true });
+            const meta = await (typeof command.meta === 'function'
+                ? command.meta()
+                : command.meta);
+            throw new Error(
+                `Unknown${meta?.name === 'run' ? ' run' : ''} option: ${name}`
+            );
+        }
+        if (values.has(name) && !argument.includes('=')) index += 1;
+    }
 }
 
 function cloud(): CloudClient {

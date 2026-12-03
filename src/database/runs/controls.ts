@@ -31,8 +31,15 @@ export class RunControlStore {
     }
 
     /** Records the receipt and retires the request together. */
-    settle(runId: string, id: string, receipt: string): void {
+    settle(runId: string, id: string, receipt: string, scrub = false): void {
         this.database.transaction(() => {
+            if (scrub)
+                this.database.run(
+                    'UPDATE control_requests SET payload = ? WHERE run_id = ? AND id = ?',
+                    '[sign-in code delivered]',
+                    runId,
+                    id
+                );
             this.database.run(
                 'INSERT OR REPLACE INTO control_receipts (id, run_id, payload) VALUES (?, ?, ?)',
                 id,

@@ -1,6 +1,6 @@
 ---
 name: wb-cli
-description: Install, set up, and troubleshoot the Workbench CLI (`wb`). Use when `wb` is missing or outdated, when a Workbench run fails preflight (no authenticated route, missing runner or tool, missing E2B or Daytona key, image problems), when choosing or connecting model providers and runtimes, when setting up a machine as a workbenches.dev worker (`wb worker`, `wb connect --worker`) or fixing one, or when you need the exact command, flag, output format, or exit code for `wb`.
+description: Install, set up, and troubleshoot the Workbench CLI (`wb`). Use when `wb` is missing or outdated, when a Workbench run fails preflight (no authenticated route, missing runner or tool, missing E2B or Daytona key, image problems), when configuring authentication with `wb auth`, when setting up or fixing a workbenches.dev worker (`wb worker`), or when you need the exact command, flag, output format, or exit code for `wb`.
 license: Apache-2.0
 ---
 
@@ -57,18 +57,16 @@ wb run expert --task "..." --final
 
 ## Model credentials
 
-A manifest names a model (`lab/model`) and optionally ordered provider `routes`. With no `routes`, every provider in the model catalog that serves the model is allowed, the lab's own provider first. A run uses the first route that is authenticated, in this order:
+A manifest names a model (`lab/model`) and optionally ordered provider `routes`. Authentication has two kinds, native runner sign-in and provider keys. With no override the run resolves them inside the runtime in this order:
 
-1. `--connection <provider>` on `run` or `resume`, if authenticated.
-2. The default saved by `wb connect` for this runner and runtime, if authenticated.
-3. The first route in manifest order with a key in the environment.
-4. The runner's own sign-in on `local`, and on `docker`, `e2b`, and `daytona` the runner-scoped store `wb connect` fills. OpenCode, Pi, and Claude Code support saved API keys, kept separate from subscription sign-ins.
+1. An existing native sign-in that covers the model, on local or Docker.
+2. An available provider key in model-maker, OpenRouter, then declared-route order, restricted to allowed routes. An inherited key wins over a saved key.
 
 Keys come from the environment of the `wb` process, plus `--env-file FILE` and `--env NAME=value`. Each provider has fixed variable names, for example `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`, and `AI_GATEWAY_API_KEY` (Vercel). After a route is chosen, other providers' keys are stripped from the run. `wb view <alias>` shows each route and which one is ready.
 
-There is no single required provider. If a run asks for a key the person does not have, check `wb view` for the other routes; an OpenAI or Anthropic key is often enough where an example used OpenRouter. Details and every error text are in [references/connections.md](references/connections.md).
+`--auth native` requires native sign-in; `--auth <provider>` requires that provider's key. Neither falls back. The reference CLI uses keys only on E2B and Daytona; native sign-in there is a feature of the optional workbenches.dev service. See [references/auth.md](references/auth.md).
 
-`wb connect <alias> --runtime <runtime>` saves the default route for that runner and runtime, puts the provider credential into the store that runtime reads, and checks it. It ends with `Ready: <Provider> for <Runner> in <runtime>` (`Saved:` for `e2b`, which the first run confirms), or exits 3 naming what is missing and the one command that fixes it. Run it with the `--runtime` from the smoke or run hint. Unattended, the only way to give a key is standard input (`--stdin`); the hidden key prompt and a fresh subscription sign-in need a person at a terminal, so hand them over. `wb connect` never reads or copies the person's own runner sign-in. For a one-off run, `--env-file` works without connecting. Details are in [references/connections.md](references/connections.md).
+`wb auth key <provider>` saves a private key through a hidden prompt or explicit `--stdin`; `--remove` removes it. `wb auth status [alias]` explains availability without values. `wb auth signin <runner>` drives native login ahead of a task, on local or inside Docker with `--runtime docker --workbench <alias>`. A run reporting `needs_auth` accepts `native`, its one-time code when requested, or `retry` through `answer`. The request expires after 30 minutes. Never answer with a provider key or password. Fresh sign-ins require the person's participation.
 
 Never print, `cat`, or echo a key or an env file to check for it. Check by variable name only, for example `test -n "$OPENAI_API_KEY" && echo set`.
 
@@ -80,10 +78,10 @@ A Workbench declares the runtimes it supports; the first is the default. Choose 
 | --- | --- |
 | `local` | The runner and tools on the host. Edits land in the working tree. |
 | `docker` | A Docker-compatible CLI and daemon. The image holds runner and tools. Edits land in the mounted workspace. |
-| `e2b` | `E2B_API_KEY`, or `wb connect --runtime e2b` once (masked prompt or `--stdin`). Edits come back as a pending outcome. |
-| `daytona` | `DAYTONA_API_KEY`, or `wb connect --runtime daytona`. Only the `linux` class runs today. Published images only. Edits come back as a pending outcome. |
+| `e2b` | Host environment `E2B_API_KEY`. Edits come back as a pending outcome. |
+| `daytona` | Host environment `DAYTONA_API_KEY`. Only the `linux` class runs today. Published images only. Edits come back as a pending outcome. |
 
-The environment variable always wins over a saved runtime key. Runtime keys never enter the sandbox. `wb connect --runtime <name> --status` checks one.
+Provisioning keys never enter the sandbox and are not model-catalog providers for `wb auth key`. Model-provider names and availability can be checked with `wb auth status` without values.
 
 A Workbench that declares host Docker access needs `--allow-host-docker` on every `run`, `smoke`, and `resume`. That grants effective administrative access to the host's Docker daemon. Only the person can authorize it; never add the flag on your own initiative.
 
@@ -98,15 +96,13 @@ wb worker status [--json]
 wb worker logs [-f]
 wb worker stop [--now]
 wb worker remove [--now]
-wb connect --worker mini claude-code     # each member, from any machine
 ```
 
 - **There is no sandbox.** Every run, local or docker, executes as the machine's account, so anyone who runs there can read what that account can, other members' sign-ins included. A worker is personal to the person who started it until they share it with their organization on workbenches.dev. Say this before setting one up, and prefer a machine set aside for the work. Starting a worker lets workbenches.dev run code on the machine: it is the person's decision.
 - `start` registers the machine, makes the caller its owner, and installs a background service (a launchd agent on macOS, a systemd user service with lingering on Linux) that keeps running after SSH ends.
 - **The service keeps the `PATH` of the shell that ran `start`.** Install every runner and every tool the Workbenches declare (for example `xcodebuild`, `xcodegen`, `gh`) on that `PATH` before `start`. A tool added later is found only after `wb worker stop` and `wb worker start`; `stop` waits for active runs, so ask before restarting someone's worker.
 - **Runtimes:** `docker` is offered when Docker is reachable at start and runs the Workbench's own image; `local` is always offered and uses the machine's own tools, with the starting member's directory as home. A run goes to the first runtime its Workbench declares that the worker offers. `--runtimes docker` turns local runs off. The worker refuses a run whose `requirements` the machine does not meet.
-- **Sign-ins:** the account's own runner logins, `gh`, git configuration, and `docker login` never reach a run. Each member connects each runner once with `wb connect --worker <worker> <runner>` from their own machine; it relays the runner's own sign-in to the worker, so a person must be at the terminal. A run uses the starting member's connection when the Workbench's model routes allow its provider, else the provider keys workbenches.dev sends with it. An allowed connection that is not signed in fails and names the command; it never falls back to the organization's keys.
-- On macOS, Claude Code keeps logins in a keychain of the member's own, which no container can read, so a Claude Code docker run belongs on a Linux worker.
+- **Sign-ins:** the account's own runner logins, `gh`, git configuration, and `docker login` never reach a run. Auth resolves inside the worker like a local run. Each member's native logins stay in their folder, mounted into Docker when used. Workers never save model keys; organization secrets arrive with the run. `needs_auth` events and answers use the run's existing event and command channels, with only the link, code requirement, optional device code, and answer crossing for sign-in.
 
 Worker errors and fixes are in [references/troubleshooting.md](references/troubleshooting.md).
 
@@ -119,6 +115,6 @@ For scripts and agents:
 - `wait`, `send`, `answer`, `ps`, `view`, `build`, `outcome`, `smoke` take `--json`.
 - Piped output of other commands is tab separated and not a stable contract.
 
-Exit codes: `0` success; `1` failure; `2` `wait` stopped on a pending input; `3` no authenticated model route or runtime credential (any command can return it, including `run`, `resume`, `attach`, `send`, `smoke`, `build`, `connect`, and `outcome --recover`; `wait` reports such a run as failed, 1); `124` `wait` timed out (the run continues); `130` cancelled or interrupted.
+Exit codes: `0` success; `1` failure; `2` `wait` stopped on a pending input; `3` no authenticated model route or runtime credential (including `run`, `resume`, `attach`, `send`, `smoke`, `build`, `auth`, and `outcome --recover`; `wait` reports such a run as failed, 1); `124` `wait` timed out (the run continues); `130` cancelled or interrupted.
 
 The full command reference, state locations, and environment variables are in [references/commands.md](references/commands.md). Every common failure with its fix is in [references/troubleshooting.md](references/troubleshooting.md).

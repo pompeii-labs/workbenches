@@ -30,18 +30,18 @@ A headless run is almost always waiting on a permission prompt. Check `wb ps --j
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `Sign in first with wb login` from `wb worker start` or `wb connect --worker` | Have the person run `wb login` on that machine. |
+| `Sign in first with wb login` from `wb worker start` | Have the person run `wb login` on that machine. |
 | `This machine is already the worker X. Run wb worker remove first.` | Drop `--name`, or remove the worker before registering it under another name. |
 | `wb worker is not supported on Windows yet` | Workers run on macOS and Linux only. |
 | A run on the worker reports `Runner CLI is unavailable` or `Required CLI tool is unavailable` although the tool is installed | The service keeps the `PATH` of the shell that ran `start`. Put the tool on that `PATH`, then `wb worker stop` and `wb worker start` (ask first: `stop` waits for active runs). |
 | `<Runner> X on this worker is older than Y, the oldest release Workbench works with` | Update the runner CLI on the worker. |
-| A run fails naming `wb connect --worker <worker> <runner>` | The starting member's connection for that runner is one the Workbench allows, but it is not signed in on the worker. That member runs the named command from their own machine. |
-| `X does not allow connection Y: <model> is routed through ...` | The run asked for a provider the Workbench's model routes leave out. Drop the connection, or use one of the providers named. |
+| A run reports `needs_auth` | Answer the reported request with `native`, the one-time code when `needs_code` is true, or `retry` after making a key available. The request expires after 30 minutes. On workers keys come from organization secrets, not worker storage. |
+| `X does not allow auth Y: <model> is routed through ...` | The run requires a provider the model routes leave out. Drop `--auth` or select an allowed provider. |
 | `Workbench X declares reserved variables the engine sets itself: ...` on a worker | Workers refuse Workbenches that declare engine-owned names (`PATH`, `HOME`, `GIT_*`, `DOCKER_*`, `BUN_*`, `NODE_OPTIONS`, GitHub tokens, runner sign-in locations). The author must rename them. |
 | The worker refuses a run for its runtime or `requirements` | The machine offers none of the Workbench's declared runtimes, or cannot meet its `os`, `cpu`, `memory_gb`, or `gpu`. Check `wb worker status` and `wb view` for the Workbench. |
 | A worker run fails at checkout with `The repository could not be fetched` | Read the reason after the colon. The worker needs `git` on the service's `PATH` (on macOS, the Xcode Command Line Tools or Xcode itself). |
 
-Credential errors are in `connections.md`.
+Authentication behavior and commands are in [auth.md](auth.md). `--auth native` never falls back to keys; `--auth <provider>` never falls back to native or another provider. Native sign-in from the reference CLI is local or Docker only; E2B and Daytona take keys. Native sign-in there is a feature of the optional workbenches.dev service.
 
 ## Workspace pitfalls
 

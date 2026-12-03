@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
+import { OpenCodeAuthentication } from '../src/runners/opencode/authentication.js';
 import {
     isOpenCodeV2,
     openCodeConnection,
 } from '../src/runners/opencode/connection.js';
 import { OpenCodeV2Credentials } from '../src/runners/opencode/credentials.js';
+import { OpenCodeServer } from '../src/runners/opencode/server.js';
 import { OpenCodeServerSession } from '../src/runners/opencode/session.js';
 import { v2Message } from '../src/runners/opencode/v2.js';
 import type { RunnerSessionHost } from '../src/runners/session.js';
@@ -28,6 +30,24 @@ class V2Server extends FakeOpenCodeV2Server {
         nativeSessionId?: string
     ) {
         const workbench = fixtureWorkbench('/package', '/workspace');
+        if (authentication) {
+            const native = new OpenCodeServer({
+                workspaceDirectory: '/workspace',
+                fetch: this.fetcher,
+                password: () => 'test-password',
+                launch: () => this.launch(),
+                startupTimeoutMs: 1000,
+            });
+            try {
+                await native.start(
+                    () => ({ command: [], cwd: '/workspace', env: {} }),
+                    () => {}
+                );
+                await (await new OpenCodeAuthentication(native).start('openai')).done;
+            } finally {
+                await native.close();
+            }
+        }
         const session = new OpenCodeServerSession({
             workbench,
             workspaceDirectory: '/workspace',
@@ -45,7 +65,6 @@ class V2Server extends FakeOpenCodeV2Server {
             password: () => 'test-password',
             launch: () => this.launch(),
             startupTimeoutMs: 1000,
-            authenticationTimeoutMs: 1000,
             cleanup: async () => {},
             ...(nativeSessionId
                 ? {
@@ -53,16 +72,6 @@ class V2Server extends FakeOpenCodeV2Server {
                           id: 'wb_fixture',
                           directory: '/sessions/wb_fixture',
                           nativeSessionId,
-                      },
-                  }
-                : {}),
-            ...(authentication
-                ? {
-                      authentication: {
-                          provider: 'openai',
-                          nativeProvider: 'openai',
-                          authenticationMethod: 'oauth',
-                          nativeMethod: 'ChatGPT Pro/Plus (headless)',
                       },
                   }
                 : {}),
@@ -119,10 +128,7 @@ describe('OpenCode V2 protocol', () => {
                     request.path.endsWith('/connect/oauth')
                 )?.body
             ).toEqual({ methodID: 'chatgpt-headless' });
-            expect(server.events.map((event) => event.type)).toEqual([
-                'authentication.requested',
-                'authentication.completed',
-            ]);
+            expect(server.events.map((event) => event.type)).toEqual([]);
         } finally {
             await session.close();
         }
@@ -352,20 +358,6 @@ describe('OpenCode V2 protocol', () => {
                 candidates
             )
         ).toEqual([]);
-        expect(
-            openCodeConnection.hostSignIn?.arguments(
-                'openai',
-                'ChatGPT Pro/Plus (browser)',
-                'opencode v2.0.29'
-            )
-        ).toEqual([
-            'auth',
-            'login',
-            'openai',
-            '--standalone',
-            '--method',
-            'chatgpt-token-sharing',
-        ]);
         expect(
             v2Message({
                 id: 'answer',

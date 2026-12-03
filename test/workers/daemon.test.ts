@@ -198,7 +198,7 @@ describe('worker daemon', () => {
         const { server } = await worker();
         const hello = await server.next((message) => message.type === 'hello');
         expect(hello).toMatchObject({
-            protocol: 2,
+            protocol: 3,
             wb_version: '1.4.0',
             machine,
             runtimes: ['docker'],
@@ -709,7 +709,7 @@ describe('worker daemon', () => {
                 runtime: 'docker',
                 member_id: 'mem_1',
                 runner: 'opencode',
-                connection: null,
+                auth: null,
             },
         });
     });

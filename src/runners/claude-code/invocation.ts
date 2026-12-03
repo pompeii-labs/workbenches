@@ -82,11 +82,19 @@ export function buildClaudeCodeInvocation(
             ? []
             : ['--max-turns', String(options.maxTurns)]),
     ];
+    const credential =
+        options.routeEnvironment.ANTHROPIC_AUTH_TOKEN ??
+        options.routeEnvironment.ANTHROPIC_API_KEY;
+    const inherited = Object.fromEntries(
+        Object.entries(withoutClaudeVariables(options.environment)).filter(
+            ([, value]) => !credential || value !== credential
+        )
+    );
     return {
         command,
         cwd: options.workspaceDirectory,
         env: {
-            ...withoutClaudeVariables(options.environment),
+            ...inherited,
             PWD: options.workspaceDirectory,
             ...options.routeEnvironment,
             CLAUDE_CONFIG_DIR: options.paths.configDirectory,

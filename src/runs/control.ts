@@ -18,6 +18,7 @@ export type RunControlKind =
     | 'cancel_turn'
     | 'permission'
     | 'question'
+    | 'authentication'
     | 'close'
     | 'cancel';
 
@@ -35,6 +36,7 @@ export interface RunControlRequest {
         id: string;
         response: RunnerQuestionResponse;
     };
+    authentication?: { id: string; response: string };
     reason?: string;
     client_id?: string;
     promote_queued_steers?: boolean;
@@ -76,7 +78,8 @@ export type RunControlSubmission =
     | {
           kind: 'question';
           question: { id: string; response: RunnerQuestionResponse };
-      };
+      }
+    | { kind: 'authentication'; authentication: { id: string; response: string } };
 
 interface RunControlOptions {
     pollMilliseconds?: number;
@@ -163,7 +166,14 @@ export class RunControl {
                 ? { disposition: result.disposition }
                 : { error: { code: result.code, message: result.message } }),
         };
-        this.store.settle(this.runId, request.id, JSON.stringify(receipt));
+        this.store.settle(
+            this.runId,
+            request.id,
+            JSON.stringify(receipt),
+            request.kind === 'authentication'
+        );
+        if (request.authentication)
+            request.authentication.response = '[sign-in code delivered]';
         return receipt;
     }
 
@@ -189,6 +199,9 @@ export class RunControl {
                 ? { permission: submission.permission }
                 : {}),
             ...('question' in submission ? { question: submission.question } : {}),
+            ...('authentication' in submission
+                ? { authentication: submission.authentication }
+                : {}),
             ...('promoteQueuedSteers' in submission && submission.promoteQueuedSteers
                 ? { promote_queued_steers: true }
                 : {}),
@@ -283,6 +296,7 @@ const runControlKinds = new Set<RunControlKind>([
     'cancel_turn',
     'permission',
     'question',
+    'authentication',
     'close',
     'cancel',
 ]);

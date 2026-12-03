@@ -355,70 +355,27 @@ describe('E2B runtime provider', () => {
         }
     });
 
-    test('stages persistent native runner credentials without exposing the E2B key', async () => {
+    test('uses environment keys without native credential staging', async () => {
         const resolved = await fixture();
-        const credentials = await mkdtemp(join(tmpdir(), 'workbench-e2b-credentials-'));
-        temporaryDirectories.push(credentials);
-        await mkdir(join(credentials, 'opencode'), { recursive: true });
-        await writeFile(join(credentials, 'opencode', 'auth.json'), '{}\n', {
-            mode: 0o600,
-        });
         const client = new FakeClient();
         const runtime = await new E2BRuntimeProvider({ ...disk, client }).prepare({
             ...request(resolved),
             environment: {
                 E2B_API_KEY: 'e2b-secret',
             },
-            credentials: {
-                runtime: 'e2b',
-                runner: 'opencode',
-                directory: credentials,
-            },
         });
         try {
-            expect(runtime.nativeAuthentication).toBe('persistent');
-            expect(runtime.pathFor(credentials)).toBe('/workbench-credentials');
+            expect(runtime.nativeAuthentication).toBe('unavailable');
             expect(runtime.environment).toMatchObject({
                 HOME: '/tmp/workbench-home',
-                XDG_DATA_HOME: '/workbench-credentials',
             });
             expect(runtime.environment).not.toHaveProperty('E2B_API_KEY');
             await runtime.preflight();
-            expect(client.sandbox.uploads.size).toBe(3);
+            expect(client.sandbox.uploads.size).toBe(2);
+            expect(runtime.environment.XDG_DATA_HOME).toBeUndefined();
         } finally {
             await runtime.cleanup();
         }
-        expect(await readFile(join(credentials, 'opencode', 'auth.json'), 'utf8')).toBe(
-            '{}\n'
-        );
-    });
-
-    test('rejects credential storage for another runtime or runner', async () => {
-        const resolved = await fixture();
-        const credentials = await mkdtemp(join(tmpdir(), 'workbench-e2b-credentials-'));
-        temporaryDirectories.push(credentials);
-        const provider = new E2BRuntimeProvider({ ...disk, client: new FakeClient() });
-
-        await expect(
-            provider.prepare({
-                ...request(resolved),
-                credentials: {
-                    runtime: 'docker',
-                    runner: 'opencode',
-                    directory: credentials,
-                },
-            })
-        ).rejects.toThrow('credential storage for the docker runtime');
-        await expect(
-            provider.prepare({
-                ...request(resolved),
-                credentials: {
-                    runtime: 'e2b',
-                    runner: 'pi',
-                    directory: credentials,
-                },
-            })
-        ).rejects.toThrow('credential storage does not match the Workbench runner');
     });
 
     test('fails preflight when a declared tool is absent inside the sandbox', async () => {

@@ -1,6 +1,5 @@
 import { posix, relative, resolve, sep } from 'node:path';
-
-import { ActiveModelCatalog, ModelRouter } from '../../models/index.js';
+import { sandboxEnvironment, workbenchVariableNames } from '../../auth/environment.js';
 import type { ResolvedWorkbench } from '../../types.js';
 import type { RuntimePrepareRequest } from '../contracts.js';
 import type { TransferRules } from '../staging/rules.js';
@@ -80,36 +79,6 @@ export class PathPlan {
                     ? { ...binding, access: 'read-write' }
                     : binding
             );
-        }
-        if (request.credentials) {
-            if (request.credentials.runtime !== rules.provider.toLowerCase()) {
-                throw new Error(
-                    `${rules.provider} received credential storage for the ${request.credentials.runtime} runtime`
-                );
-            }
-            if (request.credentials.runner !== request.workbench.manifest.runner) {
-                throw new Error(
-                    `Runner credential storage does not match the Workbench runner: ${request.credentials.runner}`
-                );
-            }
-            if (!request.runner.credentialEnvironment) {
-                throw new Error(
-                    `Runner ${request.credentials.runner} keeps no credential file, so it takes no credential storage`
-                );
-            }
-            const hostPath = resolve(request.credentials.directory);
-            if (unique.has(hostPath)) {
-                throw new Error(
-                    `Runner credential storage must be separate from runtime assets: ${hostPath}`
-                );
-            }
-            unique.set(hostPath, {
-                hostPath,
-                runtimePath: '/workbench-credentials',
-                access: 'read-write',
-                excludedHostPaths: [],
-                kind: 'credentials',
-            });
         }
         if (request.outcome) {
             const hostPath = resolve(request.outcome.directory);
@@ -196,10 +165,11 @@ export class PathPlan {
     }
 
     environment(): Record<string, string | undefined> {
-        const credentials = this.bindings.find(
-            (binding) => binding.kind === 'credentials'
-        );
         return {
+            ...sandboxEnvironment(
+                this.request.environment,
+                this.environmentNames(this.request.workbench)
+            ),
             HOME: '/tmp/workbench-home',
             ...(this.request.repository
                 ? {
@@ -207,17 +177,7 @@ export class PathPlan {
                       WORKBENCH_REPOSITORY_REVISION: this.request.repository.revision,
                   }
                 : {}),
-            // Only an execution request carries credential storage and its runner.
-            ...(credentials && this.request.purpose !== 'build'
-                ? this.request.runner.credentialEnvironment?.(credentials.runtimePath)
-                : {}),
             ...(this.request.outcome ? { WORKBENCH_OUTPUT_DIR: '/outbox' } : {}),
-            ...Object.fromEntries(
-                this.environmentNames(this.request.workbench).map((name) => [
-                    name,
-                    this.request.environment[name],
-                ])
-            ),
             ...(this.request.repository?.delivery === 'pr'
                 ? Object.fromEntries(
                       [
@@ -245,18 +205,7 @@ export class PathPlan {
     private environmentNames(workbench: ResolvedWorkbench): string[] {
         const prefix = this.rules.provider.toUpperCase();
         const hostOnly = new Set([`${prefix}_API_KEY`, `${prefix}_API_URL`]);
-        return [
-            ...new Set([
-                ...Object.keys(workbench.manifest.env),
-                ...new ModelRouter(
-                    ActiveModelCatalog.current()
-                ).providerEnvironmentNames(workbench),
-                // The runner's own credential variables, only when the run set one.
-                ...(this.request.runner?.credentialVariables ?? []).filter(
-                    (name) => this.request.environment[name] !== undefined
-                ),
-            ]),
-        ].filter((name) => !hostOnly.has(name));
+        return workbenchVariableNames(workbench).filter((name) => !hostOnly.has(name));
     }
 
     private repositoryPathFor(workbench: ResolvedWorkbench): string {
