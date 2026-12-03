@@ -1104,3 +1104,148 @@ describe('OpenCode quiet event stream', () => {
         await session.close();
     });
 });
+
+/** A turn OpenCode compacted once: it answered, summarized, and went on answering. */
+function compactedTranscript(input: string) {
+    const finished = { finish: 'stop', time: { created: 1, completed: 2 } };
+    const step = (messageID: string) => ({
+        id: `finish_${messageID}`,
+        messageID,
+        type: 'step-finish',
+        reason: 'stop',
+        tokens: { total: 3, input: 2, output: 1 },
+        cost: 0.001,
+    });
+    const text = (messageID: string, value: string, synthetic = false) => ({
+        id: `part_${messageID}`,
+        messageID,
+        type: 'text',
+        text: value,
+        ...(synthetic ? { synthetic } : {}),
+    });
+    return [
+        { info: { id: input, role: 'user' }, parts: [] },
+        {
+            info: {
+                id: 'message_1',
+                role: 'assistant',
+                parentID: input,
+                finish: 'tool-calls',
+            },
+            parts: [text('message_1', 'Before'), step('message_1')],
+        },
+        {
+            info: { id: 'compact_1', role: 'user' },
+            parts: [
+                {
+                    id: 'part_compact_1',
+                    messageID: 'compact_1',
+                    type: 'compaction',
+                    auto: true,
+                },
+            ],
+        },
+        {
+            info: {
+                id: 'summary_1',
+                role: 'assistant',
+                parentID: 'compact_1',
+                summary: true,
+                ...finished,
+            },
+            parts: [text('summary_1', 'Summary of the session'), step('summary_1')],
+        },
+        {
+            info: { id: 'continue_1', role: 'user' },
+            parts: [text('continue_1', 'Continue if you have next steps', true)],
+        },
+        {
+            info: {
+                id: 'message_2',
+                role: 'assistant',
+                parentID: 'continue_1',
+                ...finished,
+            },
+            parts: [
+                text('message_2', 'After'),
+                {
+                    ...contractToolPart('completed'),
+                    id: 'tool_part_2',
+                    messageID: 'message_2',
+                },
+                step('message_2'),
+            ],
+        },
+    ];
+}
+
+/** Streams the messages of `transcript` after its first, as OpenCode reports them live. */
+function stream(
+    server: FakeOpenCodeServer,
+    transcript: FakeOpenCodeServer['transcript'],
+    through = transcript.length
+) {
+    for (const message of transcript.slice(1, through)) {
+        server.emit('message.updated', { info: message.info });
+        for (const part of message.parts) server.emit('message.part.updated', { part });
+    }
+}
+
+describe('OpenCode context compaction', () => {
+    test('a turn OpenCode compacts keeps reporting what follows, without the summary', async () => {
+        const server = new FakeOpenCodeServer();
+        const host = new RecordingHost();
+        const session = await start(server, host);
+        server.onPrompt = () => {
+            server.transcript = compactedTranscript(server.currentInputMessageId());
+            server.emit('session.status', { status: { type: 'busy' } });
+            stream(server, server.transcript);
+            server.emit('session.status', { status: { type: 'idle' } });
+        };
+        await expect(session.prompt('work')).resolves.toEqual({ reason: 'stop' });
+        expect(host.texts).toEqual(['Before', 'After']);
+        expect(host.ofType('tool.completed')).toHaveLength(1);
+        // The summary costs tokens like any other step.
+        expect(host.ofType('usage.updated')).toHaveLength(3);
+        await session.close();
+    });
+
+    test('a turn whose stream drops before the compaction is caught up through it', async () => {
+        const server = new FakeOpenCodeServer();
+        const host = new RecordingHost();
+        const session = await start(server, host);
+        server.onPrompt = () => {
+            server.emit('session.status', { status: { type: 'busy' } });
+            stream(server, compactedTranscript(server.currentInputMessageId()), 2);
+            setTimeout(() => server.failEventStream(), 5);
+        };
+        await expect(session.prompt('work')).rejects.toThrow(
+            'OpenCode event stream failed'
+        );
+        expect(host.texts).toEqual(['Before']);
+        server.transcript = compactedTranscript(server.currentInputMessageId());
+        await expect(session.resumeTurn()).resolves.toEqual({ reason: 'stop' });
+        expect(host.texts).toEqual(['Before', 'After']);
+        expect(host.ofType('tool.completed')).toHaveLength(1);
+        expect(host.ofType('usage.updated')).toHaveLength(3);
+        await session.close();
+    });
+
+    test('a late update to an input of an earlier turn does not join the turn running now', async () => {
+        const server = new FakeOpenCodeServer();
+        const host = new RecordingHost();
+        const session = await start(server, host);
+        server.onPrompt = () => server.completeTurn('First');
+        await session.prompt('first');
+        const first = server.currentInputMessageId();
+        server.onPrompt = () => {
+            server.emit('session.status', { status: { type: 'busy' } });
+            server.emit('message.updated', { info: { id: first, role: 'user' } });
+            server.emitAssistantText('late_1', first, 'Stale');
+            server.completeTurn('Second');
+        };
+        await session.prompt('second');
+        expect(host.texts).toEqual(['First', 'Second']);
+        await session.close();
+    });
+});

@@ -153,6 +153,7 @@ export class TurnProgress {
         if (!outputId) return;
         turn.seenActivity = true;
         if (partType === 'text') {
+            if (turn.summaries.has(string(part.messageID) ?? '')) return;
             const partId = string(part.id);
             if (partId) this.textParts.add(partId);
             const text = string(part.text);

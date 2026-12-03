@@ -212,6 +212,7 @@ export class OpenCodeServerSession implements RunnerSession {
             throw new Error('runner session is already processing a turn');
         const sessionId = state.requireSessionId();
         const messageId = this.messageIds.next();
+        state.sent.add(messageId);
         const turn = createActiveTurn(messageId);
         this.emitted.begin(messageId);
         state.begin(turn);
@@ -244,6 +245,7 @@ export class OpenCodeServerSession implements RunnerSession {
         if (!active) throw new Error('runner session is not processing a turn');
         const normalized = normalizeRunnerInput(input);
         const messageId = this.messageIds.next();
+        state.sent.add(messageId);
         active.inputMessageIds.add(messageId);
         const delivered = active.steering.add(messageId);
         void this.dispatchSteering(active, messageId, normalized);

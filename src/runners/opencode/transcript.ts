@@ -81,8 +81,9 @@ export class OpenCodeTranscript {
 
     /**
      * The turn begun by `inputId`: the assistant messages that answer it or any of
-     * `inputIds`, the steering inputs sent to it, in order. A user message that is
-     * not one of the turn's inputs starts another turn, so the list stops there.
+     * `inputIds`, the steering inputs sent to it, or the inputs OpenCode wrote to
+     * carry it on, in order. Any other user message starts another turn, so the
+     * list stops there.
      * The turn has ended only if the latest answer to its last input says so; a
      * last input with no answer yet means it is still running. An input message
      * the transcript does not hold is an error, since no event could settle a
@@ -96,6 +97,7 @@ export class OpenCodeTranscript {
         if (start === -1) throw new Error(`no turn to resume for message ${inputId}`);
         const answers: TranscriptMessage[] = [];
         let lastInput = inputId;
+        let replaying = false;
         for (const message of this.messages.slice(start + 1)) {
             const info = record(message.info);
             const id = string(info?.id);
@@ -120,8 +122,23 @@ export class OpenCodeTranscript {
                 };
             }
             if (info?.role === 'user') {
-                if (!id || !inputs.has(id)) break;
+                const parts = (Array.isArray(message.parts) ? message.parts : []).map(
+                    record
+                );
+                const compaction = parts.find((part) => part?.type === 'compaction');
+                const texts = parts.filter((part) => part?.type === 'text');
+                // OpenCode marks a compaction it starts, then asks the model to
+                // continue with a synthetic input, or after an overflow repeats the
+                // input it was answering. Those carry the turn on.
+                const continues =
+                    compaction ||
+                    replaying ||
+                    (texts.length > 0 &&
+                        texts.every((part) => part?.synthetic === true));
+                if (!id || !(inputs.has(id) || continues)) break;
+                inputs.add(id);
                 lastInput = id;
+                replaying = compaction?.overflow === true;
                 continue;
             }
             const parentId = string(info?.parentID);

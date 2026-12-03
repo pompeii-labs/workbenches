@@ -118,18 +118,19 @@ export class OpenCodeEventRouter {
             const info = record(properties.info);
             const messageId = string(info?.id);
             const parentId = string(info?.parentID);
+            if (!active || !messageId || !info) return;
+            // OpenCode writes inputs of its own to carry a running turn on, such
+            // as after compacting the context, and the model answers those next.
+            if (info.role === 'user' && !state.sent.has(messageId)) {
+                active.inputMessageIds.add(messageId);
+                return;
+            }
             if (
-                active &&
-                messageId &&
                 parentId &&
-                info?.role === 'assistant' &&
+                info.role === 'assistant' &&
                 active.inputMessageIds.has(parentId)
             ) {
-                if (!active.assistantOutputIds.has(messageId)) {
-                    active.assistantOutputIds.set(messageId, outputIdFor(messageId));
-                }
-                active.steering.deliverThrough(parentId);
-                active.seenActivity = true;
+                this.answer(active, info, messageId, parentId);
             }
             return;
         }
@@ -195,14 +196,29 @@ export class OpenCodeEventRouter {
         sessionId: string
     ): Promise<void> {
         for (const answer of answers) {
-            turn.assistantOutputIds.set(answer.id, outputIdFor(answer.id));
-            turn.seenActivity = true;
-            turn.steering.deliverThrough(answer.parentId);
+            turn.inputMessageIds.add(answer.parentId);
+            this.answer(turn, answer.info, answer.id, answer.parentId);
             for (const part of answer.parts) {
                 await this.emitted.part(turn, record(part), sessionId);
                 this.state.assertOpen();
             }
         }
+    }
+
+    /** Follows the assistant message `id`, which answers the turn's input `parentId`. */
+    private answer(
+        turn: ActiveTurn,
+        info: Record<string, unknown>,
+        id: string,
+        parentId: string
+    ): void {
+        if (!turn.assistantOutputIds.has(id))
+            turn.assistantOutputIds.set(id, outputIdFor(id));
+        // A compaction summary restates the session for the model. It counts
+        // toward usage but is not the agent's reply.
+        if (info.summary === true) turn.summaries.add(id);
+        turn.steering.deliverThrough(parentId);
+        turn.seenActivity = true;
     }
 
     /**
