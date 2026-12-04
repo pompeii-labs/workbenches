@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { EvalJudge, type JudgeInput } from './judge.js';
+import { EvalJudge, type JudgeInput } from './core/judge.js';
 
 const input: JudgeInput = {
     prompt: 'Write a summary',

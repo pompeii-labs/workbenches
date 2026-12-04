@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import { EvalReport } from './core/report.js';
+import type { EvalPin, EvalTrial } from './core/result.js';
 import { EvalRender } from './render.js';
-import { EvalReport } from './report.js';
 import { trial } from './report.test.js';
-import type { EvalPin, EvalTrial } from './result.js';
 
 const pin: EvalPin = {
     package_digest: 'fixture',

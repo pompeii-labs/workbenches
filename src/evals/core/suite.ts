@@ -29,6 +29,89 @@ export interface EvalSelection {
     maxCost?: number;
 }
 
+export interface EvalJob {
+    entry: EvalCase;
+    arm: EvalArm;
+    model?: string;
+    trial: number;
+}
+
+export function selectCases(
+    definition: EvalDefinition,
+    options: EvalSelection
+): EvalCase[] {
+    if (options.split && !['train', 'holdout', 'all'].includes(options.split))
+        throw new WorkbenchError('EVAL_OPTIONS_INVALID', 'Invalid split');
+    if (
+        options.trials !== undefined &&
+        (!Number.isSafeInteger(options.trials) || options.trials < 1)
+    )
+        throw new WorkbenchError(
+            'EVAL_OPTIONS_INVALID',
+            'trials must be a positive integer'
+        );
+    if (
+        options.parallel !== undefined &&
+        (!Number.isSafeInteger(options.parallel) || options.parallel < 1)
+    )
+        throw new WorkbenchError(
+            'EVAL_OPTIONS_INVALID',
+            'parallel must be a positive integer'
+        );
+    if (
+        options.maxCost !== undefined &&
+        (!Number.isFinite(options.maxCost) || options.maxCost < 0)
+    )
+        throw new WorkbenchError(
+            'EVAL_OPTIONS_INVALID',
+            'max-cost must be a nonnegative number'
+        );
+    const cases = definition.cases.filter(
+        (entry) =>
+            (!options.split ||
+                options.split === 'all' ||
+                entry.split === options.split) &&
+            (!options.cases?.length || options.cases.includes(entry.name))
+    );
+    for (const name of options.cases ?? [])
+        if (!cases.some((entry) => entry.name === name))
+            throw new WorkbenchError('EVAL_CASE_UNKNOWN', `No selected case: ${name}`);
+    if (!cases.length)
+        throw new WorkbenchError('EVAL_CASES_EMPTY', 'No cases selected');
+    if (
+        !Number.isSafeInteger(
+            cases.length * (options.trials ?? 3) * (1 + (options.models?.length ?? 1))
+        )
+    )
+        throw new WorkbenchError('EVAL_OPTIONS_INVALID', 'Trial count is too large');
+    return cases;
+}
+
+/** Computes a slot lazily so a large, capped plan never allocates all its jobs. */
+export function evalJob(
+    cases: EvalCase[],
+    options: EvalSelection,
+    index: number
+): EvalJob {
+    const models = options.models ?? [''];
+    const arms = 1 + models.length;
+    const perCase = arms * (options.trials ?? 3);
+    const entry = cases[Math.floor(index / perCase)];
+    if (!entry)
+        throw new WorkbenchError(
+            'EVAL_SCHEDULE_INVALID',
+            'Trial selection was inconsistent'
+        );
+    const arm = index % arms;
+    const model = models[arm - 1];
+    return {
+        entry,
+        arm: arm === 0 ? 'workbench' : 'plain',
+        ...(model ? { model } : {}),
+        trial: Math.floor((index % perCase) / arms) + 1,
+    };
+}
+
 /** Owns scheduling and the one permitted retry before any agent work. */
 export class EvalSuite {
     constructor(
@@ -37,74 +120,15 @@ export class EvalSuite {
     ) {}
 
     select(options: EvalSelection): EvalCase[] {
-        if (options.split && !['train', 'holdout', 'all'].includes(options.split))
-            throw new WorkbenchError('EVAL_OPTIONS_INVALID', 'Invalid split');
-        if (
-            options.trials !== undefined &&
-            (!Number.isSafeInteger(options.trials) || options.trials < 1)
-        )
-            throw new WorkbenchError(
-                'EVAL_OPTIONS_INVALID',
-                'trials must be a positive integer'
-            );
-        if (
-            options.parallel !== undefined &&
-            (!Number.isSafeInteger(options.parallel) || options.parallel < 1)
-        )
-            throw new WorkbenchError(
-                'EVAL_OPTIONS_INVALID',
-                'parallel must be a positive integer'
-            );
-        if (
-            options.maxCost !== undefined &&
-            (!Number.isFinite(options.maxCost) || options.maxCost < 0)
-        )
-            throw new WorkbenchError(
-                'EVAL_OPTIONS_INVALID',
-                'max-cost must be a nonnegative number'
-            );
-        const cases = this.definition.cases.filter(
-            (entry) =>
-                (!options.split ||
-                    options.split === 'all' ||
-                    entry.split === options.split) &&
-                (!options.cases?.length || options.cases.includes(entry.name))
-        );
-        for (const name of options.cases ?? [])
-            if (!cases.some((entry) => entry.name === name))
-                throw new WorkbenchError(
-                    'EVAL_CASE_UNKNOWN',
-                    `No selected case: ${name}`
-                );
-        if (!cases.length)
-            throw new WorkbenchError('EVAL_CASES_EMPTY', 'No cases selected');
-        if (
-            !Number.isSafeInteger(
-                cases.length *
-                    (options.trials ?? 3) *
-                    (1 + (options.models?.length ?? 1))
-            )
-        )
-            throw new WorkbenchError(
-                'EVAL_OPTIONS_INVALID',
-                'Trial count is too large'
-            );
-        return cases;
+        return selectCases(this.definition, options);
     }
 
     async run(
         options: EvalSelection
     ): Promise<{ trials: EvalTrial[]; capReached: boolean }> {
         const cases = this.select(options);
-        const arms: { arm: EvalArm; model?: string }[] = [
-            { arm: 'workbench' },
-            ...(options.models ?? ['']).map((model) => ({
-                arm: 'plain' as const,
-                ...(model ? { model } : {}),
-            })),
-        ];
-        const perCase = arms.length * (options.trials ?? 3);
-        const jobs = cases.length * perCase;
+        const jobs =
+            cases.length * (1 + (options.models?.length ?? 1)) * (options.trials ?? 3);
         const trials: EvalTrial[] = [];
         let next = 0;
         let cost = 0;
@@ -115,19 +139,7 @@ export class EvalSuite {
                     capReached = true;
                     break;
                 }
-                const index = next++;
-                const entry = cases[Math.floor(index / perCase)];
-                const arm = arms[index % arms.length];
-                if (!entry || !arm)
-                    throw new WorkbenchError(
-                        'EVAL_SCHEDULE_INVALID',
-                        'Trial selection was inconsistent'
-                    );
-                const job = {
-                    entry,
-                    ...arm,
-                    trial: Math.floor((index % perCase) / arms.length) + 1,
-                };
+                const job = evalJob(cases, options, next++);
                 const result = await this.host.trial(
                     job.entry,
                     job.arm,

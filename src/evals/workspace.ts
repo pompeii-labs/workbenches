@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
-import { cp, lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { PortableWorkspace } from '../runtimes/staging/portable.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
+import { EvalWorkspace as CoreWorkspace } from './core/workspace.js';
+import { DiskEvalFiles } from './files.js';
 
 export class EvalWorkspace {
     private directory: string | undefined;
@@ -70,20 +72,18 @@ export class EvalWorkspace {
     }
 
     private async copy(source: string, destination: string): Promise<void> {
-        await cp(source, destination, {
-            recursive: true,
-            filter: async (path) => {
-                const parts = relative(source, path).split(/[\\/]/);
-                if (parts.includes('.git')) return false;
-                const details = await lstat(path);
-                if (!details.isDirectory() && !details.isFile())
-                    throw new WorkbenchError(
-                        'EVAL_FIXTURE_UNSAFE',
-                        'Eval workspaces must contain only portable regular files and directories'
-                    );
-                return true;
-            },
-        });
+        const workspace = await new CoreWorkspace(new DiskEvalFiles()).describe(source);
+        for (const directory of workspace.directories.keys())
+            await mkdir(join(destination, directory), { recursive: true });
+        for (const [name, file] of workspace.files) {
+            const path = join(destination, name);
+            await mkdir(dirname(path), { recursive: true });
+            await writeFile(path, file.bytes, { mode: file.mode });
+            await chmod(path, file.mode);
+        }
+        for (const [directory, mode] of [...workspace.directories].reverse())
+            await chmod(join(destination, directory), mode);
+        if (workspace.mode !== undefined) await chmod(destination, workspace.mode);
     }
 
     private async git(cwd: string, args: string[]): Promise<string> {
@@ -101,9 +101,9 @@ export class EvalWorkspace {
                     'GIT_COMMITTER_EMAIL',
                     'git',
                     '-c',
-                    'user.name=Workbench',
+                    `user.name=${CoreWorkspace.identity.name}`,
                     '-c',
-                    'user.email=eval@workbench.invalid',
+                    `user.email=${CoreWorkspace.identity.email}`,
                     '-c',
                     'core.hooksPath=/dev/null',
                     '-c',

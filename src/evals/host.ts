@@ -2,30 +2,22 @@ import { RunnerOutput } from '../runs/runner-output.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
 import { EvalCheck } from './check.js';
-import type { EvalArm, EvalCase } from './contracts.js';
-import { EvalDiff } from './diff.js';
-import { WorkbenchError } from './error.js';
+import { EvalAssessment, type EvalAssessmentResult } from './core/assessment.js';
+import type { EvalArm, EvalCase } from './core/contracts.js';
+import { EvalDiff } from './core/diff.js';
+import { WorkbenchError } from './core/error.js';
+import type { EvalJudge, JudgeResult } from './core/judge.js';
+import { EvalJudgeFailure } from './core/judgefailure.js';
+import type { EvalPin, EvalTrial } from './core/result.js';
+import type { EvalTrialHost } from './core/suite.js';
 import { EvalExecution, type EvalExecutionDependencies } from './execution.js';
 import { EvalFinishedWorkspace } from './finished.js';
-import type { GradeResult } from './grade.js';
 import { EvalGradingRuntime } from './grading.js';
-import type { EvalJudge, JudgeResult } from './judge.js';
-import { JudgeDiff } from './judgediff.js';
-import { EvalJudgeFailure } from './judgefailure.js';
 import type { EvalPackage } from './package.js';
 import { EvalPlainPins } from './plainpins.js';
-import type { EvalPin, EvalTrial } from './result.js';
-import { weightedScore } from './score.js';
-import type { EvalTrialHost } from './suite.js';
 import { EvalWorkspace } from './workspace.js';
 
-interface GradedWorkspace {
-    grade: GradeResult;
-    judgeScore?: number;
-    judgeCost?: number | null;
-    judgeInputTokens?: number;
-    judgeOutputTokens?: number;
-}
+type GradedWorkspace = EvalAssessmentResult;
 
 export class EvalHost implements EvalTrialHost {
     private pin: EvalPin | undefined;
@@ -341,42 +333,29 @@ export class EvalHost implements EvalTrialHost {
                     'EVAL_PIN_CHANGED',
                     'Grading image changed during this evaluation'
                 );
-            let diff: JudgeDiff | undefined;
-            if (reference && entry.rubric) {
-                agent?.judging();
-                diff = new JudgeDiff(
-                    await new EvalDiff(execution.runtime).against(
+            const runtime = execution.runtime;
+            value = await new EvalAssessment(
+                { grade: (entry) => new EvalCheck(runtime).run(entry) },
+                () =>
+                    new EvalDiff(runtime).against(
                         workspace.baseline,
                         workspace.baselineDirectory
-                    )
-                );
-                agent?.diff(diff.truncated);
-            }
-            agent?.checking();
-            const grade = await new EvalCheck(execution.runtime).run(entry);
-            if (diff && entry.rubric) {
-                agent?.judging();
-                if (!this.judge)
-                    throw new WorkbenchError(
-                        'EVAL_JUDGE_MODEL_MISSING',
-                        'Judge connection is unavailable'
-                    );
-                const judged = await this.judge.grade({
-                    prompt: entry.prompt,
-                    rubric: entry.rubric,
-                    diff: diff.text,
-                    diffTruncated: diff.truncated,
-                    finalResponse: agent?.finalResponse ?? '',
-                });
-                usage = judged;
-                value = {
-                    grade: grade.withJudge(judged.verdicts),
-                    judgeScore: weightedScore(judged.verdicts),
-                    judgeCost: judged.cost,
-                    judgeInputTokens: judged.inputTokens,
-                    judgeOutputTokens: judged.outputTokens,
-                };
-            } else value = { grade };
+                    ),
+                this.judge
+                    ? {
+                          grade: async (input) => {
+                              const judged = await this.judge?.grade(input);
+                              if (!judged)
+                                  throw new WorkbenchError(
+                                      'EVAL_JUDGE_MODEL_MISSING',
+                                      'Judge connection is unavailable'
+                                  );
+                              usage = judged;
+                              return judged;
+                          },
+                      }
+                    : undefined
+            ).grade(entry, reference !== undefined, agent);
         } catch (error) {
             failure = error;
             failed = true;

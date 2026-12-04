@@ -1,14 +1,19 @@
-import type { PreparedRuntime } from '../runtimes/contracts.js';
-import { quote } from '../runtimes/staging/shell.js';
+import { quote } from '../../runtimes/staging/shell.js';
 import { WorkbenchError } from './error.js';
 
+export interface EvalDiffRuntime {
+    workspaceDirectory: string;
+    environment: Record<string, string | undefined>;
+    pathFor(path: string): string;
+    execute(input: {
+        command: string[];
+        cwd: string;
+        env: Record<string, string | undefined>;
+    }): Promise<{ code: number; stdout: string }>;
+}
+
 export class EvalDiff {
-    constructor(
-        private readonly runtime: Pick<
-            PreparedRuntime,
-            'execute' | 'workspaceDirectory' | 'environment' | 'pathFor'
-        >
-    ) {}
+    constructor(private readonly runtime: EvalDiffRuntime) {}
 
     async against(baseline: string, baselineDirectory: string): Promise<string> {
         if (!/^[a-f0-9]{40,64}$/.test(baseline))

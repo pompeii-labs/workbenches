@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { JudgeDiff } from './judgediff.js';
+import { JudgeDiff } from './core/judgediff.js';
 
 test('caps Unicode characters and includes an explicit truncation notice within the limit', () => {
     const exact = new JudgeDiff('x'.repeat(200000));

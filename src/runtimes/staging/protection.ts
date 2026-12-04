@@ -1,4 +1,4 @@
-import { basename, dirname } from 'node:path';
+import { basename, dirname } from '../../runners/files/paths.js';
 
 /**
  * Which workspace paths never leave the host: credentials, version control

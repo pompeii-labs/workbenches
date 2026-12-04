@@ -1,19 +1,19 @@
 import { cp, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { YAML } from 'bun';
 import { WorkbenchPackage } from '../catalog/package.js';
 import type { ModelCatalogSnapshot } from '../models/snapshot.js';
 import { RunnerRegistry } from '../runners/registry.js';
-import type { RunnerEvalConfigurationResult } from '../runners/runner.js';
 import { WorkspaceProtection } from '../runtimes/staging/protection.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { PackagePartition } from '../workbench/packagepartition.js';
 import { declaredRuntimes, selectedRuntime } from '../workbench/runtimes.js';
-import type { EvalArm, EvalCase } from './contracts.js';
-import { WorkbenchError } from './error.js';
+import type { EvalArm, EvalCase } from './core/contracts.js';
+import { WorkbenchError } from './core/error.js';
+import { prepareJudge, preparePlain } from './core/package.js';
+import { EvalPlainImage } from './core/plainimage.js';
 import { EvalFormat } from './format.js';
-import { EvalPlainImage } from './plainimage.js';
 
 /** Freezes one package before a comparison; both arms derive from those bytes. */
 export class EvalPackage {
@@ -222,42 +222,49 @@ export class EvalPackage {
         route: { provider: string; model: string; connection: string },
         role: 'plain' | 'judge'
     ): Promise<{ view: ResolvedWorkbench; connection: boolean; permissions: boolean }> {
-        const required =
-            !catalog.models[target.manifest.model.id] ||
-            !catalog.providers[route.connection];
         const runner = this.runners.resolve(source.manifest.runner);
-        const adapter = runner.evalConfiguration;
-        const isolated: RunnerEvalConfigurationResult =
-            source.runnerConfigPath && adapter
-                ? await adapter.stage(
-                      source.runnerConfigPath,
-                      target.packageDirectory,
-                      route,
-                      { permissions: role === 'plain' }
-                  )
-                : {
-                      kind:
-                          runner.connection.packagedProviders && source.runnerConfigPath
-                              ? 'unsupported'
-                              : 'none',
-                  };
-        if (isolated.kind === 'none' && !required)
-            return { view: target, connection: false, permissions: false };
-        if (isolated.kind !== 'configuration' || (required && !isolated.connection))
-            throw new WorkbenchError(
-                role === 'plain'
-                    ? 'EVAL_PLAIN_CONFIG_UNSUPPORTED'
-                    : 'EVAL_JUDGE_ROUTE_UNAVAILABLE',
-                `${role === 'plain' ? 'Plain arm' : 'Judge'} cannot separate model connectivity from runner_config for ${target.manifest.model.id} on ${source.manifest.runner} in ${selectedRuntime(source).name}; needs an isolated ${route.connection} connection`
-            );
-        const path = isolated.path;
-        const manifest = {
-            ...target.manifest,
-            runner_config: relative(target.packageDirectory, path),
-        };
+        const configuration = runner.evalConfiguration?.forFiles?.bind(
+            runner.evalConfiguration
+        );
+        const derive = role === 'plain' ? preparePlain : prepareJudge;
+        const plainImage = selectedRuntime(target).image;
+        const isolated = await derive(
+            {
+                manifest: {
+                    ...target.manifest,
+                    ...(source.manifest.runner_config
+                        ? { runner_config: source.manifest.runner_config }
+                        : {}),
+                },
+                files: new Map(
+                    (await new WorkbenchPackage(source).files()).map((file) => [
+                        file.path,
+                        file.bytes,
+                    ])
+                ),
+            },
+            {
+                model: target.manifest.model.id,
+                route,
+                catalog,
+                runtime: selectedRuntime(source).name,
+                ...(typeof plainImage === 'string' ? { plainImage } : {}),
+                ...(configuration ? { configuration } : {}),
+                packagedProviders: runner.connection.packagedProviders,
+            }
+        );
+        const manifest = isolated.manifest;
+        for (const [name, bytes] of isolated.files) {
+            const path = join(target.packageDirectory, name);
+            await mkdir(dirname(path), { recursive: true });
+            await writeFile(path, bytes);
+        }
         await writeFile(target.manifestPath, YAML.stringify(manifest));
+        const path = manifest.runner_config
+            ? join(target.packageDirectory, manifest.runner_config)
+            : undefined;
         return {
-            view: { ...target, runnerConfigPath: path, manifest },
+            view: { ...target, ...(path ? { runnerConfigPath: path } : {}), manifest },
             connection: isolated.connection,
             permissions: isolated.permissions,
         };

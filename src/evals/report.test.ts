@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { EvalReport } from './report.js';
-import type { EvalTrial } from './result.js';
+import { EvalReport } from './core/report.js';
+import type { EvalTrial } from './core/result.js';
 
 export function trial(
     arm: 'workbench' | 'plain',

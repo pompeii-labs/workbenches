@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliFixture } from '../evals/cli.fixture.js';
-import type { EvalTrial } from '../evals/result.js';
+import type { EvalTrial } from '../evals/core/result.js';
 import { EvalTranscripts } from './evaltranscripts.js';
 
 test('no captured events creates neither a transcript field nor a transcript directory', async () => {
