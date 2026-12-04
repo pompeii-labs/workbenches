@@ -1,5 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://workbenches.dev/schemas/eval/v1/case.schema.json",
     "title": "Workbench eval 1 case configuration",
     "type": "object",
     "additionalProperties": false,
