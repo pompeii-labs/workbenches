@@ -1,5 +1,5 @@
-import type { ResolvedWorkbench } from '../types.js';
-import { selectedRuntime } from '../workbench/runtimes.js';
+import type { ResolvedWorkbench } from '../../types.js';
+import { selectedRuntime } from '../../workbench/runtimes.js';
 import type { EvalCase, EvalDefinition } from './contracts.js';
 import { WorkbenchError } from './error.js';
 

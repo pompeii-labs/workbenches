@@ -1,5 +1,5 @@
-import type { EvalReport, EvalStatistics } from './report.js';
-import type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
+import type { EvalReport, EvalStatistics } from './core/report.js';
+import type { EvalCalibrationResult, EvalPin, EvalTrial } from './core/result.js';
 
 export interface EvalReportDocument {
     id: string;

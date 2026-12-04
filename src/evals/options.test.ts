@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { EvalDefinition } from './contracts.js';
-import { evalOptions } from './options.js';
+import type { EvalDefinition } from './core/contracts.js';
+import { evalOptions } from './core/options.js';
 
 const minimal: EvalDefinition = { spec: 1, directory: '/evals', cases: [] };
 const full: EvalDefinition = {

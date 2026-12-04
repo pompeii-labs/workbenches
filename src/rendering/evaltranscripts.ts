@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { EvalTrial } from '../evals/result.js';
+import type { EvalTrial } from '../evals/core/result.js';
 import type { WorkbenchEvent } from '../runs/events.js';
 import { createEventRenderer } from './events.js';
 

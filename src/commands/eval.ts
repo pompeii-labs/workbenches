@@ -1,21 +1,23 @@
 import { join } from 'node:path';
 import { confirm, isCancel } from '@clack/prompts';
+import { YAML } from 'bun';
 import { defineCommand, runCommand } from 'citty';
 import packageMetadata from '../../package.json' with { type: 'json' };
 import { EvalJudgeConnection } from '../evals/connection.js';
-import { WorkbenchError } from '../evals/error.js';
+import { WorkbenchError } from '../evals/core/error.js';
+import { EvalJudge } from '../evals/core/judge.js';
+import { EvalPlan } from '../evals/core/plan.js';
+import { EvalReport } from '../evals/core/report.js';
+import { EvalSet } from '../evals/core/set.js';
+import { EvalSuite } from '../evals/core/suite.js';
+import { DiskEvalFiles } from '../evals/files.js';
 import { EvalFormat } from '../evals/format.js';
 import { EvalHost } from '../evals/host.js';
-import { EvalJudge } from '../evals/judge.js';
-import { EvalLeakLint } from '../evals/leaks.js';
-import { evalOptions } from '../evals/options.js';
 import { EvalPackage } from '../evals/package.js';
 import { EvalRender } from '../evals/render.js';
-import { EvalReport } from '../evals/report.js';
 import { EvalRoutePreflight } from '../evals/routepreflight.js';
 import { evalRuntime } from '../evals/runtime.js';
 import { EvalStore } from '../evals/store.js';
-import { EvalSuite } from '../evals/suite.js';
 import { ActiveModelCatalog, ModelRouter } from '../models/index.js';
 import { EvalTranscripts } from '../rendering/evaltranscripts.js';
 import { palette } from '../rendering/status-line.js';
@@ -122,7 +124,7 @@ export const evalCommand = defineCommand({
                 'EVAL_CONFIG_MISSING',
                 'This package has no evals/'
             );
-        const { selection, runtime } = evalOptions(
+        const evaluation = new EvalPlan(
             initialDefinition,
             resolved.workbench.manifest.model.id,
             {
@@ -140,12 +142,13 @@ export const evalCommand = defineCommand({
                 ...(args.split !== undefined ? { split: args.split } : {}),
             }
         );
+        const { selection, runtime } = evaluation;
         const workbench = evalRuntime(resolved.workbench, runtime);
         const runners = RunnerRegistry.standard();
         const packages = new EvalPackage(workbench, runners);
         try {
             await packages.freeze();
-            const definition = await new EvalFormat().load(
+            const definition = await new EvalSet(new DiskEvalFiles(), YAML.parse).load(
                 packages.arm('workbench').packageDirectory
             );
             if (!definition)
@@ -153,9 +156,6 @@ export const evalCommand = defineCommand({
                     'EVAL_CONFIG_MISSING',
                     'This package has no evals/'
                 );
-            await new EvalLeakLint(packages.arm('workbench').packageDirectory).check(
-                definition
-            );
             const environment = new WorkbenchEnvironment(runners);
             const overrides = await environment.load({
                 ...(args['env-file'] ? { envFile: args['env-file'] } : {}),
@@ -289,25 +289,11 @@ export const evalCommand = defineCommand({
                     native_model: route.nativeModel,
                 };
             }
-            const plan = {
-                cases: cases.map((entry) => ({ name: entry.name, split: entry.split })),
-                alias: args.workbench,
-                arms: [
-                    { arm: 'workbench', model: pin.model },
-                    ...models.map((model) => ({ arm: 'plain', model })),
-                ],
-                trials: selection.trials ?? 3,
-                parallel: selection.parallel,
-                max_cost: selection.maxCost ?? null,
-                calibrate: args.calibrate,
-                comparison_scope:
-                    pin.runtime === 'local'
-                        ? 'expertise-only'
-                        : 'expertise-and-runtime',
-                judge_model: cases.some((entry) => entry.rubric)
-                    ? (definition.judge?.model ?? null)
-                    : null,
-            };
+            const plan = new EvalPlan(definition, pin.model, {
+                ...selection,
+                vs: selection.models ?? [],
+                noCompare: selection.models?.length === 0,
+            }).document(args.workbench, pin, args.calibrate);
             output.message(
                 args.calibrate
                     ? EvalRender.calibrationPlan(

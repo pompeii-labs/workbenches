@@ -1,6 +1,6 @@
 import { EvalJudgeConnection } from '../../../src/evals/connection.js';
-import { EvalJudge } from '../../../src/evals/judge.js';
-import { EvalJudgeFailure } from '../../../src/evals/judgefailure.js';
+import { EvalJudge } from '../../../src/evals/core/judge.js';
+import { EvalJudgeFailure } from '../../../src/evals/core/judgefailure.js';
 import { EvalPackage } from '../../../src/evals/package.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';
 import { RunEvents } from '../../../src/runs/events.js';

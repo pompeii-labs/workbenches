@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { PreparedRuntime } from '../runtimes/contracts.js';
 import { TransferRules } from '../runtimes/staging/rules.js';
 import type { TarEntry } from '../runtimes/staging/tar.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 
 /** Owns the host copy handed from the stopped agent to a fresh grading workspace. */
 export class EvalFinishedWorkspace {

@@ -17,12 +17,12 @@ import { quote } from '../runtimes/staging/shell.js';
 import { NodeHost } from '../workbench/host.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
 import { Workbench } from '../workbench/workbench.js';
-import type { EvalCase } from './contracts.js';
+import type { EvalCase } from './core/contracts.js';
+import type { JudgeInput } from './core/judge.js';
+import { EvalReport } from './core/report.js';
 import { EvalHost } from './host.js';
-import type { JudgeInput } from './judge.js';
 import { EvalPackage } from './package.js';
 import { EvalRender } from './render.js';
-import { EvalReport } from './report.js';
 
 activateModelCatalogFixture();
 

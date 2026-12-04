@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join } from '../files/paths.js';
 import type {
     RunnerEvalConfiguration,
     RunnerEvalConfigurationResult,
@@ -7,6 +7,9 @@ import type { RunnerFiles } from '../types.js';
 import { OpenCodeGlobalConfiguration } from './globalconfiguration.js';
 
 export class OpenCodeEvalConfiguration implements RunnerEvalConfiguration {
+    forFiles(files: RunnerFiles): OpenCodeEvalConfiguration {
+        return new OpenCodeEvalConfiguration(files);
+    }
     constructor(
         private readonly files: Pick<
             RunnerFiles,

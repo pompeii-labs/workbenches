@@ -5,7 +5,7 @@ import {
 } from '../models/index.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 import { EvalExecution, type EvalExecutionDependencies } from './execution.js';
 import { EvalWorkspace } from './workspace.js';
 

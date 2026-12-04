@@ -186,6 +186,8 @@ export type RunnerEvalConfigurationResult =
       };
 
 export interface RunnerEvalConfiguration {
+    /** Binds the same isolation policy to another host's file source. */
+    forFiles?(files: import('./types.js').RunnerFiles): RunnerEvalConfiguration;
     /** Whether this native release also loads the person's global config locally. */
     localGlobalConfigApplies?(
         version: string,

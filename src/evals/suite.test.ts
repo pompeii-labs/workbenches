@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import type { EvalDefinition } from './contracts.js';
-import { EvalJudgeFailure } from './judgefailure.js';
-import type { EvalTrial } from './result.js';
-import { EvalSuite } from './suite.js';
+import type { EvalDefinition } from './core/contracts.js';
+import { EvalJudgeFailure } from './core/judgefailure.js';
+import type { EvalTrial } from './core/result.js';
+import { EvalSuite } from './core/suite.js';
 
 const definition: EvalDefinition = {
     spec: 1,

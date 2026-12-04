@@ -1,6 +1,6 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 
 export class EvalStore {
     constructor(private readonly home: string) {}

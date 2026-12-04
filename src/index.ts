@@ -25,21 +25,25 @@ export type {
     EvalRubric,
     EvalSplit,
     JudgeCriterion,
-} from './evals/contracts.js';
-export { WorkbenchError } from './evals/error.js';
-export { EvalFormat } from './evals/format.js';
-export { type EvalVerdict, GradeResult } from './evals/grade.js';
+} from './evals/core/contracts.js';
+export { WorkbenchError } from './evals/core/error.js';
+export { type EvalVerdict, GradeResult } from './evals/core/grade.js';
 export {
     EvalJudge,
     type JudgeConnection,
     type JudgeInput,
     type JudgeReply,
     type JudgeResult,
-} from './evals/judge.js';
-export { EvalJudgeFailure } from './evals/judgefailure.js';
-export { EvalReport, type EvalStatistics } from './evals/report.js';
-export type { EvalCalibrationResult, EvalPin, EvalTrial } from './evals/result.js';
-export { type EvalSelection, EvalSuite, type EvalTrialHost } from './evals/suite.js';
+} from './evals/core/judge.js';
+export { EvalJudgeFailure } from './evals/core/judgefailure.js';
+export { EvalReport, type EvalStatistics } from './evals/core/report.js';
+export type { EvalCalibrationResult, EvalPin, EvalTrial } from './evals/core/result.js';
+export {
+    type EvalSelection,
+    EvalSuite,
+    type EvalTrialHost,
+} from './evals/core/suite.js';
+export { EvalFormat } from './evals/format.js';
 export {
     ModelCatalog,
     type ModelCatalogFetch,

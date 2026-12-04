@@ -1,11 +1,11 @@
 import { ImageDigests, pinnedImage } from '../runtimes/daytona/digests.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
-import type { EvalCase } from './contracts.js';
-import { WorkbenchError } from './error.js';
+import type { EvalCase } from './core/contracts.js';
+import { WorkbenchError } from './core/error.js';
+import type { EvalPin } from './core/result.js';
 import type { EvalExecutionDependencies } from './execution.js';
 import { EvalGradingRuntime } from './grading.js';
 import type { EvalPackage } from './package.js';
-import type { EvalPin } from './result.js';
 import { EvalWorkspace } from './workspace.js';
 
 /** Resolves each selected plain image once before any trial starts. */

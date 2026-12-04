@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join } from '../files/paths.js';
 import type { RunnerFiles } from '../types.js';
 
 const loadedEntries = new Set([

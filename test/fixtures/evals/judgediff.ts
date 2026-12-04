@@ -1,7 +1,7 @@
 import { dirname, resolve } from 'node:path';
+import { EvalJudge } from '../../../src/evals/core/judge.js';
 import { EvalFormat } from '../../../src/evals/format.js';
 import { EvalHost } from '../../../src/evals/host.js';
-import { EvalJudge } from '../../../src/evals/judge.js';
 import { EvalPackage } from '../../../src/evals/package.js';
 import { ActiveModelCatalog } from '../../../src/models/snapshot.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';

@@ -7,7 +7,7 @@ import { WorkbenchManifestParser } from '../workbench/manifest.js';
 import { declaredRuntimeNames, selectedRuntime } from '../workbench/runtimes.js';
 import { WorkbenchSource } from '../workbench/source.js';
 import { Workbench } from '../workbench/workbench.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 import { evalRuntime } from './runtime.js';
 
 /** Owns creation of an eval set in writable source packages. */

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { holm, minimumDifferingCases, permutation } from './statistics.js';
+import { holm, minimumDifferingCases, permutation } from './core/statistics.js';
 
 test.each([
     [[0, 1, 0, 0], 1],

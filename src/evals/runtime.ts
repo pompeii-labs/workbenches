@@ -1,6 +1,6 @@
 import type { ResolvedWorkbench } from '../types.js';
 import { declaredRuntimeNames, withRuntime } from '../workbench/runtimes.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 
 /** Selects an author-machine runtime for CLI evaluations, before preparation. */
 export function evalRuntime<T extends ResolvedWorkbench>(
