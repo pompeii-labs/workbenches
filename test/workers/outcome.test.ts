@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -180,7 +180,7 @@ describe('worker outcome layout', () => {
     test('discards a session only once its files are more than a continuation restores', async () => {
         const home = await outcomeHome();
         const store = new OutcomeStore(home);
-        const keep = async (run: string, path: string, content: OutcomeContent) =>
+        const keep = async (run: string, paths: string[], content: OutcomeContent) =>
             store.commit(
                 {
                     version: 1,
@@ -189,21 +189,31 @@ describe('worker outcome layout', () => {
                     created_at: '2026-01-01T00:00:00.000Z',
                     completeness: 'complete',
                     changesets: [],
-                    artifacts: [{ id: `artifact_${run}`, name: path, path, content }],
+                    artifacts: paths.map((path, index) => ({
+                        id: `artifact_${run}_${index}`,
+                        name: path,
+                        path,
+                        content,
+                    })),
                     links: [],
                     warnings: [],
                 },
                 'present'
             );
         const small = await store.putBytes('notes', 'text/plain');
-        await keep('aaaaaaaaaaaaaaaaaaaaaaaa', 'notes.txt', small);
-        await keep('cccccccccccccccccccccccc', 'other.txt', small);
-        const sparse = join(home, 'large.bin');
-        await writeFile(sparse, '');
-        await truncate(sparse, 512 * 1_024 * 1_024 + 1);
-        const large = await store.putFile(sparse);
-        await rm(sparse);
-        await keep('bbbbbbbbbbbbbbbbbbbbbbbb', 'large.bin', large);
+        await keep('aaaaaaaaaaaaaaaaaaaaaaaa', ['notes.txt'], small);
+        await keep('cccccccccccccccccccccccc', ['other.txt'], small);
+        // A continuation restores every path as its own copy, so one stored
+        // 8 MiB file kept at 65 paths is more than its 512 MiB limit.
+        const large = await store.putBytes(
+            new Uint8Array(8 * 1_024 * 1_024),
+            'application/octet-stream'
+        );
+        await keep(
+            'bbbbbbbbbbbbbbbbbbbbbbbb',
+            Array.from({ length: 65 }, (_, index) => `large-${index}.bin`),
+            large
+        );
         await store.close();
         const layout = new WorkerOutcomeLayout(home);
         const first = { id: 'wb_aaaaaaaaaaaaaaaaaaaaaaaa' };
