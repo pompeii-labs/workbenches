@@ -50,14 +50,27 @@ export class DockerBuildContext {
                 throw new Error(`Dockerfile does not exist: ${image.build}`);
             }
             const repositoryDirectory = await realpath(workbench.repositoryDirectory);
+            const packageDirectory = await realpath(workbench.packageDirectory);
+            const packageCopy =
+                workbench.originalPackageDirectory !== undefined &&
+                contains(
+                    repositoryDirectory,
+                    await realpath(workbench.originalPackageDirectory)
+                );
             const buildContext = await realpath(sourceContext);
             const dockerfilePath = await realpath(sourceDockerfile);
-            if (!contains(repositoryDirectory, buildContext)) {
+            if (
+                !contains(repositoryDirectory, buildContext) &&
+                !(packageCopy && contains(packageDirectory, buildContext))
+            ) {
                 throw new Error(
                     `Docker build context resolves outside the repository: ${image.context ?? '.'}`
                 );
             }
-            if (!contains(repositoryDirectory, dockerfilePath)) {
+            if (
+                !contains(repositoryDirectory, dockerfilePath) &&
+                !(packageCopy && contains(packageDirectory, dockerfilePath))
+            ) {
                 throw new Error(
                     `Dockerfile resolves outside the repository: ${image.build}`
                 );
@@ -117,7 +130,7 @@ function protectedPath(path: string): boolean {
     const segments = path.split(sep);
     if (
         segments.some((segment) =>
-            ['.git', '.hg', '.svn', '.ssh', '.aws', '.gnupg'].includes(segment)
+            ['.git', '.hg', '.svn', '.ssh', '.aws', '.gnupg', 'evals'].includes(segment)
         )
     ) {
         return true;

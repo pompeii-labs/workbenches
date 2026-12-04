@@ -4,6 +4,50 @@ import { createEventRenderer } from '../src/rendering/index.js';
 import type { WorkbenchEvent, WorkbenchEventType } from '../src/runs/index.js';
 
 describe('Workbench event renderers', () => {
+    test.each(['human', 'final', 'json'] as const)(
+        'renders runner warnings only in human output and preserves %s mode',
+        (mode) => {
+            let stdout = '';
+            let stderr = '';
+            const renderer = createEventRenderer({
+                mode,
+                color: true,
+                stdout: (value) => {
+                    stdout += value;
+                },
+                stderr: (value) => {
+                    stderr += value;
+                },
+            });
+            const events = [
+                event(1, 'output.text', { text: 'Answer' }),
+                event(2, 'runner.event', {
+                    native_type: 'warning',
+                    message: 'Global config applies.',
+                }),
+                event(3, 'runner.event', {
+                    native_type: 'unknown',
+                    message: 'Hidden native event',
+                }),
+            ];
+            for (const next of events) renderer.render(next);
+            renderer.finish();
+            expect(stderr).toBe('');
+            if (mode === 'human') {
+                expect(stdout.match(/Global config applies\./g)).toHaveLength(1);
+                expect(stdout).toContain('\u001b[33m');
+                expect(stripVTControlCharacters(stdout)).toContain(
+                    '\n  ! Global config applies.\n'
+                );
+                expect(stdout).not.toContain('Hidden native event');
+            } else if (mode === 'final') expect(stdout).toBe('Answer\n');
+            else
+                expect(stdout).toBe(
+                    events.map((next) => `${JSON.stringify(next)}\n`).join('')
+                );
+        }
+    );
+
     test('emits one complete normalized JSON event per line', () => {
         let output = '';
         const renderer = createEventRenderer({

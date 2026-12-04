@@ -1,0 +1,10 @@
+spec: 1
+name: eval-example
+version: 1.0.0
+description: Small file editing examples.
+runner: pi
+model:
+  id: openai/gpt-5.6-terra
+instructions: instructions.md
+runtimes:
+  local: {}

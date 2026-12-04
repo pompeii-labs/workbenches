@@ -1,0 +1,2 @@
+compare:
+  image: images.workbenches.dev/base/pi-bun:1.0.0

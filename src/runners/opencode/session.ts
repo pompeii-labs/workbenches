@@ -39,6 +39,7 @@ export interface OpenCodeServerSessionOptions extends RunnerSessionStartOptions 
     configDirectory?: string;
     nativeConfigFile?: string;
     nativeDatabase?: boolean;
+    globalConfiguration?: () => Promise<string | undefined>;
     credentials?: RuntimeCredentialFiles;
     launch: OpenCodeServerLauncher;
     cleanup: () => Promise<void>;
@@ -126,6 +127,17 @@ export class OpenCodeServerSession implements RunnerSession {
             (error) => this.state.fail(error)
         );
 
+        if (!this.server.isV2 && this.options.globalConfiguration) {
+            const directory = await this.options.globalConfiguration();
+            if (directory)
+                await this.options.host.emit({
+                    type: 'runner.event',
+                    data: {
+                        native_type: 'warning',
+                        message: `Local OpenCode 1 loads your global OpenCode config from ${directory}; results can differ on other machines.`,
+                    },
+                });
+        }
         if (this.server.isV2 && this.options.credentials) {
             this.credentials = new OpenCodeV2Credentials(
                 this.server,

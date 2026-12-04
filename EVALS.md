@@ -1,0 +1,136 @@
+# Workbench evaluations
+
+`wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol.
+
+## Configuration
+
+Run `wb eval init [package]` to scaffold a local source package before saving or evaluating it. It accepts a package directory or `.#name` and defaults to `.` like `wb validate`, discovering local packages when invoked from a repository root. Saved aliases and remote sources are refused because init writes files. `init` is a subcommand even when a saved Workbench has that name. An existing `evals/` causes `EVAL_INIT_EXISTS` with nothing written, including when the existing eval configuration is invalid.
+
+The scaffold includes every configuration field, with engine defaults for trials, parallelism, and split, commented cost/runtime overrides, the Workbench model as the plain comparison, and a commented judge model. Docker-capable packages also get a commented Docker-only comparison image. The executable POSIX `sh` example check requires `hello.txt` to contain exactly `hello` and a newline. Its `reference/` contains that finished file; no fixture is created. Edit the example, save the package as an alias, then run `wb eval <alias> --calibrate --yes`. The generated reference passes and the empty starting workspace fails without edits or agent model calls.
+
+An optional `evals/` directory contains `eval.yml`, `train/<case>/`, `holdout/<case>/`, optional shared `fixtures/<name>/`, and optional hidden `check-files/`. When `evals/` exists, `eval.yml` is required. Only `spec` is required:
+
+```yaml
+spec: 1
+run:
+  trials: 3
+  parallel: 2
+  max_cost: 5
+  runtime: docker
+  split: all
+compare:
+  models:
+    - deepseek/deepseek-v4-pro
+    - qwen/qwen3.8
+  image: images.workbenches.dev/base/opencode-bun:1.0.0
+judge:
+  model: deepseek/deepseek-v4-pro
+```
+
+`spec` must be the integer 1. Unknown fields at every level are errors. Defaults are three trials per case and arm, parallelism 1, no cost cap, split `all`, and the first declared local or Docker runtime. Trials and parallelism are positive integers; max cost is finite nonnegative USD. `runtime` must be declared by the manifest and must be `local` or `docker`. E2B and Daytona are refused before preparation or model calls. CLI values override `eval.yml`, which overrides engine defaults.
+
+Omitting `compare` runs one plain arm on the Workbench model. `compare: false` runs only the Workbench arm. An omitted `compare.models` also means the Workbench model. A supplied list must be nonempty, unique canonical `provider/model` ids. Each model gets its own plain arm, route preflight, and native connection isolation. No runner or model substitution is permitted. `judge.model` is required if any case has a rubric.
+
+`compare.image` selects a versioned platform base image, such as `images.workbenches.dev/base/pi-bun:1.0.0` or a reference with `@sha256:<64 hex digits>`. The image name must equal the runner or start with its name plus a hyphen. Custom registries, unversioned tags, mismatched runners, and image overrides on local are errors (`EVAL_PLAIN_IMAGE_UNSUPPORTED`). Without an override, Docker uses `images.workbenches.dev/base/<runner>:1.0.0`.
+
+## Cases
+
+Case names match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and are unique across train and holdout. Either split may be absent. Reserve holdout for the final measurement. Each case requires `prompt.md` and an executable regular `check` file. Optional files are `case.yml`, `fixture/`, `reference/`, `judge.md`, and `check-files/`. Metadata and author fixtures must be regular files and directories, never symlinks or special files.
+
+```yaml
+fixture: empty-project
+timeout_minutes: 10
+compare:
+  image: images.workbenches.dev/base/pi-bun:1.0.0
+```
+
+`fixture` selects a shared starting workspace under `evals/fixtures/`. It conflicts with a case-local `fixture/`; without either, the workspace starts empty. `reference/` is a complete known-good finished workspace, required only for calibration. `timeout_minutes` is finite and positive, defaults to 10, and applies separately to the agent and check. Case `compare.image` overrides the evaluation image for that case and accepts only `image`.
+
+Shared and case `check-files/` trees merge next to the check after the agent stops. File collisions, symlinks and special files are refused. The check locates support files relative to its own path. Checks, references, rubrics, and other cases are never staged into the agent package. Leak lint refuses an entire prompt sentence of at least eight words or a holdout case name outside `evals/`; it is a deterministic contamination check, not proof against training-data contamination.
+
+## Grading
+
+After the native session stops, the finished workspace is handed off to a fresh grading workspace and runtime using the Workbench image, including for plain agents. Checks run there, never on the host for a non-local runtime. Agent-installed system tools do not enter grading. The handoff includes ignored files and dependencies, excludes agent Git metadata, and preserves relative symlinks whose targets stay in the workspace. Absolute or escaping links, special files, or transfer failures are check infrastructure failures. Fixtures and references remain limited to regular files and directories.
+
+The check and support files are staged under the grading workspace's `.git/` area using the runtime file binding, outside workspace content. The working directory is the grading workspace. The check receives `WORKBENCH_EVAL_RESULT`, the absolute path for an optional JSON result:
+
+```json
+{"verdicts":[{"id":"builds","score":1,"weight":1,"required":true,"note":"Build passed"},{"id":"coverage","score":0.75,"weight":2,"required":false}]}
+```
+
+Verdicts require unique nonempty ids and finite scores in `[0,1]`. Weight is positive and defaults to 1; required defaults to true. Notes are optional and at most 500 Unicode characters. Unknown fields, duplicate ids, or an empty array are invalid. At least one script verdict must be required. With no result file, exit 0 means a required `check` verdict of 1; another exit means 0. An empty or malformed file, a result with nonzero exit, timeout, or workspace failure is infrastructure failure.
+
+`passed` is true exactly when every required script verdict scores 1. `score` is the weighted mean of all script and judge verdicts. Optional verdicts cannot turn required failure into a pass. Infrastructure failures have null passed and score values and are excluded from rate and score denominators; incurred cost is retained.
+
+### Rubric judging
+
+Optional `judge.md` contains YAML frontmatter and a nonempty rubric body:
+
+```markdown
+---
+criteria:
+  - id: clarity
+    weight: 2
+    description: The explanation connects the change to an observable benefit.
+---
+Reward concrete explanations. Penalize unexplained claims.
+```
+
+Criteria have unique nonempty ids, positive weights, and nonempty descriptions. The judge receives the prompt, rubric, criteria, final response, and a diff against the immutable starting fixture captured before checking. Agent commits and check writes cannot change that baseline. The diff includes new, removed, and ignored files, capped at 200,000 Unicode characters with an explicit truncation notice. A cut diff records `judge_diff_truncated: true`, even if grading later fails.
+
+The judge returns one `{id, score, reason}` per criterion in `verdicts`; score is in `[0,1]` and reason is nonempty with at most 500 Unicode characters. Missing, extra, duplicate, refused, truncated, or invalid answers are retried once, then become infrastructure failure. Validated criteria become non-required verdicts; they affect score, never pass rate. Judge cost and tokens remain separate, including failed calls. The engine uses native output limits and length recovery, never invented runner flags.
+
+## CLI and execution
+
+```sh
+wb eval init .#example
+wb eval example --yes
+wb eval example --case add-greeting --trials 2 --no-compare --yes
+wb eval example --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --parallel 2 --max-cost 5 --yes
+wb eval example --split holdout --runtime docker --json --yes
+wb eval example --calibrate --yes
+```
+
+Flags: repeatable `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime`, `--split train|holdout|all`, repeatable `--vs provider/model`, `--no-compare`, `--env-file`, repeatable `--env NAME=value`, `--calibrate`, `--json`, and `--yes`. `--vs` replaces the configured model list, including `compare: false`; combining it with `--no-compare` is an error. The Workbench arm always runs. Consent, environment bindings, output mode, calibration, and case selection are CLI-only.
+
+The pre-run plan shows split counts, trials, all arms, runtime, routes, judge, total agent runs, and cost cap before consent. Every comparison route is resolved and preflighted through the normal runner/runtime connection resolver before any model turn. Unrunnable or uncovered models fail with the model, runner, and runtime named. Unknown models require explicit native route ids and separable packaged connection configuration. The engine never substitutes a connection silently.
+
+`--yes` confirms the plan and is required non-interactively. `--json` writes one final JSON document to stdout and the plan to stderr, without colors. Environment overrides take precedence over file bindings and inherited environment. They apply to agent and judge routes, never checks or reports. Values are not stored in results.
+
+Jobs interleave Workbench and each plain model per case and trial to preserve pairing as far as possible under a cost cap. Once recorded agent plus judge cost reaches the cap, no new jobs start. Running jobs may overshoot. Zero cap starts no jobs. Capped measurements are labeled partial. A runner/runtime failure before work is recorded and retried once in the same slot. Failed work, checks, and judge failures are not retried as new trials.
+
+Every trial uses a fresh workspace with identical prompt and starting files. Fixture history is discarded; the engine commits one baseline with the fixed identity `Workbench <eval@workbench.invalid>`, clearing inherited author/committer overrides without changing personal Git configuration. Frozen package bytes and eval bytes have independent content digests.
+
+Plain uses the same runner and runtime, but its selected model and connection, and strips instructions, skills, tools, MCPs, and native expertise configuration. Only the selected model's own static connection/model definitions and permission rules remain. OpenCode retains top-level `permission`; Claude Code retains `permissions.allow` and `permissions.deny`, stripping turn limits. Unsupported or inseparable configuration fails the plan. Pi has no permission rules. Machine requirements carry over; the Workbench image, toolchains, and Docker engine settings do not. Each distinct plain image is resolved and pinned once before trials.
+
+Evals reject permission requests and questions. Only permission requests contribute to rejection counts, with action names but no arguments, commands, or paths. Grant unattended permissions in native configuration. Local comparisons are expertise-only because every arm shares the machine. Local OpenCode 1 global configuration applies to all arms and judge and produces a notice when detected by directory entry names; OpenCode 2 and Docker do not. Image/configuration details stay in JSON, not the terminal report.
+
+### Calibration and exit codes
+
+Calibration starts no agent model turns. Every selected case requires a reference: its script must pass, the untouched fixture must fail, and a rubric reference must score at least 0.8. Judge calls and cap are explicit in the plan. A cap-blocked rubric case fails calibration. Passing script references alone do not establish rubric calibration.
+
+Measurement exits 0 when every started case/arm/model/trial slot has a graded result or no infrastructure failure. A graded retry recovers the same slot even when its grade fails. Unrecovered infrastructure, planning, or execution failure exits 1. Failed work and capped partial measurements otherwise exit 0. Calibration exits 0 only when all selected cases pass calibration. Declining consent exits 1, missing authentication/runtime credentials can exit 3, and SIGINT exits 130. Exit codes describe command completion, not statistical confidence.
+
+## Results and statistics
+
+`evals/<eval_id>/result.json` lives under the Workbench data directory. Measurement records `id`, `pin`, `plan`, `cap_reached`, `trials`, and `summary`; calibration records `calibration` instead of trials and summary. The terminal ends with the report path, without a trailing pin block.
+
+Trial transcripts live beside `result.json` under `transcripts/<case>/<arm>-<trial>.txt`. The arm filename is `workbench` or `plain-<model>`, with `/` in the canonical model id written as `__` and any other character outside `[A-Za-z0-9._-]` as `-` (for example `plain-openai__gpt-5.6-terra-1.txt`). Infrastructure retry attempts add `-retry-1` before `.txt`; they never overwrite the first attempt. Each file renders the trial's normalized Workbench events through the existing human run renderer without color, including recovery turns and events emitted while the session closes. Judge calls are excluded. Transcripts contain only normalized event data, never additional environment or credential data. No file or field is created when no events were captured.
+
+The pin records `spec: 1`, package and eval digests, engine/runner versions, canonical Workbench model, route and native ids, authentication method, runtime and immutable image, billing, start time, each plain model's route/native ids/config retention, distinct plain images, and the judge route. It contains no credentials. Subscription usage is labeled and its cost is null, since a subscription bills nothing per call that the runner can report. Calibration's unused agent route is `not-used` with billing `none`. Do not merge results with different package, case, runner, route, image, or format identities.
+
+Each trial records case, split, `arm` (`workbench` or `plain`), canonical `model`, one-based `trial`, `passed`, score, verdicts/notes, agent/judge costs, tokens, wall time, and final-response character count. Optional `transcript` is the transcript path relative to the result directory, for example `transcripts/example/workbench-1.txt`. Other optional metadata includes plain image identity, permission rejections/actions, diff truncation, and infrastructure code/phase/safe message. Full final responses and native payloads are not part of result.json.
+
+Token counts follow the OpenTelemetry GenAI conventions: `input` counts every prompt token, including those read from or written to a provider cache, and `cache_read` and `cache_write` are those parts of it. `reasoning` is what the runner reported separately; OpenCode leaves it out of `output`, and Claude Code counts thinking within `output` without a separate figure. `judge_input` and `judge_output` count the judge alone. Costs are the runner's own estimates in USD, not provider bills. A cost is null when the runner reported none, as on a subscription; a reported zero stays zero.
+
+`summary.arms.workbench` and each entry of `summary.arms.plain` contain passed count, graded count `n`, 95% Wilson `pass_interval`, mean score, total and agent/judge costs, `unpriced_trials`, `cost_per_pass`, median time and tokens, infrastructure count, and verdict means. Plain entries include `model`. Costs sum what was reported, and `unpriced_trials` counts trials with a null cost. With no passes or any unpriced trial, cost/pass is null; with no graded trials means/medians are null and the interval is `[0,1]`. Case rows contain the same per-arm statistics.
+
+For each plain model, pair cases with at least one graded trial on both sides. Each case contributes `d_i = Workbench case pass rate - plain case pass rate`; `difference` is their equally weighted mean. The two-sided paired permutation p-value is the fraction of sign assignments whose absolute sum is at least the observed absolute sum, with tolerance `1e-12`. Zero differences can be removed without changing this fraction. Enumerate all sign assignments with at most 20 nonzero differences; otherwise use 100,000 seeded draws and report `(extreme + 1) / (draws + 1)`, counting the observed assignment so a sampled p is never zero. The generator is unsigned 32-bit `state = (1664525 * state + 1013904223) mod 2^32`, seed 1729; values at least `2^31` choose positive signs.
+
+With several comparisons, Holm adjustment sorts raw p-values ascending, multiplies by the remaining comparison count, takes a running maximum, caps at 1, and restores model order. `significant` means adjusted p below 0.05. With `k` differing cases, the smallest attainable two-sided p is `2^(1-k)`. The reported `minimum_differing_cases` is the smallest k such that `2^(1-k) * comparison_count < 0.05`: six for one comparison, seven for two. There is no hand-picked minimum or bootstrap interval.
+
+`summary.comparisons` contains one entry per plain model: model, paired cases, differing cases, difference, raw and adjusted p, significant, method (`exact` or `monte-carlo`), draws, seed for Monte Carlo, and minimum differing cases. No paired cases produces difference 0 and p 1. The terminal reports these comparisons, arm pass rates/intervals, case counts, and failed required verdict ids with fail counts and first nonempty notes for every failing arm. Each Failures row includes the first failing trial's relative transcript path below it in dim text when available. Infrastructure slots are listed separately with code and phase.
+
+## Validation
+
+Schemas: [eval.yml](schemas/eval/v1/eval.schema.json), [case.yml](schemas/eval/v1/case.schema.json), [grade](schemas/eval/v1/grade.schema.json). `wb validate` also checks filesystem requirements, unique case names/ids, references, rubrics, image policy, and cross-file constraints. Unknown versions/configuration, missing or nonexecutable checks, conflicting fixtures/support files, unsafe paths, invalid grades, route failures, and changed image/route pins are errors with `EVAL_*` codes. Unsupported staging never falls back to running a non-local check on the host.

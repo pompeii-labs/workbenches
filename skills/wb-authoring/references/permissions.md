@@ -2,7 +2,7 @@
 
 A headless run that hits a permission prompt stops and waits. To the person supervising it, that looks exactly like slow work. The package's `runner_config` decides which prompts happen, so get it right before anyone runs the Workbench detached.
 
-For OpenCode, ship `opencode.json` in the package and declare it:
+For OpenCode, allow the tools unattended work needs in the top-level `permission` field of `opencode.json`, including under `wb eval`. Ship the file in the package and declare it:
 
 ```yaml
 runner_config: ./runner/opencode.json
@@ -65,7 +65,9 @@ This applies to OpenCode 2 only. OpenCode 2 exposes a server's tools only inside
 }
 ```
 
-For Claude Code, ship a JSON file with Claude Code permission rules and an optional turn limit, and declare it the same way (`runner_config: ./runner/claude-code.json`). Only `permissions.allow`, `permissions.deny`, and `max_turns` are accepted; any other field fails validation. Declared MCPs, the outbox, and named workspaces are granted by the engine, so do not list them.
+For Claude Code, a Workbench that edits files or runs commands unattended, including under `wb eval`, must allow those tools in `runner_config`. For example, `{"permissions":{"allow":["Write","Edit","Bash(npm test:*)"]}}` grants file writes, edits, and that test command. Ship a JSON file with Claude Code permission rules and an optional turn limit, and declare it the same way (`runner_config: ./runner/claude-code.json`). Only `permissions.allow`, `permissions.deny`, and `max_turns` are accepted; any other field fails validation. Declared MCPs, the outbox, and named workspaces are granted by the engine, so do not list them.
+
+`wb eval` answers no prompts: permission requests are rejected and counted per arm and trial; questions are rejected without contributing to the count. The Workbench and every plain model receive the package's native permission rules. Plain retains only those rules and its selected model's connectivity; Claude Code's turn limit and package MCPs and skills are stripped. Use failure notes and permission notices in the report to identify blocked work before the next measurement.
 
 ```json
 {

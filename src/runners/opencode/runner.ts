@@ -39,6 +39,7 @@ export interface OpenCodeRunnerDependencies {
 }
 
 export class OpenCodeRunner extends Runner {
+    override readonly evalConfiguration;
     readonly name = 'opencode';
     readonly displayName = 'OpenCode';
     readonly session: OpenCodeSessionAdapter;
@@ -63,6 +64,7 @@ export class OpenCodeRunner extends Runner {
 
     constructor(dependencies: OpenCodeRunnerDependencies) {
         super();
+        this.evalConfiguration = dependencies.skills.evalConfiguration;
         this.skills = dependencies.skills;
         this.catalog = dependencies.catalog;
         this.session = new OpenCodeSessionAdapter({

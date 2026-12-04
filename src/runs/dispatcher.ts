@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { SnapshotGuard } from '../catalog/guard.js';
 import { WorkbenchPackage } from '../catalog/index.js';
@@ -86,6 +87,10 @@ export class RunDispatcher {
             options.resolved.workbench.selectedRuntime
         );
         const runtime = selectedRuntime(workbench).name;
+        const workspaceDirectory =
+            runtime === 'local'
+                ? await realpath(options.resolved.workspaceDirectory)
+                : options.resolved.workspaceDirectory;
         const allowUncheckedGpu =
             options.allowUncheckedGpu ?? options.session?.allow_unchecked_gpu ?? false;
         const id = RunStore.createId();
@@ -142,7 +147,7 @@ export class RunDispatcher {
                     ? { source_workbench_path: workbench.packageDirectory }
                     : {}),
                 workbench_digest: digest,
-                workspace: options.resolved.workspaceDirectory,
+                workspace: workspaceDirectory,
                 ...(repository ? { repository } : {}),
                 workspaces,
                 ...(options.resolved.registry
@@ -184,7 +189,7 @@ export class RunDispatcher {
                     runner: workbench.manifest.runner,
                     model: modelLabel(workbench.manifest.model),
                     runtime,
-                    workspace: options.resolved.workspaceDirectory,
+                    workspace: workspaceDirectory,
                     ...(repository ? { repository } : {}),
                     mode: options.mode,
                     execution,
@@ -202,7 +207,7 @@ export class RunDispatcher {
                 },
                 request: {
                     workbench_path: packagePath,
-                    workspace: options.resolved.workspaceDirectory,
+                    workspace: workspaceDirectory,
                     ...(repository ? { repository } : {}),
                     task: options.task ?? '',
                     workspaces,

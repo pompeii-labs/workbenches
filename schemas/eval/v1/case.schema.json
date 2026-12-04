@@ -1,0 +1,22 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://workbenches.dev/schemas/eval/v1/case.schema.json",
+    "title": "Workbench eval 1 case configuration",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "compare": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["image"],
+            "properties": {
+                "image": {
+                    "type": "string",
+                    "pattern": "^images\\.workbenches\\.dev/base/[a-z0-9]+(?:-[a-z0-9]+)*(?::v?\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9.-]+)?|@sha256:[a-f0-9]{64})$"
+                }
+            }
+        },
+        "fixture": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+        "timeout_minutes": { "type": "number", "exclusiveMinimum": 0, "default": 10 }
+    }
+}

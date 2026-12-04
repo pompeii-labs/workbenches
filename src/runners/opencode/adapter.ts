@@ -104,6 +104,12 @@ export class OpenCodeSessionAdapter implements RunnerSessionAdapter {
             startupTimeoutMs,
             authenticationTimeoutMs: this.dependencies.authenticationTimeoutMs,
             cleanup,
+            ...(prepared.nativeDatabase !== false
+                ? {
+                      globalConfiguration: () =>
+                          this.skills.globalConfiguration.detect(options.environment),
+                  }
+                : {}),
         });
         try {
             await session.start();

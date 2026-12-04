@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -380,7 +380,7 @@ describe('interactive run worker', () => {
             runtime: 'local',
             reference: 'fixture-core',
             workbench_path: '/repo/.workbenches/core',
-            workspace: '/workspace',
+            workspace: home,
             workspaces: [],
             native_session_id: 'native-session-before',
             latest_run_id: sessionId,
@@ -391,14 +391,14 @@ describe('interactive run worker', () => {
                 workbench_version: '0.1.0',
                 runner: 'opencode',
                 model: 'openai/gpt-5.6-terra',
-                workspace: '/workspace',
+                workspace: home,
                 mode: 'interactive',
                 session_id: sessionId,
                 resumed_from: sessionId,
             },
             request: {
                 workbench_path: '/repo/.workbenches/core',
-                workspace: '/workspace',
+                workspace: home,
                 task: '',
                 session_id: sessionId,
                 native_session_id: 'native-session-before',
@@ -413,7 +413,7 @@ describe('interactive run worker', () => {
         await waitForReady(home, stored.id);
         expect(adapter.session).toEqual({
             id: sessionId,
-            directory: sessions.nativeDirectory(sessionId),
+            directory: await realpath(sessions.nativeDirectory(sessionId)),
             nativeSessionId: 'native-session-before',
         });
         expect(await sessions.read(sessionId)).toMatchObject({
@@ -438,7 +438,7 @@ describe('interactive run worker', () => {
             runtime: 'local',
             reference: 'fixture-core',
             workbench_path: '/repo/.workbenches/core',
-            workspace: '/workspace',
+            workspace: home,
             workspaces: [],
             native_session_id: 'native-session-before',
             latest_run_id: sessionId,
@@ -449,14 +449,14 @@ describe('interactive run worker', () => {
                 workbench_version: '0.1.0',
                 runner: 'opencode',
                 model: 'openai/gpt-5.6-terra',
-                workspace: '/workspace',
+                workspace: home,
                 mode: 'interactive',
                 session_id: sessionId,
                 resumed_from: sessionId,
             },
             request: {
                 workbench_path: '/repo/.workbenches/core',
-                workspace: '/workspace',
+                workspace: home,
                 task: '',
                 session_id: sessionId,
                 native_session_id: 'native-session-before',
@@ -1320,7 +1320,7 @@ function fixtureRun(
             workbench_version: '0.1.0',
             runner: 'opencode',
             model: 'openai/gpt-5.6-terra',
-            workspace: '/workspace',
+            workspace: home,
             mode: options.mode ?? 'interactive',
             execution: 'session',
             ...(options.registry
@@ -1337,7 +1337,7 @@ function fixtureRun(
         },
         request: {
             workbench_path: '/repo/.workbenches/core',
-            workspace: '/workspace',
+            workspace: home,
             task: options.task ?? '',
         },
     });

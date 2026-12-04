@@ -123,7 +123,7 @@ export class DockerImageManager {
     }
 
     private async pull(reference: string): Promise<PreparedDockerImage> {
-        if (reference.includes('@sha256:')) {
+        if (reference.includes('@sha256:') || reference.startsWith('sha256:')) {
             const cached = await this.client.inspectImage(reference);
             if (cached) {
                 return {

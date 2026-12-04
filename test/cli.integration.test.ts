@@ -3219,12 +3219,15 @@ async function executeCli(
     return { stdout, stderr, code };
 }
 
-/** A throwaway user home, so connect never reads this machine's runner sign-ins. */
-async function fakeUserHome() {
-    const home = await temporaryDirectory('workbench-user-home-');
+/** Isolates runner config and sign-ins while allowing explicit fixture overrides. */
+async function fakeUserHome(directory?: string) {
+    const home = directory ?? (await temporaryDirectory('workbench-user-home-'));
     return {
         HOME: home,
+        XDG_CONFIG_HOME: join(home, '.config'),
         XDG_DATA_HOME: join(home, '.local', 'share'),
+        XDG_CACHE_HOME: join(home, '.cache'),
+        XDG_STATE_HOME: join(home, '.local', 'state'),
         PI_CODING_AGENT_DIR: join(home, '.pi', 'agent'),
     };
 }
@@ -3292,6 +3295,7 @@ async function launchCli(
         cwd,
         env: {
             ...process.env,
+            ...(await fakeUserHome(join(home, 'user'))),
             OPENROUTER_API_KEY: 'fixture-openrouter-key',
             ...environment,
             WORKBENCH_HOME: home,

@@ -1,3 +1,5 @@
+import { cp, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { OutcomeSink, RuntimeOutcomeCollection } from '../outcomes/collection.js';
 import { HostOutcomeCapture } from '../outcomes/runtime.js';
 import { ProcessProbe } from '../processes/probe.js';
@@ -19,7 +21,10 @@ import type {
 } from './contracts.js';
 import { RuntimeError } from './error.js';
 import { readCredentialRoot, withoutHostVariables } from './hostvariables.js';
+import { LocalWorkspacePaths } from './localpaths.js';
 import { runnerExecutable } from './runner.js';
+import { StagedRuntimeFiles } from './staging/files.js';
+import { PortableWorkspace } from './staging/portable.js';
 
 export interface LocalRuntimeDependencies {
     findExecutable?: (name: string) => string | null;
@@ -86,13 +91,36 @@ export class LocalRuntimeProvider implements RuntimeProvider {
             );
         }
         await this.checkRequirements(request);
+        const paths = await LocalWorkspacePaths.resolve(request);
+        request = {
+            ...request,
+            workspaceDirectory: paths.pathFor(request.workspaceDirectory),
+            assets: request.assets.map((asset) => ({
+                ...asset,
+                path: paths.pathFor(asset.path),
+            })),
+            ...(request.outcome
+                ? {
+                      outcome: {
+                          ...request.outcome,
+                          directory: paths.pathFor(request.outcome.directory),
+                      },
+                  }
+                : {}),
+        };
         const outcome = request.outcome
             ? await HostOutcomeCapture.create(request, {
                   bestEffortWorkspaceChanges: !request.repository,
                   gitBaseline: true,
               })
             : undefined;
-        return new LocalRuntime(request, this.dependencies, this.requirements, outcome);
+        return new LocalRuntime(
+            request,
+            this.dependencies,
+            this.requirements,
+            outcome,
+            paths
+        );
     }
 
     /**
@@ -122,6 +150,7 @@ export class LocalRuntime implements PreparedRuntime {
     private ready = false;
     private cleaned = false;
     private readonly servicePorts = new Set<number>();
+    private readonly stagedFiles = new Set<string>();
     private readonly requiresGitHubCli;
     private readonly allowUncheckedGpu: boolean;
     /** The runner CLI the host must provide. */
@@ -135,7 +164,8 @@ export class LocalRuntime implements PreparedRuntime {
         request: RuntimePrepareRequest,
         private readonly dependencies: ResolvedLocalDependencies,
         private readonly requirementsPreflight: RequirementsPreflight,
-        private readonly outcome?: HostOutcomeCapture
+        private readonly outcome?: HostOutcomeCapture,
+        private readonly paths?: LocalWorkspacePaths
     ) {
         this.signal = request.signal;
         this.allowUncheckedGpu = request.allowUncheckedGpu ?? false;
@@ -172,7 +202,30 @@ export class LocalRuntime implements PreparedRuntime {
     }
 
     pathFor(hostPath: string): string {
-        return hostPath;
+        return this.paths?.pathFor(hostPath) ?? hostPath;
+    }
+
+    async stageFiles(directory: string): Promise<StagedRuntimeFiles> {
+        this.assertAvailable('launch');
+        const git = join(this.workspaceDirectory, '.git');
+        await mkdir(git, { recursive: true });
+        if (!(await lstat(git)).isDirectory())
+            throw new Error('Grading files require a regular workspace .git directory');
+        const target = await mkdtemp(join(git, 'workbench-grading-'));
+        this.stagedFiles.add(target);
+        try {
+            await cp(directory, target, { recursive: true });
+            return new StagedRuntimeFiles(target, this);
+        } catch (error) {
+            await this.releaseFiles(target);
+            throw error;
+        }
+    }
+
+    async releaseFiles(directory: string): Promise<void> {
+        if (!this.stagedFiles.has(directory)) return;
+        await rm(directory, { recursive: true, force: true });
+        this.stagedFiles.delete(directory);
     }
 
     async preflight(): Promise<PreflightResult> {
@@ -325,6 +378,10 @@ export class LocalRuntime implements PreparedRuntime {
         }
     }
 
+    captureWorkspace(directory: string) {
+        return new PortableWorkspace().copy(this.workspaceDirectory, directory);
+    }
+
     async collectOutcome(
         store: OutcomeSink
     ): Promise<RuntimeOutcomeCollection | undefined> {
@@ -337,7 +394,13 @@ export class LocalRuntime implements PreparedRuntime {
 
     async cleanup(): Promise<void> {
         this.cleaned = true;
-        await this.outcome?.cleanup();
+        try {
+            await this.outcome?.cleanup();
+        } finally {
+            await Promise.all(
+                [...this.stagedFiles].map((path) => this.releaseFiles(path))
+            );
+        }
     }
 
     collectOutput(store: OutcomeSink) {

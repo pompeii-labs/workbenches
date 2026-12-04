@@ -114,6 +114,10 @@ Choose the output contract based on the caller:
 
 Do not parse the human renderer when `--json` provides a stable machine-facing stream. The JSON stream contains Workbench events, not raw runner or model provider payloads.
 
+## Evaluate a Workbench
+
+`wb eval <alias> --yes` compares a saved Workbench with plain models using `evals/eval.yml` (`spec: 1`), three trials per arm by default. It runs locally or in Docker, never E2B or Daytona. Repeat `--vs provider/model` to replace comparison models, or use `--no-compare` for Workbench-only trials. `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, and `--split train|holdout|all` override eval run defaults. Repeat `--case` to select cases. `--calibrate` checks references and fixtures without agent calls; rubrics still call the judge. `--json` returns one final document with the plan on stderr. Reports use Wilson intervals and paired permutation tests with Holm adjustment. Read [EVALS.md](EVALS.md) for format, grading, isolation, and statistics.
+
 ## Run in the background
 
 Every execution belongs to one stable Workbench session. Long-running work can continue without keeping the caller attached:

@@ -1,0 +1,35 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://workbenches.dev/schemas/eval/v1/grade.schema.json",
+    "title": "Workbench eval 1 grade result",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["verdicts"],
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "minItems": 1,
+            "contains": {
+                "type": "object",
+                "properties": { "required": { "const": true } }
+            },
+            "minContains": 1,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "score"],
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "pattern": "\\S"
+                    },
+                    "score": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "weight": { "type": "number", "exclusiveMinimum": 0, "default": 1 },
+                    "required": { "type": "boolean", "default": true },
+                    "note": { "type": "string", "maxLength": 500 }
+                }
+            }
+        }
+    },
+    "$comment": "Verdict ids must be unique. A result with a nonzero check exit is a grading infrastructure failure."
+}

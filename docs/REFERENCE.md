@@ -182,6 +182,33 @@ wb upgrade
 
 `update` checks or replaces the installed Workbench CLI. `upgrade` refreshes one saved remote Workbench from its recorded source, or every saved remote when no alias is provided. An upgrade downloads and verifies the candidate package before it atomically repoints the saved alias. Existing snapshots remain unchanged if the upgrade fails.
 
+### Evaluate a Workbench
+
+Evals run on the author's own machine, locally or in Docker. `--runtime local|docker` selects a manifest-declared runtime; otherwise the first declared `local` or `docker` runtime is selected in manifest order. An undeclared selection gets the existing unknown-runtime error. Explicit E2B or Daytona selections, and packages without a supported runtime, fail with `EVAL_RUNTIME_UNSUPPORTED` before preparation, image pulls, agent calls, or judge calls.
+
+`wb eval <alias>` measures packaged cases using `evals/eval.yml` (`spec: 1`). It defaults to three trials per case and arm, comparing the Workbench with its own plain model. The plan shows total agent runs and requires confirmation; automation supplies `--yes`. `--json` emits one final JSON document with the plan on stderr. Results are pinned and saved under an eval id in the Workbench data directory.
+
+`wb eval init [package]` creates `evals/eval.yml` and an executable example check with a passing reference and an empty failing start. Use a local package directory or `.#name`; omitted input defaults to `.` like `wb validate`. Saved aliases and remote sources are refused. `init` takes precedence over a saved alias named `init`. Existing `evals/` is refused with `EVAL_INIT_EXISTS` and nothing written. The output lists created paths and commands to edit the example and calibrate a saved alias.
+
+`--env-file <path>` loads declared and provider environment bindings from a dotenv file; repeatable `--env NAME=value` overrides those bindings, taking precedence over the file and inherited environment. These invocation-only values apply to all arms, every trial, and judge route resolution, never to checks or reports.
+
+```sh
+wb eval init .#core
+wb eval project-core --yes
+wb eval project-core --case add-greeting --case fix-total --trials 3 --parallel 2 --max-cost 5 --json --yes
+wb eval project-core --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --yes
+wb eval project-core --calibrate --yes
+wb eval project-core --runtime docker --yes
+```
+
+`--case` and `--vs provider/model` are repeatable. `--vs` replaces configured comparison models; `--no-compare` disables plain arms and conflicts with `--vs`. The Workbench always runs. `--trials`, `--parallel`, `--max-cost`, `--runtime`, and `--split train|holdout|all` override `eval.yml` run settings. Defaults are 3 trials, parallelism 1, no cap, first declared local/Docker runtime, and all splits. The cap stops new trials once recorded cost reaches it; active trials may overshoot. Calibration checks references and fixtures without agent calls; rubric cases still call the judge. See [EVALS.md](../EVALS.md).
+
+Each captured trial gets a color-free human transcript under the result directory's `transcripts/<case>/`, including recovery turns. Trial records include its relative `transcript` path, and Failures rows show the first failing trial's transcript. Infrastructure retries keep separate files. Judge calls are excluded. See [result layout](../EVALS.md#results-and-statistics).
+
+Per-arm pass rates use 95% Wilson intervals. Each model comparison pairs case pass rates and uses a two-sided sign-flip permutation test, exact up to 20 differing cases and seeded Monte Carlo above that. Multiple p-values use Holm adjustment. Significance requires adjusted p below 0.05. The minimum differing case count is derived from the attainable p-value, six for one comparison. Reports show failures and notes for every arm. Calibration's plan lists checks, judge calls, and cap without agent trials.
+
+Measurement exits 1 for unrecovered infrastructure failures, not a before-work failure whose retry graded the same case, arm, model, and trial number. Failed work and cap-stopped partial measurements otherwise exit 0. Calibration exits 0 only when every selected case passes; failed or cap-blocked calibration exits 1. Planning/execution errors and declining the plan exit 1, missing authentication/runtime credentials can exit 3, and SIGINT exits 130. See [eval execution](../EVALS.md#calibration-and-exit-codes).
+
 ### Run a task
 
 workbenches.dev is an optional hosted service: `wb run --cloud org/name[@version] --task "Review this migration"` uses the organization key from `wb login`, with `--repo owner/name --ref main`, `--worker <slug>`, `--project <name or slug>`, and `--max-minutes <1..1440>` selecting cloud execution settings. Cloud runs refuse local paths, saved aliases, `--dir`, `--workspace`, and host environment/runtime overrides; `--detach` prints the run ID (with `--json`, the same receipt as a local detached run), while foreground output retains `--json`, `--final`, and the default human renderer.

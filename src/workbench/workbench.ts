@@ -1,6 +1,7 @@
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
+import { EvalFormat } from '../evals/format.js';
 import type { Runner } from '../runners/runner.js';
 import type {
     ResolvedWorkbench,
@@ -111,6 +112,7 @@ export class Workbench implements ResolvedWorkbench {
             }
         }
 
+        await new EvalFormat().load(packageDirectory);
         return new Workbench(
             manifestPath,
             packageDirectory,

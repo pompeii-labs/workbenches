@@ -5,6 +5,7 @@ import type { RunnerContext } from '../context/files.js';
 import type { RunnerContextStaging } from '../context/stage.js';
 import { mcpServers } from '../mcp.js';
 import type { RunnerFiles } from '../types.js';
+import { PiEvalConfiguration } from './evalconfiguration.js';
 import { record } from './rpc.js';
 
 /** Pi's staged config directory and context, and how to remove them. */
@@ -22,10 +23,13 @@ export class StagedPiConfig {
 
 /** Stages Pi's config directory, skills, credentials link, and context through `files`. */
 export class PiConfigStaging {
+    readonly evalConfiguration: PiEvalConfiguration;
     constructor(
         private readonly files: RunnerFiles,
         private readonly context: RunnerContextStaging
-    ) {}
+    ) {
+        this.evalConfiguration = new PiEvalConfiguration(files);
+    }
 
     async stage(
         workbench: ResolvedWorkbench,

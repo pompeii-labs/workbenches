@@ -25,6 +25,8 @@ import type {
 } from '../contracts.js';
 import { RuntimeError } from '../error.js';
 import { runnerExecutable } from '../runner.js';
+import { StagedRuntimeFiles } from '../staging/files.js';
+import { PortableWorkspace } from '../staging/portable.js';
 import type { DockerClient } from './client.js';
 import { DockerManagedContainers } from './containers.js';
 import type {
@@ -202,6 +204,14 @@ export class DockerRuntime implements PreparedRuntime {
         );
     }
 
+    async stageFiles(directory: string): Promise<StagedRuntimeFiles> {
+        this.assertAvailable('launch');
+        return new StagedRuntimeFiles(
+            await this.options.mounts.stageFiles(directory),
+            this.options.mounts
+        );
+    }
+
     async interact(invocation: RunnerInvocation): Promise<number> {
         this.assertAvailable('launch');
         const [entrypoint, ...args] = invocation.command;
@@ -338,6 +348,13 @@ export class DockerRuntime implements PreparedRuntime {
             this.queueContainerRemoval(active[0]);
         }
         if (failure) throw failure;
+    }
+
+    captureWorkspace(directory: string) {
+        return new PortableWorkspace().copy(
+            this.options.request.workspaceDirectory,
+            directory
+        );
     }
 
     async collectOutcome(

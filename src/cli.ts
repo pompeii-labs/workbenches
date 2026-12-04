@@ -18,6 +18,7 @@ import { buildCommand } from './commands/build.js';
 import { cleanCommand } from './commands/clean.js';
 import { connectCommand } from './commands/connect.js';
 import { deleteCommand } from './commands/delete.js';
+import { evalCommand } from './commands/eval.js';
 import { imageCommand } from './commands/image.js';
 import { initCommand } from './commands/init.js';
 import { killCommand } from './commands/kill.js';
@@ -74,6 +75,7 @@ export const workbenchCommand = defineCommand({
         list: cloudCommand(listCommand),
         view: viewCommand,
         validate: validateCommand,
+        eval: evalCommand,
         smoke: smokeCommand,
         update: updateCommand,
         upgrade: upgradeCommand,
@@ -168,7 +170,7 @@ if (import.meta.main) {
         const explicitHelp = invocation.args.some(
             (argument) => argument === '--help' || argument === '-h'
         );
-        if (usesModelCatalog(invocation.args)) {
+        if (usesModelCatalog(invocation.args) && !explicitHelp) {
             await new ModelCatalog({ home: workbenchHome() }).refresh();
         }
         const showUsage = async <T extends ArgsDef>(
@@ -239,10 +241,18 @@ function commandUsage(usage: string): string {
 }
 
 function usesModelCatalog(args: string[]): boolean {
+    if (args[0] === 'eval' && args[1] === 'init') return false;
     if (args.includes('--cloud') || args.includes('--cloud=true')) return false;
-    return new Set(['build', 'init', 'resume', 'run', 'send', 'smoke', 'view']).has(
-        args[0] ?? ''
-    );
+    return new Set([
+        'build',
+        'eval',
+        'init',
+        'resume',
+        'run',
+        'send',
+        'smoke',
+        'view',
+    ]).has(args[0] ?? '');
 }
 
 function cloud(): CloudClient {

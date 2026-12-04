@@ -1,38 +1,23 @@
 # Trials
 
-Validation and smoke say a package runs. Only trials say it is worth running.
+Validation and smoke show that a package runs. `wb eval` measures whether it is worth running.
 
-## Before spending anything
+## Before spending
 
-Trials make model and sandbox requests that cost money. State the plan (tasks, arms, attempts, model, runtime) and an estimated cost, and get the owner's approval and a budget first. Cap every attempt's spend or duration.
+Get the owner's approval and a budget before model calls. Run `wb eval init .#name` (or a local package directory) to scaffold `evals/eval.yml` and an executable example with a reference. It refuses existing evals, saved aliases, and remote sources. The generated example calibrates without edits after saving the package. Replace it with representative cases under `evals/train/` and reserve `evals/holdout/` for final measurement. Define `evals/eval.yml` with `spec: 1`; optional `run` sets `trials`, `parallel`, `max_cost`, `runtime`, and `split`. Use executable checks for required outcomes and optional `judge.md` rubrics for scored criteria. See the engine's EVALS.md for the format.
 
-## Design
+## Measure
 
-- **Tasks**: three to eight representative tasks from the class of work, written the way a real user would ask. Include at least one new build and one narrow edit if the package claims both.
-- **Arms**: the package, and the same model with no package. Same runner, same runtime, same task text.
-- **Attempts**: at least three per task per arm. Single runs mislead.
-- **Grading**: blind to the arm. Prefer a separate grader (a second Workbench or a script) with hard pass or fail checks derived from the failure list: launches, first run is honest, data persists, delete exists, the gate's own checks. Add rubric scores for taste where it matters.
+Save the package, then run `wb eval <alias> --trials 3 --max-cost <approved-usd> --yes`. Without `--yes`, the engine asks for consent to a plan showing all arms and total agent runs. Repeat `--vs provider/model` for several comparison models, or use `--no-compare` for Workbench-only diagnosis. CLI run settings override eval defaults. `--calibrate` checks known-good references and untouched fixtures without agent calls; rubric references still call the judge.
 
-## Accounting
+Every trial gets the same prompt and starting files. The engine strips plain expertise while preserving selected model connectivity and permission rules, rejects prompts, pins routes/images, and isolates grading. Docker measures expertise and runtime; local measures expertise only. A cost cap stops new trials but active work may overshoot.
 
-- **Worked**: an attempt passes every hard check.
-- **Cost per working result**: total spend of the arm divided by worked attempts. A package that costs five times more per run but works five times as often costs the same per working result and is strictly better.
-- Take each run's spend from `usage_total.cost_usd` in its terminal `wait --json` result. Do not sum the per-wait `usage` deltas across runs or waits.
-- Separate infrastructure failures (network, quota, runner faults) from work failures. Fix or rerun them; do not count them against the package.
+## Read the result
 
-## Iterating
+`passed` means every required check scored 1. Compare pass rate and its Wilson interval, score, total spend, cost/pass, median time, and failure notes. Infrastructure failures retain cost but are excluded from pass/score denominators. A failed work trial is never rerun until it passes. Paired case permutation tests measure differences; Holm adjustment handles multiple models. The report derives the minimum differing cases needed for significance instead of declaring a winner from repeated trials on too few cases.
 
-For every failed attempt, read the transcript until you can name the cause, then classify it:
+## Iterate
 
-- a missing or wrong rule in the instructions,
-- a procedure or reference that belongs in a skill,
-- a gate gap that let bad work pass or good work fail,
-- a missing template the model rebuilt badly,
-- an undeclared tool, binding, or runtime requirement,
-- a model that cannot do the work, which is the only finding that justifies changing the model.
+Read each trial's `transcript` path relative to the result directory to see the color-free human run transcript, including recovery turns. Failures rows print the first failing trial's path. Infrastructure attempts keep separate files; judge calls are excluded.
 
-Make the smallest general fix that would prevent the class of failure, never one that encodes the task, its wording, or its answer. Increment the version, validate, smoke, and rerun the affected tasks. Keep a short ledger of version, change, and result so each rule in the package traces to evidence.
-
-## Report
-
-Per arm: attempts, worked, total spend, cost per working result, and the top failure causes. Then the changes made and what still fails.
+Classify each failed trial: missing rule, missing procedure/reference, gate gap, missing template/tool/binding, or a model that cannot do the work. Make the smallest general fix, never encode a case's wording or answer. Validate, smoke, and rerun affected train cases before measuring holdout. Report per-arm trials, passes, spend, cost/pass, failure causes, statistical uncertainty, changes made, and what still fails.

@@ -31,6 +31,7 @@ export class WorkspaceProtection {
         '.workbench',
         '.workbench-state',
         'node_modules',
+        'evals',
     ]);
 
     private readonly exampleEnvironmentFiles = ['.env.example', '.env.sample'];

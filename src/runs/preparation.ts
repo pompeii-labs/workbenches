@@ -31,10 +31,12 @@ import type { PreparedRunner } from '../runners/runner.js';
 import type { RunnerSessionContext } from '../runners/session.js';
 import type {
     PreparedRuntime,
+    RuntimeAsset,
     RuntimeInfrastructureMetadata,
 } from '../runtimes/contracts.js';
 import type { RuntimeRegistry } from '../runtimes/registry.js';
 import type { ResolvedWorkbench, WorkbenchWorkspaceBinding } from '../types.js';
+import { ExecutionPackage } from '../workbench/executionpackage.js';
 import type { PreflightResult } from '../workbench/preflight.js';
 import { isRemoteRuntime, selectedRuntime } from '../workbench/runtimes.js';
 import type { RunEvents } from './events.js';
@@ -56,12 +58,14 @@ interface ExecutionPreparationOptions {
     connection?: string;
     allowAuthentication?: boolean;
     repository?: RepositoryBinding;
+    /** Host-owned execution assets, such as an eval's flattened Git baseline. */
+    assets?: RuntimeAsset[];
 }
 
 interface ExecutionPreparationDependencies {
     environment: Record<string, string | undefined>;
-    runners?: RunnerRegistry;
-    runtimes: RuntimeRegistry;
+    runners?: Pick<RunnerRegistry, 'resolve'>;
+    runtimes: Pick<RuntimeRegistry, 'resolve'>;
     now?: () => Date;
     /** The run records of the Workbench home, for runs that link outcomes and retain edits. */
     runs?: Pick<RunStore, 'read' | 'update' | 'list'>;
@@ -88,6 +92,8 @@ const warn = (message: string) => {
 
 /** Owns preparation resources, including partially prepared resources on failure. */
 export class ExecutionPreparation {
+    private readonly executionPackage = new ExecutionPackage();
+    private executionWorkbench: ResolvedWorkbench | undefined;
     private runner: PreparedRunner | undefined;
     private runtime: PreparedRuntime | undefined;
     private outcomes: OutcomeLifecycle | undefined;
@@ -164,7 +170,9 @@ export class ExecutionPreparation {
     }
 
     private async prepareOnce(): Promise<PreparedExecution> {
-        const { workbench, home, session } = this.options;
+        const { home, session } = this.options;
+        const workbench = await this.executionPackage.stage(this.options.workbench);
+        this.executionWorkbench = workbench;
         const runtimeName = selectedRuntime(workbench).name;
         let workspaceDirectory = this.options.workspaceDirectory;
         let environment = this.dependencies.environment;
@@ -288,6 +296,7 @@ export class ExecutionPreparation {
                     workspace: workspace.name,
                 })),
                 ...this.runner.assets,
+                ...(this.options.assets ?? []),
                 ...(session
                     ? [
                           {
@@ -363,7 +372,8 @@ export class ExecutionPreparation {
         runner: PreparedRunner,
         runtime: PreparedRuntime
     ): Promise<Pick<PreparedExecution, 'configuration' | 'authentication'>> {
-        const { workbench, home, connection } = this.options;
+        const { home, connection } = this.options;
+        const workbench = this.executionWorkbench ?? this.options.workbench;
         const store = home ? new ConnectionStore(home) : undefined;
         const inspector = new ConnectionInspector({
             workbench,
@@ -465,6 +475,7 @@ export class ExecutionPreparation {
         const failure = results.find(
             (result): result is PromiseRejectedResult => result.status === 'rejected'
         );
+        await this.executionPackage.cleanup();
         if (failure) throw failure.reason;
     }
 }

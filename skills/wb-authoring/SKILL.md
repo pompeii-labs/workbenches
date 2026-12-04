@@ -13,7 +13,7 @@ Write the newest spec your installed `wb` supports: `wb init` scaffolds it and `
 - [references/manifest.md](references/manifest.md): manifest fields, skills layout, and what each `wb` command proves.
 - [references/runtimes.md](references/runtimes.md): `local`, `docker`, `e2b`, `daytona`, `requirements`, and exactly what a runtime image must contain.
 - [references/models.md](references/models.md): choosing the model and provider routes so consumers are not stuck without one particular key.
-- [references/permissions.md](references/permissions.md): runner permission config that keeps headless runs from stalling.
+- [references/permissions.md](references/permissions.md): grant tools in runner_config for unattended runs and evals, which reject permission prompts.
 - [references/spec.md](references/spec.md) and [references/workbench.schema.json](references/workbench.schema.json): the spec 1 text bundled with this skill. If `wb --version` is newer than 1.x, prefer `wb init`'s output and the repository's current SPEC.md.
 
 If `wb` is not installed, use the wb-cli skill first.
