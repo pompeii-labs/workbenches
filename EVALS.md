@@ -1,6 +1,6 @@
 # Workbench evaluations
 
-`wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol. The eval format is unreleased.
+`wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol.
 
 ## Configuration
 
