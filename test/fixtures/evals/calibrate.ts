@@ -1,9 +1,9 @@
 import { dirname, resolve } from 'node:path';
+import { EvalJudge } from '../../../src/evals/core/judge.js';
+import { EvalSuite } from '../../../src/evals/core/suite.js';
 import { EvalFormat } from '../../../src/evals/format.js';
 import { EvalHost } from '../../../src/evals/host.js';
-import { EvalJudge } from '../../../src/evals/judge.js';
 import { EvalPackage } from '../../../src/evals/package.js';
-import { EvalSuite } from '../../../src/evals/suite.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';
 import { RuntimeRegistry } from '../../../src/runtimes/registry.js';
 import { Workbench } from '../../../src/workbench/workbench.js';

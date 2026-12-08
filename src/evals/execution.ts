@@ -11,9 +11,9 @@ import type { PreparedRuntime } from '../runtimes/contracts.js';
 import type { RuntimeRegistry } from '../runtimes/registry.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { WorkbenchWorkspaces } from '../workbench/workspaces.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
+import type { EvalTrial } from './core/result.js';
 import { EvalReply, type EvalUsage } from './reply.js';
-import type { EvalTrial } from './result.js';
 
 export interface EvalExecutionDependencies {
     transcripts?: { write(trial: EvalTrial, events: WorkbenchEvent[]): Promise<void> };

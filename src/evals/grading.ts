@@ -6,7 +6,7 @@ import type {
 } from '../runtimes/contracts.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { ExecutionPackage } from '../workbench/executionpackage.js';
-import { WorkbenchError } from './error.js';
+import { WorkbenchError } from './core/error.js';
 
 /** Prepares a check-only runtime without preparing a model or looking up runner credentials. */
 export class EvalGradingRuntime {

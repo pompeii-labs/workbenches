@@ -15,9 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Connection } from '../src/database/connection.js';
+import { EvalPlainImage } from '../src/evals/core/plainimage.js';
 import { EvalFinishedWorkspace } from '../src/evals/finished.js';
 import { EvalGradingRuntime } from '../src/evals/grading.js';
-import { EvalPlainImage } from '../src/evals/plainimage.js';
 import { EvalWorkspace } from '../src/evals/workspace.js';
 import { RunnerRegistry } from '../src/runners/index.js';
 import {

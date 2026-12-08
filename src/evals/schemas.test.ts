@@ -3,7 +3,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import caseSchema from '../../schemas/eval/v1/case.schema.json' with { type: 'json' };
 import evalSchema from '../../schemas/eval/v1/eval.schema.json' with { type: 'json' };
 import gradeSchema from '../../schemas/eval/v1/grade.schema.json' with { type: 'json' };
-import { GradeResult } from './grade.js';
+import { GradeResult } from './core/grade.js';
 
 test('published eval and case schemas accept the format and reject unknown fields and versions', () => {
     const schema = new Ajv2020();

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { EvalDiff } from '../../../src/evals/diff.js';
+import { EvalDiff } from '../../../src/evals/core/diff.js';
 import { EvalWorkspace } from '../../../src/evals/workspace.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';
 import type { PreparedRuntime } from '../../../src/runtimes/contracts.js';

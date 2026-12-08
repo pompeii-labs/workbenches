@@ -17,7 +17,7 @@ import { StagedRuntimeFiles } from '../runtimes/staging/files.js';
 import { NodeHost } from '../workbench/host.js';
 import { Workbench } from '../workbench/workbench.js';
 import { EvalCheck } from './check.js';
-import type { EvalCase } from './contracts.js';
+import type { EvalCase } from './core/contracts.js';
 import { EvalFormat } from './format.js';
 
 const roots: string[] = [];

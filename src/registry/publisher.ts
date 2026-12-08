@@ -1,6 +1,6 @@
 import { WorkbenchPackage } from '../catalog/index.js';
 import type { SnapshotFile } from '../catalog/types.js';
-import { WorkbenchError } from '../evals/error.js';
+import { WorkbenchError } from '../evals/core/error.js';
 import type { ResolvedWorkbench } from '../types.js';
 import { PackagePartition } from '../workbench/packagepartition.js';
 import type { RegistryAccount } from './account-store.js';

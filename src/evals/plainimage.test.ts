@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { RunnerRegistry } from '../runners/registry.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
 import { Workbench } from '../workbench/workbench.js';
-import { EvalPlainImage } from './plainimage.js';
+import { EvalPlainImage } from './core/plainimage.js';
 
 test('plain defaults match each runner and strip runtime settings except requirements', async () => {
     const loaded = await Workbench.load(

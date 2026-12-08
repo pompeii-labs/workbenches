@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join } from '../files/paths.js';
 import type {
     RunnerEvalConfiguration,
     RunnerEvalConfigurationResult,
@@ -6,6 +6,9 @@ import type {
 import type { RunnerFiles } from '../types.js';
 
 export class PiEvalConfiguration implements RunnerEvalConfiguration {
+    forFiles(files: RunnerFiles): PiEvalConfiguration {
+        return new PiEvalConfiguration(files);
+    }
     constructor(
         private readonly files: Pick<
             RunnerFiles,

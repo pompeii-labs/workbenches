@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { GradeResult } from './grade.js';
+import { GradeResult } from './core/grade.js';
 
 describe('grade result', () => {
     test('defaults, weights, and optional verdicts determine independent outcomes', () => {
