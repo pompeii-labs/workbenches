@@ -1,5 +1,4 @@
 export { EvalAssessment, type EvalAssessmentResult } from './assessment.js';
-export { EvalCheckFiles } from './checkfiles.js';
 export type {
     EvalArm,
     EvalCase,
@@ -22,9 +21,7 @@ export {
     type JudgeResult,
     judgePrompt,
 } from './judge.js';
-export { JudgeDiff } from './judgediff.js';
 export { EvalJudgeFailure } from './judgefailure.js';
-export { EvalLeakLint } from './leaks.js';
 export type { EvalOverrides } from './options.js';
 export {
     type EvalDerivedPackage,
@@ -33,7 +30,6 @@ export {
     prepareJudge,
     preparePlain,
 } from './package.js';
-export { EvalPlainImage } from './plainimage.js';
 export { type EvalHostPin, EvalPlan } from './plan.js';
 export { EvalReport, type EvalStatistics } from './report.js';
 export type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
