@@ -513,7 +513,7 @@ describe('OpenCode interactive server adapter', () => {
         }
     });
 
-    test('completes configured headless authentication in the run server before creating a session', async () => {
+    test('does not start authentication in the native session', async () => {
         const server = new FakeOpenCodeServer();
         const events: WorkbenchEventDraft[] = [];
         const session = await server.adapter().start({
@@ -521,13 +521,6 @@ describe('OpenCode interactive server adapter', () => {
             workspaceDirectory: '/workspace',
             environment: {},
             configuration: configuration(),
-            authentication: {
-                provider: 'openai',
-                nativeProvider: 'openai',
-                authenticationMethod: 'oauth',
-                method: 'chatgpt',
-                nativeMethod: 'ChatGPT Pro/Plus (headless)',
-            },
             host: {
                 emit: async (event) => void events.push(event),
                 requestPermission: async () => 'reject',
@@ -535,34 +528,13 @@ describe('OpenCode interactive server adapter', () => {
             },
         });
 
-        expect(server.authenticationRequests).toEqual([
-            'methods',
-            'authorize:openai:0',
-            'callback:openai:0',
-        ]);
+        expect(server.authenticationRequests).toEqual([]);
         expect(server.createdSessions).toBe(1);
-        expect(events).toEqual([
-            {
-                type: 'authentication.requested',
-                data: {
-                    provider: 'openai',
-                    native_provider: 'openai',
-                    url: 'https://auth.example/device',
-                    instructions: 'Enter code: TEST-CODE',
-                },
-            },
-            {
-                type: 'authentication.completed',
-                data: {
-                    provider: 'openai',
-                    native_provider: 'openai',
-                },
-            },
-        ]);
+        expect(events).toEqual([]);
         await session.close();
     });
 
-    test('does not spend the native startup budget while waiting for device authentication', async () => {
+    test('does not wait on device authentication while creating a native session', async () => {
         const server = new FakeOpenCodeServer();
         server.authenticationDelayMs = 150;
         const session = await server.adapter().start({
@@ -570,13 +542,6 @@ describe('OpenCode interactive server adapter', () => {
             workspaceDirectory: '/workspace',
             environment: {},
             configuration: configuration(),
-            authentication: {
-                provider: 'openai',
-                nativeProvider: 'openai',
-                authenticationMethod: 'oauth',
-                method: 'chatgpt',
-                nativeMethod: 'ChatGPT Pro/Plus (headless)',
-            },
             host: {
                 emit: async () => {},
                 requestPermission: async () => 'reject',

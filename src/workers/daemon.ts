@@ -24,7 +24,6 @@ import {
     WORKER_PROTOCOL,
     type WorkerMessage,
 } from './protocol.js';
-import type { WorkerSignIns } from './signin.js';
 import { WorkerEventStream } from './stream.js';
 import { WorkerRunTracker } from './tracker.js';
 import { type WorkerOutcomeRequest, WorkerOutcomeUpload } from './upload.js';
@@ -43,13 +42,6 @@ export interface WorkerDaemonOptions {
     janitor?: Pick<WorkerJanitor, 'sweep'>;
     /** Why this machine cannot take repository runs, which it then refuses. */
     repositoryRefusal?: string;
-    /** Runs members' runner sign-ins, reporting through `send`. Without it every sign-in fails. */
-    signIns?: (
-        send: (message: WorkerMessage) => boolean
-    ) => Pick<
-        WorkerSignIns,
-        'start' | 'attach' | 'input' | 'resize' | 'secret' | 'cancel' | 'close'
-    >;
     socket?: WorkerSocketFactory;
     tickMilliseconds?: number;
     /**
@@ -66,8 +58,7 @@ export interface WorkerDaemonOptions {
 /**
  * The worker process: one outbound connection to workbenches.dev, runs
  * started as detached engine sessions, their events streamed with sequences,
- * and commands relayed into the session controls. Members' runner sign-ins
- * run on the server's request. Runs outlive the
+ * and commands relayed into the session controls. Runs outlive the
  * connection and the process; on reconnect every event after the server's
  * stored sequence is sent again.
  */
@@ -81,12 +72,6 @@ export class WorkerDaemon {
     readonly #stream: WorkerEventStream;
     readonly #admission: WorkerRunAdmission;
     readonly #commands: WorkerCommands;
-    readonly #signIns:
-        | Pick<
-              WorkerSignIns,
-              'start' | 'attach' | 'input' | 'resize' | 'secret' | 'cancel' | 'close'
-          >
-        | undefined;
     #channel: WorkerChannel | undefined;
     #welcomed = false;
     #stopping: WorkerStopMode | null = null;
@@ -152,7 +137,6 @@ export class WorkerDaemon {
             this.#tracker,
             (message) => this.#send(message)
         );
-        this.#signIns = options.signIns?.((message) => this.#send(message));
     }
 
     /** Runs until stopped or the server ends the worker. Resolves the process exit code. */
@@ -201,7 +185,6 @@ export class WorkerDaemon {
             await this.#sleep(this.#backoff(attempt++));
         }
         await ticker;
-        this.#signIns?.close();
         await this.#writeState();
         await this.#options.log.flush();
         return this.#exit.code;
@@ -258,17 +241,6 @@ export class WorkerDaemon {
             return;
         }
         if (message.type === 'run.start') return this.#admission.start(message);
-        if (message.type === 'connect.start') return this.#signIns?.start(message);
-        if (message.type === 'connect.attach')
-            return this.#signIns?.attach(message.connect_id, message);
-        if (message.type === 'connect.input')
-            return this.#signIns?.input(message.connect_id, message.data);
-        if (message.type === 'connect.resize')
-            return this.#signIns?.resize(message.connect_id, message);
-        if (message.type === 'connect.secret')
-            return this.#signIns?.secret(message.connect_id, message.text);
-        if (message.type === 'connect.cancel')
-            return this.#signIns?.cancel(message.connect_id);
         await this.#commands.deliver(message);
         this.#wake();
     }

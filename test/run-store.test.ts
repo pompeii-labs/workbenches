@@ -387,11 +387,11 @@ describe('durable Workbench runs', () => {
             resolved,
             task: 'inspect',
             mode: 'detached',
-            connection: 'openai-codex',
+            auth: 'native',
         });
 
         expect(await store.takeRequest(run.id)).toMatchObject({
-            connection: 'openai-codex',
+            auth: 'native',
         });
     });
 

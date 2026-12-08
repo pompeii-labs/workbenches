@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ConnectionStore } from '../../src/connections/store.js';
 import { RepositoryCheckoutStore } from '../../src/database/checkouts.js';
 import { Connection } from '../../src/database/connection.js';
 import { WorkbenchFiles } from '../../src/files/layout.js';
@@ -308,7 +307,7 @@ describe('shared execution preparation', () => {
                     const prepared = await first;
                     expect(prepared.configuration.runner).toBe(runner);
                     expect(prepared.configuration.provider).toBe('openrouter');
-                    expect(prepared.authentication).toBeUndefined();
+                    expect(prepared).not.toHaveProperty('authentication');
                     expect(fixture.provider.request).toMatchObject({
                         workspaceDirectory: fixture.root,
                         authorizations: { hostDocker: false },
@@ -335,9 +334,7 @@ describe('shared execution preparation', () => {
                     expect(
                         fixture.provider.request?.assets.some((asset) => asset.state)
                     ).toBe(mode === 'session');
-                    expect(Boolean(fixture.provider.request?.credentials)).toBe(
-                        runtime === 'e2b'
-                    );
+                    expect(fixture.provider.request).not.toHaveProperty('credentials');
                     const outbox = fixture.provider.request?.outcome?.directory;
                     if (!outbox) throw new Error('Missing outbox');
                     await writeFile(join(outbox, 'result.txt'), 'original bytes');
@@ -392,33 +389,22 @@ describe('shared execution preparation', () => {
 
     for (const runtime of ['e2b', 'daytona']) {
         for (const runner of ['opencode', 'pi', 'claude-code']) {
-            test(`${runner} on ${runtime} syncs its runner credential store`, async () => {
+            test(`${runner} on ${runtime} does not allocate a per-runtime credential store`, async () => {
                 const fixture = await createFixture({ runtime, runner });
                 try {
-                    // The store is bound before runtime preparation, whatever routing decides later.
                     await fixture.preparation.prepare().catch(() => undefined);
                     const request = fixture.provider.request;
                     if (!request) throw new Error('Missing runtime request');
-                    const store = join(
-                        fixture.home,
-                        'runtime-credentials',
-                        runtime,
-                        runner
-                    );
-                    expect(request.credentials?.directory).toBe(store);
-                    expect(
-                        Boolean(await stat(store).catch(() => undefined))
-                    ).toBeTrue();
+                    expect(request).not.toHaveProperty('credentials');
                     expect(
                         new PathPlan(
                             request,
                             new TransferRules(runtime === 'e2b' ? 'E2B' : 'Daytona')
                         ).bindings.some(
                             (binding) =>
-                                binding.kind === 'credentials' ||
                                 binding.runtimePath === '/workbench-credentials'
                         )
-                    ).toBeTrue();
+                    ).toBeFalse();
                 } finally {
                     await fixture.preparation.cleanup();
                 }
@@ -487,106 +473,38 @@ describe('shared execution preparation', () => {
     });
 
     for (const mode of ['one-shot', 'session'] as const) {
-        for (const allowAuthentication of [false, true]) {
-            test(`${mode} ${allowAuthentication ? 'allows' : 'disallows'} first-run authentication only with an explicit interactive gate`, async () => {
+        for (const runner of ['opencode', 'pi', 'claude-code']) {
+            test(`${mode} pauses missing ${runner} authentication before launch`, async () => {
+                let requested = false;
                 const fixture = await createFixture({
                     mode,
-                    allowAuthentication,
+                    runner,
                     unauthenticated: true,
+                    model:
+                        runner === 'claude-code'
+                            ? 'anthropic/claude-sonnet-4-5'
+                            : 'openai/gpt-5.6-terra',
+                    onAuthentication: async (request) => {
+                        requested = true;
+                        request.cancel();
+                    },
                 });
-                await new ConnectionStore(fixture.home).save(
-                    ConnectionStore.context(fixture.workbench),
-                    {
-                        provider: 'openai',
-                        nativeProvider: 'openai',
-                        authenticationMethod: 'oauth',
-                    }
-                );
                 try {
-                    if (mode === 'session' && allowAuthentication) {
-                        expect(
-                            (await fixture.preparation.prepare()).authentication
-                        ).toMatchObject({
-                            provider: 'openai',
-                            authenticationMethod: 'oauth',
-                        });
-                    } else {
-                        await expect(fixture.preparation.prepare()).rejects.toThrow(
-                            mode === 'session'
-                                ? 'Authentication is required'
-                                : 'No authenticated route'
-                        );
-                    }
+                    await expect(fixture.preparation.prepare()).rejects.toThrow(
+                        'Sign-in not completed.'
+                    );
+                    expect(requested).toBeTrue();
+                    expect(
+                        fixture.eventsSeen.some(
+                            (event) => event.type === 'authentication.requested'
+                        )
+                    ).toBeTrue();
                 } finally {
                     await fixture.preparation.cleanup();
                 }
             });
         }
     }
-
-    test("names what Claude Code lacks instead of starting OpenCode's own sign-in", async () => {
-        const fixture = await createFixture({
-            model: 'anthropic/claude-sonnet-4-5',
-            mode: 'session',
-            allowAuthentication: true,
-            unauthenticated: true,
-        });
-        await new ConnectionStore(fixture.home).save(
-            ConnectionStore.context(fixture.workbench),
-            {
-                provider: 'anthropic',
-                nativeProvider: 'claude-agent',
-                authenticationMethod: 'oauth',
-            }
-        );
-        try {
-            await expect(fixture.preparation.prepare()).rejects.toThrow(
-                'Claude Code in the local runtime has no subscription login for Claude subscription through Claude Code (OpenCode 2.2.3 or newer, experimental). Run claude auth login.'
-            );
-        } finally {
-            await fixture.preparation.cleanup();
-        }
-    });
-
-    test("checks Claude Code's login when a session run asks for Claude Agent with nothing saved", async () => {
-        const fixture = await createFixture({
-            model: 'anthropic/claude-sonnet-4-5',
-            mode: 'session',
-            unauthenticated: true,
-            connection: 'claude-agent',
-        });
-        try {
-            await expect(fixture.preparation.prepare()).rejects.toThrow(
-                'Claude Code in the local runtime has no subscription login for Claude subscription through Claude Code (OpenCode 2.2.3 or newer, experimental). Run claude auth login.'
-            );
-        } finally {
-            await fixture.preparation.cleanup();
-        }
-    });
-
-    test('refuses first-run authentication in a run for a runner that cannot finish it there', async () => {
-        const fixture = await createFixture({
-            runner: 'pi',
-            mode: 'session',
-            allowAuthentication: true,
-            unauthenticated: true,
-        });
-        await new ConnectionStore(fixture.home).save(
-            ConnectionStore.context(fixture.workbench),
-            {
-                provider: 'openai',
-                nativeProvider: 'openai-codex',
-                authenticationMethod: 'oauth',
-            }
-        );
-        try {
-            await expect(fixture.preparation.prepare()).rejects.toThrow(
-                'First-run authentication for pi is not available inside a Workbench run yet'
-            );
-        } finally {
-            await fixture.preparation.cleanup();
-        }
-    });
 });
 
 interface FixtureOptions {
@@ -598,10 +516,12 @@ interface FixtureOptions {
     runner?: string;
     mode?: 'one-shot' | 'session';
     captureOutcomes?: boolean;
-    allowAuthentication?: boolean;
+    onAuthentication?: (
+        request: import('../../src/auth/pending.js').PendingAuthentication
+    ) => Promise<void>;
     unauthenticated?: boolean;
-    /** The connection the run asks for, as `--connection` names it. */
-    connection?: string;
+    /** The authentication this run requests. */
+    auth?: string;
     preflightFailure?: Error;
     runtimeFailure?: Error;
     cleanupFailure?: Error;
@@ -717,10 +637,10 @@ async function createFixture(options: FixtureOptions = {}) {
             ...(options.captureOutcomes !== undefined
                 ? { captureOutcomes: options.captureOutcomes }
                 : {}),
-            ...(options.allowAuthentication !== undefined
-                ? { allowAuthentication: options.allowAuthentication }
+            ...(options.onAuthentication !== undefined
+                ? { onAuthentication: options.onAuthentication }
                 : {}),
-            ...(options.connection ? { connection: options.connection } : {}),
+            ...(options.auth ? { auth: options.auth } : {}),
         },
         {
             environment: options.unauthenticated

@@ -48,6 +48,10 @@ export const sendCommand = defineCommand({
             description: 'Print one JSON receipt',
             default: false,
         },
+        auth: {
+            type: 'string',
+            description: 'Use native sign-in or a provider key for a continuation',
+        },
     },
     async run({ args, data }) {
         await new CliReceipt().execute(args.json, async () => {
@@ -62,7 +66,7 @@ export const sendCommand = defineCommand({
                 return CloudClient.from(data).command(
                     args.session,
                     args.steer ? 'steer' : args.queue ? 'queue' : 'send',
-                    { text: input }
+                    { text: input, ...(args.auth ? { auth: args.auth } : {}) }
                 );
             }
             const home = workbenchHome();
@@ -71,7 +75,9 @@ export const sendCommand = defineCommand({
                 return await new Services(home, connection).control.send(
                     args.session,
                     input,
-                    args.steer ? 'steer' : args.queue ? 'queue' : 'send'
+                    args.steer ? 'steer' : args.queue ? 'queue' : 'send',
+                    undefined,
+                    args.auth
                 );
             } finally {
                 connection.close();

@@ -2,7 +2,7 @@ import type { WorkbenchEvent } from '../runs/events.js';
 import type { HostGpu } from '../workbench/gpus.js';
 
 /** The worker protocol version this engine speaks in `hello`. */
-export const WORKER_PROTOCOL = 2;
+export const WORKER_PROTOCOL = 3;
 
 /** Close codes the server ends a worker connection with. Others reconnect. */
 export const WORKER_CLOSE_CODES = {
@@ -49,47 +49,7 @@ export type WorkerMessage =
           status: 'delivered' | 'rejected';
           reason?: string;
       }
-    | { type: 'log'; lines: Array<{ at: string; text: string }> }
-    | ConnectUpdate
-    | ConnectOutput;
-
-/**
- * A member's runner sign-in on this worker asks the person for a secret, such
- * as an API key, or ended. The message says what to paste, or how it ended.
- */
-export interface ConnectUpdate {
-    type: 'connect.update';
-    connect_id: string;
-    state: 'secret' | 'done' | 'failed';
-    message: string;
-}
-
-/** What the sign-in drew in its terminal, base64, for the member's terminal only. */
-export interface ConnectOutput {
-    type: 'connect.output';
-    connect_id: string;
-    data: string;
-}
-
-/** The member's terminal size in character cells. */
-export interface TerminalSize {
-    cols: number;
-    rows: number;
-}
-
-/**
- * Asks the worker to connect a runner for one member: the provider and the
- * id of the method they chose in `wb connect --worker`.
- */
-export interface ConnectStart {
-    type: 'connect.start';
-    connect_id: string;
-    member_id: string;
-    member_name: string;
-    runner: string;
-    provider: string;
-    method: string;
-}
+    | { type: 'log'; lines: Array<{ at: string; text: string }> };
 
 /** Pull credentials for one private image. Held in memory only. */
 export interface ImagePull {
@@ -128,8 +88,8 @@ export interface RunStart {
     max_minutes: number;
     workspace: RunWorkspace | null;
     env: Record<string, string>;
-    /** The connection the run was asked to use. Without one the member's own sign-in comes before the keys in `env`. */
-    connection: string | null;
+    /** The requested auth. Without one native sign-in precedes the keys in `env`. */
+    auth: string | null;
     run_token: string;
 }
 
@@ -153,16 +113,7 @@ export type ServerMessage =
       }
     | RunStart
     | WorkerCommand
-    | { type: 'stored'; run_id: string; sequence: number }
-    | ConnectStart
-    /** The member's terminal is attached, so the sign-in begins at its size. */
-    | ({ type: 'connect.attach'; connect_id: string } & TerminalSize)
-    /** What the person typed into the sign-in's terminal, base64. */
-    | { type: 'connect.input'; connect_id: string; data: string }
-    | ({ type: 'connect.resize'; connect_id: string } & TerminalSize)
-    /** The secret the person pasted when the sign-in asked for one. */
-    | { type: 'connect.secret'; connect_id: string; text: string }
-    | { type: 'connect.cancel'; connect_id: string };
+    | { type: 'stored'; run_id: string; sequence: number };
 
 /**
  * Parses one server frame. Unknown message types return undefined so a newer
@@ -189,41 +140,6 @@ export function parseServerMessage(text: string): ServerMessage | undefined {
                 type: 'stored',
                 run_id: required(value.run_id, 'stored.run_id'),
                 sequence: sequence(value.sequence, 'stored.sequence'),
-            };
-        case 'connect.start':
-            return {
-                type: 'connect.start',
-                connect_id: required(value.connect_id, 'connect.start.connect_id'),
-                member_id: required(value.member_id, 'connect.start.member_id'),
-                member_name: required(value.member_name, 'connect.start.member_name'),
-                runner: required(value.runner, 'connect.start.runner'),
-                provider: required(value.provider, 'connect.start.provider'),
-                method: required(value.method, 'connect.start.method'),
-            };
-        case 'connect.attach':
-        case 'connect.resize':
-            return {
-                type: value.type,
-                connect_id: required(value.connect_id, `${value.type}.connect_id`),
-                cols: cells(value.cols, `${value.type}.cols`),
-                rows: cells(value.rows, `${value.type}.rows`),
-            };
-        case 'connect.input':
-            return {
-                type: 'connect.input',
-                connect_id: required(value.connect_id, 'connect.input.connect_id'),
-                data: required(value.data, 'connect.input.data'),
-            };
-        case 'connect.secret':
-            return {
-                type: 'connect.secret',
-                connect_id: required(value.connect_id, 'connect.secret.connect_id'),
-                text: required(value.text, 'connect.secret.text'),
-            };
-        case 'connect.cancel':
-            return {
-                type: 'connect.cancel',
-                connect_id: required(value.connect_id, 'connect.cancel.connect_id'),
             };
         default:
             return undefined;
@@ -291,7 +207,7 @@ function parseRunStart(value: Record<string, unknown>): RunStart {
         max_minutes: maxMinutes,
         workspace: parseWorkspace(value.workspace),
         env: variables,
-        connection: optional(value.connection, 'run.start.connection'),
+        auth: optional(value.auth, 'run.start.auth'),
         run_token: required(value.run_token, 'run.start.run_token'),
     };
 }
@@ -388,13 +304,6 @@ function optional(value: unknown, field: string): string | null {
 
 function sequence(value: unknown, field: string): number {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-        throw malformed(field);
-    return value;
-}
-
-/** A terminal dimension: a whole number of cells, at least one. */
-function cells(value: unknown, field: string): number {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
         throw malformed(field);
     return value;
 }

@@ -126,7 +126,8 @@ export class PiRpcSession implements RunnerSession {
             this.options.configuration.model,
             this.options.configDirectory,
             this.options.session,
-            this.options.context
+            this.options.context,
+            this.options.configuration.authenticationKind
         );
         const child = this.options.spawn(invocation.command, {
             cwd: invocation.cwd,

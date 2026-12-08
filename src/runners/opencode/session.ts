@@ -11,7 +11,6 @@ import type {
     RunnerTurnResult,
 } from '../session.js';
 import { normalizeRunnerInput } from '../session.js';
-import { OpenCodeAuthentication } from './authentication.js';
 import { OpenCodeChildren } from './children.js';
 import { CLAUDE_AGENT_PROVIDER, OpenCodeClaudeAgent } from './claudeagent.js';
 import { OpenCodeV2Credentials } from './credentials.js';
@@ -35,7 +34,6 @@ export interface OpenCodeServerSessionOptions extends RunnerSessionStartOptions 
     fetch: OpenCodeFetch;
     password: () => string;
     startupTimeoutMs: number;
-    authenticationTimeoutMs: number;
     configDirectory?: string;
     nativeConfigFile?: string;
     nativeDatabase?: boolean;
@@ -154,14 +152,6 @@ export class OpenCodeServerSession implements RunnerSession {
                 new OpenCodeClaudeAgent(this.server).prepare(),
                 'OpenCode did not ready its Claude Agent provider in time',
                 this.options.startupTimeoutMs
-            );
-        if (this.options.authentication)
-            await withTimeout(
-                new OpenCodeAuthentication(this.server, this.options.host).complete(
-                    this.options.authentication
-                ),
-                'OpenCode authentication did not complete in time',
-                this.options.authenticationTimeoutMs
             );
         await withTimeout(
             this.openNativeSession(),

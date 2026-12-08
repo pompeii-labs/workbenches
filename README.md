@@ -79,14 +79,14 @@ wb view project-core
 
 Inspecting the package shows its model, runtime, instructions, skills, and requirements. Install its declared runner before continuing; saving or inspecting it does not start an agent.
 
-### Connect and run
+### Authenticate and run
 
 ```sh
-wb connect project-core
+wb auth status project-core
 wb smoke project-core
 ```
 
-Choose an authentication method for the package's model provider. Workbench uses the package's harness, model, and runtime rather than asking you to configure a different environment. `smoke` checks that the runtime, harness, authentication, and declared tools are ready. It makes no model request, but on E2B and Daytona it creates a billable sandbox.
+Authentication has two kinds: native runner sign-in and provider keys. A run first tries an existing native login inside its runtime, then keys in model-maker, OpenRouter, declared-route order, restricted to allowed routes. Inherited keys win over saved keys. `wb auth key <provider>` saves a private key, `wb auth status [alias]` explains selection, and `wb auth signin <runner>` drives native login on local or Docker. `--auth native` or `--auth <provider>` requires that kind without fallback. `smoke` checks runtime, runner, authentication, and tools without a model request; on E2B and Daytona it creates a billable sandbox. See [Authentication](docs/REFERENCE.md#authentication).
 
 From the project directory you want the agent to inspect, run:
 
@@ -98,13 +98,7 @@ This starts a real model run and prints its final response. It uses your provide
 
 To author a package, scaffold it with `wb init` and edit it with your own agent; see [Create a Workbench](#create-a-workbench) below.
 
-Runtime credentials are configured separately. For example, save an E2B API key once with:
-
-```sh
-wb connect --runtime e2b
-```
-
-An inherited `E2B_API_KEY` still overrides the saved value for a single process. Daytona works the same way with `wb connect --runtime daytona` and `DAYTONA_API_KEY`.
+Runtime provisioning is configured separately through `E2B_API_KEY` or `DAYTONA_API_KEY` in the host environment, or saved with `wb auth key e2b` or `wb auth key daytona`. Provisioning keys stay on the host and never reach a sandbox or a run. The reference CLI uses model keys only on E2B and Daytona; native sign-in there is a feature of the optional workbenches.dev service.
 
 ### Other package sources
 
@@ -154,7 +148,7 @@ For a local runtime image, declare `images.workbenches.dev/acme/core:1.2.0` in t
 
 ### Self-hosted workers for workbenches.dev
 
-If you run Workbenches on [workbenches.dev](https://workbenches.dev), `wb login` and then `wb worker start --name <name>` connects this machine to it as a self-hosted runner: runs you start there execute here instead of in a hosted sandbox. A worker is yours alone until you share it with your organization. Each member connects their own runners on it from any machine with `wb connect --worker <slug> <runner>`. This needs a workbenches.dev account; nothing else in `wb` depends on it. See [Workers](docs/REFERENCE.md#workers).
+The optional [workbenches.dev](https://workbenches.dev) service can use this machine as a self-hosted worker: `wb login`, then `wb worker start --name <name>`. Runs started there execute here instead of in a hosted sandbox. A worker is yours alone until you share it with your organization. It resolves auth like a local run, using the starting member's runner logins in their folder, then organization keys sent with the run. Missing auth reports `needs_auth`; answers use the run's existing command channel, and no sign-in terminal is relayed. Workers never save model keys. This needs a workbenches.dev account; nothing else in `wb` depends on it. See [Workers](docs/REFERENCE.md#workers).
 
 ## What is in a Workbench?
 
@@ -306,17 +300,17 @@ Local Workbenches run directly on the host in the selected directory. Declared a
 
 ### Docker
 
-Docker Workbenches run in their declared image. The package is read-only, the workspace is mounted with its declared access, and runner credentials that Workbench manages live in a private volume. Host Docker access requires a manifest declaration and an explicit `--allow-host-docker` grant on every run.
+Docker Workbenches run in their declared image. The package is read-only, the workspace is mounted with its declared access, and runner logins come from the person's Workbench login folder on that machine. Host Docker access requires a manifest declaration and an explicit `--allow-host-docker` grant on every run.
 
 ### E2B
 
 E2B Workbenches use a reusable template built from the declared image and a fresh sandbox for each execution. Only declared assets are staged; secret-bearing files, dependency trees, and Git metadata are excluded from workspace upload. Remote changes return as pending outcomes instead of silently synchronizing back to the host.
 
-The E2B control key remains on the host. Harness credentials are staged only for the selected harness and synchronized back during orderly cleanup. Treat the sandbox provider and image as part of the credential trust boundary.
+The E2B provisioning key remains on the host. The reference CLI passes only the selected model key and declared environment into the sandbox and allocates no host runner-login store. Treat the sandbox provider and image as part of the credential trust boundary.
 
 ### Daytona
 
-The reference engine creates a fresh Daytona sandbox from a named snapshot of the entry's published `image` for each execution (`runtimes.daytona` requires `class`; `image` is optional in the schema, but the reference engine cannot prepare an entry without a published `image`, and there is no fallback to another runtime's image), using the same staging rules and pending outcomes as E2B. The engine does not build Workbench-local Dockerfiles on Daytona yet, although Daytona itself can build from a Dockerfile. The engine supports the `linux` class and multi-turn sessions; the CLI does not provide interactive native sign-in or sandbox recovery. The Daytona key stays on the host, and model credentials come from the runner store saved by `wb connect`, inherited provider variables, or `--env-file`.
+The reference engine creates a fresh Daytona sandbox from a named snapshot of the entry's published `image` for each execution (`runtimes.daytona` requires `class`; `image` is optional in the schema, but the reference engine cannot prepare an entry without a published `image`, and there is no fallback to another runtime's image), using the same staging rules and pending outcomes as E2B. The engine does not build Workbench-local Dockerfiles on Daytona yet, although Daytona itself can build from a Dockerfile. The engine supports the `linux` class and multi-turn sessions; the CLI uses keys only and does not provide sandbox recovery. The Daytona key stays on the host; model keys come from `wb auth key`, inherited provider variables, or `--env-file`.
 
 ## Command overview
 

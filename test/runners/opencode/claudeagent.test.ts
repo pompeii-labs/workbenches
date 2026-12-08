@@ -9,8 +9,8 @@ import { RunnerContextStaging } from '../../../src/runners/context/stage.js';
 import { DiskRunnerFiles } from '../../../src/runners/files/disk.js';
 import {
     claudeAgentEnvironment,
-    claudeAgentMethod,
     claudeAgentProviders,
+    claudeAgentUnavailable,
 } from '../../../src/runners/opencode/claudeagent.js';
 import { buildOpenCodeServerInvocation } from '../../../src/runners/opencode/invocation.js';
 import { OpenCodeRunner } from '../../../src/runners/opencode/runner.js';
@@ -66,16 +66,9 @@ function start(
 describe('the Claude Agent method', () => {
     test('is offered on local and docker, and refused elsewhere with a reason', () => {
         for (const runtime of ['local', 'docker'] as const)
-            expect(claudeAgentMethod(runtime)).toEqual({
-                id: 'claude-subscription',
-                label: 'Claude subscription through Claude Code (OpenCode 2.2.3 or newer, experimental)',
-                nativeProvider: 'claude-agent',
-                nativeMethod: 'claude-login',
-                authenticationMethod: 'oauth',
-                signInRunner: 'claude-code',
-            });
+            expect(claudeAgentUnavailable(runtime)).toBeUndefined();
         for (const runtime of ['e2b', 'daytona'] as const)
-            expect(claudeAgentMethod(runtime).unavailable).toBe(
+            expect(claudeAgentUnavailable(runtime)).toBe(
                 `A Claude subscription through OpenCode runs only on the local and docker runtimes: ${runtime} has no Claude Code login to use. Use an Anthropic API key there instead`
             );
     });
@@ -114,29 +107,17 @@ describe('the Claude Agent method', () => {
             CLAUDE_CONFIG_DIR: '/elsewhere',
             CLAUDE_CODE_OAUTH_TOKEN: 'placeholder-inherited',
         };
-        // On a worker, either runtime finds the member's sign-ins under the credential root.
+        // Every runtime finds the person's login in their login place.
         expect(
-            claudeAgentEnvironment(
-                inherited,
-                { name: 'docker', credentialRoot: '/workbench-credentials' },
-                undefined
-            )
+            claudeAgentEnvironment(inherited, {
+                credentialRoot: '/workbench-credentials',
+            })
         ).toEqual({
             PATH: '/bin',
             CLAUDE_SECURESTORAGE_CONFIG_DIR: '/workbench-credentials/claude',
         });
-        // On the host, Claude Code reads the person's own login.
-        expect(claudeAgentEnvironment(inherited, { name: 'local' }, undefined)).toEqual(
-            { PATH: '/bin' }
-        );
-        // Elsewhere, only a token from the person's own environment.
-        expect(
-            claudeAgentEnvironment(
-                inherited,
-                { name: 'docker' },
-                ' placeholder-token\n'
-            )
-        ).toEqual({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'placeholder-token' });
+        // Without one there is no login, and an inherited token never passes.
+        expect(claudeAgentEnvironment(inherited, {})).toEqual({ PATH: '/bin' });
     });
 });
 
@@ -255,8 +236,7 @@ describe('the OpenCode runner on the Claude Agent route', () => {
         skills: new OpenCodeSkillStaging(files, new RunnerContextStaging(files)),
         catalog: () => modelCatalogFixture,
     });
-    const prepare = () =>
-        runner.prepare(workbench, { CLAUDE_CODE_OAUTH_TOKEN: 'placeholder-token' });
+    const prepare = () => runner.prepare(workbench);
 
     test("runs Claude Code's own probe on the login the route uses, and nothing else", async () => {
         const prepared = await prepare();
@@ -266,9 +246,9 @@ describe('the OpenCode runner on the Claude Agent route', () => {
             expect(claude.env).toMatchObject({
                 PATH: '/bin',
                 CLAUDE_SECURESTORAGE_CONFIG_DIR: '/workbench-credentials/claude',
-                CLAUDE_CODE_OAUTH_TOKEN: 'placeholder-token',
             });
             expect(claude.env.ANTHROPIC_API_KEY).toBeUndefined();
+            expect(claude.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
             // OpenCode's own commands see the runtime as before.
             const listing = prepared.native(docker, ['opencode', 'auth', 'list']);
             expect(listing.env.ANTHROPIC_API_KEY).toBe('placeholder-key');
@@ -288,7 +268,7 @@ describe('the OpenCode runner on the Claude Agent route', () => {
                 claudeConfiguration()
             );
             expect(invocation.env.ANTHROPIC_API_KEY).toBeUndefined();
-            expect(invocation.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('placeholder-token');
+            expect(invocation.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
             expect(prepared.publicInvocation(invocation)).toMatchObject({
                 opencode_config: { model: 'claude-agent/claude-opus-5-5' },
             });

@@ -1,4 +1,5 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
+import type { PendingAuthentication } from '../auth/pending.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
 import type { OutcomeCompleteness, RunOutcome } from '../outcomes/contracts.js';
 import type { RepositoryBinding } from '../repositories/contracts.js';
@@ -25,6 +26,7 @@ import {
     type ResolvedWorkbenchReference,
     selectedRuntime,
 } from '../workbench/index.js';
+import { RunCancelledError } from './cancelled.js';
 import { RunEvents, type WorkbenchEvent } from './events.js';
 import { ExecutionPreparation } from './preparation.js';
 import { RunStore } from './store.js';
@@ -79,8 +81,8 @@ export interface InteractiveRunOptions {
     allowUncheckedGpu?: boolean;
     session?: RunnerSessionContext;
     interactive?: boolean;
-    connection?: string;
-    allowAuthentication?: boolean;
+    auth?: string;
+    onAuthentication?: (request: PendingAuthentication) => Promise<void>;
 }
 
 /** The disposition code of a permission or question the runner withdrew. */
@@ -171,9 +173,6 @@ export class InteractiveRun {
             });
             session = await preparedRunner.startSession(preparedRuntime, {
                 configuration: prepared.configuration,
-                ...(prepared.authentication
-                    ? { authentication: prepared.authentication }
-                    : {}),
                 host: {
                     emit: async (event) => {
                         await emitter.emitDraft(event);
@@ -227,12 +226,19 @@ export class InteractiveRun {
                 .then(() => preparation.infrastructure())
                 .catch(() => undefined);
             await emitter
-                .emit('run.failed', {
-                    message: InteractiveRun.errorMessage(error),
-                    ...AuthenticationRequiredError.failure(error),
-                    ...(outcomeId ? { outcome_id: outcomeId } : {}),
-                    ...(infrastructure ? { infrastructure } : {}),
-                })
+                .emit(
+                    error instanceof RunCancelledError ? 'run.cancelled' : 'run.failed',
+                    {
+                        ...(error instanceof RunCancelledError
+                            ? { reason: error.message }
+                            : {
+                                  message: InteractiveRun.errorMessage(error),
+                                  ...AuthenticationRequiredError.failure(error),
+                              }),
+                        ...(outcomeId ? { outcome_id: outcomeId } : {}),
+                        ...(infrastructure ? { infrastructure } : {}),
+                    }
+                )
                 .catch(() => undefined);
             throw error;
         }

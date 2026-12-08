@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Connection } from '../src/database/connection.js';
+import { RunControlStore } from '../src/database/runs/controls.js';
 import { ProcessProbe } from '../src/processes/probe.js';
 import { RunControl } from '../src/runs/control.js';
 import { StoredRunHandle } from '../src/runs/handle.js';
@@ -22,6 +23,38 @@ afterEach(async () => {
 });
 
 describe('durable run control', () => {
+    test('scrubs an authentication response in the transaction that settles its request', () => {
+        let inside = false;
+        const operations: string[] = [];
+        const store = new RunControlStore({
+            one: () => undefined,
+            run: (sql, ...values) => {
+                expect(inside).toBeTrue();
+                if (sql.startsWith('UPDATE control_requests')) {
+                    expect(values[0]).toBe('[sign-in code delivered]');
+                    operations.push('scrub');
+                } else if (sql.startsWith('INSERT')) operations.push('answered');
+                else operations.push('retired');
+                return { changes: 1, lastInsertRowid: 0 };
+            },
+            transaction: (operation) => {
+                inside = true;
+                try {
+                    return operation();
+                } finally {
+                    inside = false;
+                }
+            },
+        });
+        store.settle(
+            'wb_abcdefghijklmnopqrst',
+            'answer',
+            '{"outcome":"accepted"}',
+            true
+        );
+        expect(operations).toEqual(['scrub', 'answered', 'retired']);
+    });
+
     test('delivers private input once and persists only a payload-free receipt', async () => {
         const { home, connection, runs } = await environment();
         const run = await fixtureRun(runs);

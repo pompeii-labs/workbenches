@@ -1,4 +1,3 @@
-import type { RunnerConnectionSelection } from '../connections/store.js';
 import type { ResolvedRunnerConfiguration } from '../models/index.js';
 import type { WorkbenchEventDraft } from '../runs/events.js';
 import type { ResolvedWorkbench, RuntimeProcessHandle } from '../types.js';
@@ -202,7 +201,6 @@ export interface RunnerSessionStartOptions {
     configuration: ResolvedRunnerConfiguration;
     host: RunnerSessionHost;
     session?: RunnerSessionContext;
-    authentication?: RunnerConnectionSelection;
 }
 
 export interface RunnerSessionAdapter {

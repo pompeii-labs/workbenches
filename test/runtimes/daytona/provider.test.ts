@@ -300,22 +300,6 @@ describe('DaytonaRuntimeProvider', () => {
         expect(client.createOptions).toHaveLength(0);
     });
 
-    test('rejects native credential storage, which has no Daytona store', async () => {
-        const credentials = track(
-            await mkdtemp(join(tmpdir(), 'workbench-daytona-creds-'))
-        );
-        await expect(
-            daytonaProvider({ client: new FakeClient() }).prepare({
-                ...request(await fixture()),
-                credentials: {
-                    runtime: 'e2b',
-                    runner: 'opencode',
-                    directory: credentials,
-                },
-            })
-        ).rejects.toThrow('Daytona received credential storage for the e2b runtime');
-    });
-
     test('requires a sandbox id to reconnect', async () => {
         await expect(
             daytonaProvider({ client: new FakeClient() }).adopt(

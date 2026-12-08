@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-
 import {
     type ModelCatalogSnapshot,
     ModelRouter,
@@ -25,7 +24,7 @@ import { CLAUDE_CODE_VERSION } from './capabilities.js';
 import type { ClaudeCodeConfigStaging, StagedClaudeCodeConfig } from './config.js';
 import { claudeCodeConnection } from './connection.js';
 import { ClaudeCodeCost, runtimeCostStore } from './cost.js';
-import { ClaudeCodeCredentialSettings, claudeCodeCredentials } from './credentials.js';
+import { claudeCodeCredentials } from './credentials.js';
 import { ClaudeCodeEventAdapter } from './events.js';
 import { userMessage } from './input.js';
 import {
@@ -36,12 +35,8 @@ import {
 } from './invocation.js';
 import type { OpenRouterAccess } from './openrouter.js';
 import { type ClaudeCodeSpawn, defaultSpawn, executeOnHost } from './process.js';
-import {
-    type ClaudeCodeRoute,
-    claudeCodeLogin,
-    claudeCodeLoginDirectory,
-    claudeCodeRoute,
-} from './routes.js';
+import { type ClaudeCodeRoute, claudeCodeLogin, claudeCodeRoute } from './routes.js';
+import { startClaudeCodeSignIn } from './signin.js';
 
 export interface ClaudeCodeRunnerDependencies {
     /** Stages the config directory. The CLI passes one over the local disk. */
@@ -66,24 +61,9 @@ export class ClaudeCodeRunner extends Runner {
     readonly standardInput = true;
     readonly connection = claudeCodeConnection;
     readonly credentials = claudeCodeCredentials;
+    override readonly signIn = startClaudeCodeSignIn;
     /** Older releases refuse the options the session starts Claude Code with. */
     override readonly minimumVersion = CLAUDE_CODE_VERSION;
-    /** A `claude setup-token` subscription token, taken from the person's own environment on any runtime. */
-    override readonly nativeCredentialVariables = ['CLAUDE_CODE_OAUTH_TOKEN'];
-    /**
-     * `claude auth login` with a claude.ai subscription, into the member's
-     * sign-ins on a worker, where their local and docker runs there read and
-     * renew it. Its own credential store, never the account's default, keeps
-     * the macOS keychain entry of the account's own login out of reach.
-     */
-    override readonly keychainSignIn = true;
-    override readonly workerSignIn = {
-        arguments: () => ['auth', 'login', '--claudeai'],
-        environment: (root: string) => ({
-            CLAUDE_SECURESTORAGE_CONFIG_DIR: claudeCodeLoginDirectory(root),
-        }),
-    };
-
     constructor(private readonly dependencies: ClaudeCodeRunnerDependencies) {
         super();
         this.evalConfiguration = dependencies.config.evalConfiguration;
@@ -154,10 +134,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
     readonly #staging: ClaudeCodeConfigStaging;
     readonly #session: ClaudeCodeSessionAdapter;
     readonly #router: ModelRouter;
-    /** The host environment, the only source of a subscription token. */
-    readonly #host: Record<string, string | undefined>;
     readonly #platform: NodeJS.Platform | undefined;
-    readonly #credentials = new ClaudeCodeCredentialSettings();
     #repositoryRead = false;
     /** How the route of the last built invocation is paid, for its event normalizer. */
     #billing: ClaudeCodeRoute['billing'] = 'metered';
@@ -168,7 +145,6 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
         staging: ClaudeCodeConfigStaging;
         session: ClaudeCodeSessionAdapter;
         catalog: ModelCatalogSnapshot;
-        host: Record<string, string | undefined>;
         platform: NodeJS.Platform | undefined;
     }) {
         this.#workbench = options.workbench;
@@ -176,7 +152,6 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
         this.#staging = options.staging;
         this.#session = options.session;
         this.#router = new ModelRouter(options.catalog);
-        this.#host = options.host;
         this.#platform = options.platform;
         this.assets = [{ path: options.staged.configDirectory, access: 'read-write' }];
     }
@@ -193,7 +168,6 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             staging: dependencies.config,
             session,
             catalog: dependencies.catalog(),
-            host: environment,
             platform: dependencies.platform,
         });
     }
@@ -227,7 +201,6 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
     /** A native command against the staged config, such as the credential probe. */
     native(runtime: PreparedRuntime, command: string[]): RunnerInvocation {
         const configDirectory = runtime.pathFor(this.#staged.configDirectory);
-        const token = this.#host.CLAUDE_CODE_OAUTH_TOKEN?.trim();
         return {
             command,
             cwd: runtime.workspaceDirectory,
@@ -235,15 +208,10 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
                 ...withoutClaudeVariables(runtime.environment),
                 CLAUDE_CONFIG_DIR: configDirectory,
                 CLAUDE_SECURESTORAGE_CONFIG_DIR:
-                    claudeCodeLogin(runtime.name, runtime.credentialRoot) ??
-                    configDirectory,
-                ...(token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {}),
+                    claudeCodeLogin(runtime.credentialRoot) ?? configDirectory,
             },
         };
     }
-
-    connectionEnvironment = (runtime: PreparedRuntime) =>
-        this.#credentials.load(runtime);
 
     publicInvocation(invocation: RunnerInvocation): Record<string, unknown> {
         return {
@@ -330,7 +298,6 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
         launch: (invocation: RunnerInvocation) => ReturnType<ClaudeCodeSpawn>
     ): Promise<PreparedClaudeCodeSession> {
         const staged = this.#staged;
-        await this.#credentials.load(target);
         const configDirectory = options.session
             ? join(options.session.directory, SESSION_CONFIG)
             : target.pathFor(staged.configDirectory);
@@ -398,7 +365,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             environment: this.#router.environmentForRoute(
                 this.#workbench,
                 configuration,
-                this.#credentials.environment(target)
+                target.environment
             ),
             routeEnvironment: options.route.environment,
             model: configuration.nativeModel,
@@ -425,10 +392,9 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             environment: this.#router.environmentForRoute(
                 this.#workbench,
                 configuration,
-                this.#credentials.environment(target)
+                target.environment
             ),
             keys: this.#router.catalog.providers[configuration.provider]?.env ?? [],
-            oauthToken: this.#host.CLAUDE_CODE_OAUTH_TOKEN,
             authenticationMethod: configuration.authenticationMethod,
             configDirectory,
         });

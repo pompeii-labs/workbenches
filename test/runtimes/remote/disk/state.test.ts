@@ -11,7 +11,6 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeCredentialPaths } from '../../../../src/connections/index.js';
 import { SandboxArchive } from '../../../../src/runtimes/remote/disk/archive.js';
 import { DiskAssetSnapshot } from '../../../../src/runtimes/remote/disk/snapshot.js';
 import { StateStore } from '../../../../src/runtimes/remote/disk/state.js';
@@ -116,53 +115,9 @@ describe('E2B managed native state', () => {
             await readFile(join((await store.source()).directory, 'HEAD'), 'utf8')
         ).toBe('ref: refs/heads/feature\n');
     });
-    test('stages only auth files and ignores concurrent session caches in legacy credential generations', async () => {
+    test('persists native state and rejects conflicting refreshes', async () => {
         const root = await directory();
-        const legacy = new StateStore(archives, root);
-        await legacy.install(
-            await archive('auth', 'old cache'),
-            (await legacy.source()).version,
-            1_024
-        );
-        const store = new StateStore(archives, root, nativeCredentialPaths());
-        const baseline = await store.source();
-        await writeFile(
-            join(baseline.directory, 'opencode', 'opencode.db'),
-            'changed cache'
-        );
-        expect((await store.source()).version).toBe(baseline.version);
-        await Promise.all([
-            store.install(
-                await archive('auth', 'first remote cache'),
-                baseline.version,
-                1_024
-            ),
-            store.install(
-                await archive('auth', 'second remote cache'),
-                baseline.version,
-                1_024
-            ),
-        ]);
-        expect(await store.source()).toEqual(baseline);
-        const snapshot = await DiskAssetSnapshot.create(
-            {
-                hostPath: root,
-                runtimePath: '/credentials',
-                access: 'read-write',
-                kind: 'credentials',
-                excludedHostPaths: [],
-            },
-            1_024,
-            undefined,
-            sources
-        );
-        snapshots.push(snapshot);
-        expect([...snapshot.entries.keys()]).toEqual(['opencode/auth.json']);
-    });
-
-    test('persists auth alone while still rejecting conflicting credential refreshes', async () => {
-        const root = await directory();
-        const store = new StateStore(archives, root, nativeCredentialPaths());
+        const store = new StateStore(archives, root);
         const baseline = await store.source();
         await store.install(
             await archive('first auth', 'cache'),
@@ -174,10 +129,8 @@ describe('E2B managed native state', () => {
             await readFile(join(current.directory, 'opencode', 'auth.json'), 'utf8')
         ).toBe('first auth');
         expect(
-            await stat(join(current.directory, 'opencode', 'opencode.db')).catch(
-                () => undefined
-            )
-        ).toBeUndefined();
+            await readFile(join(current.directory, 'opencode', 'opencode.db'), 'utf8')
+        ).toBe('cache');
         await expect(
             store.install(
                 await archive('conflicting auth', 'cache'),
@@ -202,9 +155,9 @@ describe('E2B managed native state', () => {
         const outside = await directory();
         await writeFile(join(outside, 'auth.json'), 'outside');
         await symlink(outside, join(root, 'opencode'));
-        await expect(
-            new StateStore(archives, root, nativeCredentialPaths()).source()
-        ).rejects.toThrow('non-regular file');
+        await expect(new StateStore(archives, root).source()).rejects.toThrow(
+            'non-regular file'
+        );
     });
 
     test('retries an already activated archive after interrupted progress journaling', async () => {
@@ -246,7 +199,7 @@ describe('E2B managed native state', () => {
                 hostPath: root,
                 runtimePath: '/state',
                 access: 'read-write',
-                kind: 'credentials',
+                kind: 'state',
                 excludedHostPaths: [],
             },
             1_024,

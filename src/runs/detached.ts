@@ -1,6 +1,4 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
 import { ModelCatalog } from '../models/catalog.js';
-import { connectAdvice } from '../models/index.js';
 import type { RepositoryRequest } from '../repositories/contracts.js';
 import { RuntimeRegistry, RuntimeSmoke } from '../runtimes/index.js';
 import {
@@ -29,7 +27,7 @@ export interface StartDetachedRunOptions {
     environmentOverrides: EnvironmentOverrides;
     allowHostDocker: boolean;
     allowUncheckedGpu: boolean;
-    connection?: string;
+    auth?: string;
     /** The host environment the run inherits instead of this process's own. */
     environment?: Record<string, string | undefined>;
 }
@@ -84,7 +82,7 @@ export class DetachedRunLauncher {
                 options.step?.(
                     `checking the ${selectedRuntime(resolved.workbench).name} runtime and image`
                 );
-                const smoke = await new RuntimeSmoke({
+                await new RuntimeSmoke({
                     ...(options.signal ? { signal: options.signal } : {}),
                     ...(options.smokeRun ? { run: options.smokeRun } : {}),
                     workbench: resolved.workbench,
@@ -96,13 +94,8 @@ export class DetachedRunLauncher {
                     allowHostDocker: options.allowHostDocker,
                     reference: options.workbench,
                     home: this.home,
-                    ...(options.connection ? { connection: options.connection } : {}),
+                    ...(options.auth ? { auth: options.auth } : {}),
                 }).check();
-                if (!smoke.authentication.ready) {
-                    throw new AuthenticationRequiredError(
-                        `No authenticated route is available for ${smoke.authentication.model}. ${connectAdvice(smoke.authentication.connectCommand)}.`
-                    );
-                }
             }
             options.signal?.throwIfAborted();
             options.step?.('starting the session');
@@ -114,7 +107,7 @@ export class DetachedRunLauncher {
                 workspaces,
                 allowHostDocker: options.allowHostDocker,
                 ...(options.allowUncheckedGpu ? { allowUncheckedGpu: true } : {}),
-                ...(options.connection ? { connection: options.connection } : {}),
+                ...(options.auth ? { auth: options.auth } : {}),
                 ...(options.environment ? { environment: options.environment } : {}),
             });
             options.prepared?.(run);

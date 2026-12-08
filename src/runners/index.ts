@@ -33,7 +33,6 @@ export {
     type RunnerCredentialProbe,
     type RunnerCredentials,
     type RunnerEventNormalizer,
-    type RunnerHostSignIn,
     type RunnerProviderAccess,
     type RunnerSignIn,
     type RunnerSummary,

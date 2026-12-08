@@ -35,7 +35,7 @@ export interface WorkerOutcome {
 export interface WorkerRunContext {
     run: Pick<WorkerRunSpec, 'run_id' | 'runtime' | 'member_id'> & {
         runner: string;
-        connection: string | null;
+        auth: string | null;
     };
     start?: RunStart;
 }

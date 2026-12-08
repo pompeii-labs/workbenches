@@ -100,7 +100,6 @@ export class FakeOpenCodeV2Server {
             },
             fetch: (input, init) => this.fetch(input, init),
             startupTimeoutMs: 1000,
-            authenticationTimeoutMs: 1000,
         });
     }
 

@@ -1,3 +1,11 @@
+export type { AuthSelection, ResolvedAuth } from './auth/contracts.js';
+export { AuthenticationRequiredError } from './auth/error.js';
+export { AuthKeys } from './auth/keys.js';
+export {
+    RunAuth,
+    type RunAuthOptions,
+    type RunnerAuthenticationStatus,
+} from './auth/run.js';
 export {
     type CatalogEntry,
     type CatalogRegistryReference,
@@ -7,16 +15,6 @@ export {
     type SnapshotFile,
     WorkbenchPackage,
 } from './catalog/index.js';
-export {
-    type ConnectionAuthenticationMethod,
-    ConnectionInspector,
-    type ConnectionRuntime,
-    ConnectionStore,
-    type RunnerAuthenticationStatus,
-    type RunnerConnectionContext,
-    type RunnerConnectionSelection,
-    type StoredRunnerConnection,
-} from './connections/index.js';
 export { EvalCheck } from './evals/check.js';
 export type {
     EvalArm,
@@ -47,7 +45,6 @@ export {
 } from './models/catalog.js';
 export {
     type AuthenticatedModelRoute,
-    connectCommand,
     type ModelCatalogAuthenticationMethod,
     type ModelCatalogData,
     type ModelCatalogHarness,
@@ -154,7 +151,6 @@ export {
     type RunnerEventNormalizer,
     type RunnerFileStat,
     type RunnerFiles,
-    type RunnerHostSignIn,
     type RunnerImageInput,
     type RunnerInput,
     type RunnerPermissionDecision,
@@ -234,7 +230,6 @@ export {
     type RuntimeBuildRequest,
     type RuntimeCommandOptions,
     type RuntimeCommandResult,
-    type RuntimeCredentialBinding,
     type RuntimeDependencies,
     RuntimeError,
     type RuntimeExecutionRequest,

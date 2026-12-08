@@ -1,7 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-
-import { ActiveModelCatalog, ModelRouter } from '../../models/index.js';
+import { sandboxEnvironment, workbenchVariableNames } from '../../auth/environment.js';
 import type { ResolvedWorkbench } from '../../types.js';
 import type { RuntimePrepareRequest } from '../contracts.js';
 import { readContainerForwardNames } from '../hostvariables.js';
@@ -173,6 +172,10 @@ export class DockerMountPlan {
 
     containerEnvironment(): Record<string, string | undefined> {
         return {
+            ...sandboxEnvironment(
+                this.request.environment,
+                workbenchVariableNames(this.request.workbench)
+            ),
             HOME: '/tmp/workbench-home',
             ...(this.request.repository
                 ? {
@@ -180,12 +183,6 @@ export class DockerMountPlan {
                       WORKBENCH_REPOSITORY_REVISION: this.request.repository.revision,
                   }
                 : {}),
-            ...Object.fromEntries(
-                DockerMountPlan.environmentNames(this.request.workbench).map((name) => [
-                    name,
-                    this.request.environment[name],
-                ])
-            ),
             ...this.forwardedEnvironment(),
             ...(this.request.repository?.delivery === 'pr'
                 ? Object.fromEntries(
@@ -221,17 +218,6 @@ export class DockerMountPlan {
             if (value !== undefined) forwarded[name] = value;
         }
         return forwarded;
-    }
-
-    static environmentNames(workbench: ResolvedWorkbench): string[] {
-        return [
-            ...new Set([
-                ...Object.keys(workbench.manifest.env),
-                ...new ModelRouter(
-                    ActiveModelCatalog.current()
-                ).providerEnvironmentNames(workbench),
-            ]),
-        ];
     }
 
     private repositoryPathFor(workbench: ResolvedWorkbench): string {
