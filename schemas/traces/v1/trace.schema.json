@@ -1,0 +1,72 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Runner trace version 1",
+    "type": "object",
+    "required": ["trace", "runner", "session_id", "messages", "tools", "missing"],
+    "additionalProperties": false,
+    "properties": {
+        "trace": { "const": 1 },
+        "runner": { "type": "string", "minLength": 1 },
+        "session_id": { "type": "string", "minLength": 1 },
+        "runner_version": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "messages": { "type": "array", "items": { "$ref": "#/$defs/message" } },
+        "tools": { "type": "array", "items": { "$ref": "#/$defs/tool" } },
+        "file_changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["path"],
+                "additionalProperties": false,
+                "properties": { "path": { "type": "string" }, "patch": {} }
+            }
+        },
+        "missing": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^/" }
+        }
+    },
+    "$defs": {
+        "usage": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+                "input": { "type": "number", "minimum": 0 },
+                "output": { "type": "number", "minimum": 0 },
+                "reasoning": { "type": "number", "minimum": 0 },
+                "cache_read": { "type": "number", "minimum": 0 },
+                "cache_write": { "type": "number", "minimum": 0 }
+            }
+        },
+        "message": {
+            "type": "object",
+            "required": ["role"],
+            "additionalProperties": false,
+            "properties": {
+                "id": { "type": "string" },
+                "parent_id": { "type": "string" },
+                "role": { "enum": ["user", "assistant", "system"] },
+                "content": {},
+                "context": {},
+                "model": { "type": "string", "minLength": 1 },
+                "usage": { "$ref": "#/$defs/usage" }
+            }
+        },
+        "tool": {
+            "type": "object",
+            "required": ["id", "name"],
+            "additionalProperties": false,
+            "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "name": { "type": "string", "minLength": 1 },
+                "input": {},
+                "output": {},
+                "target": { "type": "string" },
+                "exit_code": { "type": "integer" },
+                "duration_ms": { "type": "number", "minimum": 0 }
+            }
+        }
+    }
+}

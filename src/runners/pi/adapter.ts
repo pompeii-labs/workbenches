@@ -9,6 +9,7 @@ import type {
 import type { PiConfigStaging } from './config.js';
 import { PI_PACKAGE_VERSION } from './providers.js';
 import { PiRpcSession } from './session.js';
+import { PiTrace } from './trace.js';
 
 export const PI_SESSION_DECLARATION: RunnerAdapterDeclaration = {
     native: {
@@ -85,6 +86,7 @@ export interface PreparedPiSession {
 export class PiSessionAdapter implements RunnerSessionAdapter {
     readonly runner = 'pi';
     readonly declaration = PI_SESSION_DECLARATION;
+    readonly trace = new PiTrace();
     private readonly dependencies: Required<Omit<PiSessionDependencies, 'config'>>;
     private readonly config: PiConfigStaging;
 

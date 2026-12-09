@@ -268,6 +268,16 @@ export {
 } from './sources/index.js';
 export { workbenchHome } from './storage.js';
 export type {
+    RunnerTraceAdapter,
+    TraceArtifact,
+    TraceDocument,
+    TraceFileChange,
+    TraceMessage,
+    TraceRequest,
+    TraceTool,
+    TraceUsage,
+} from './traces/index.js';
+export type {
     ResolvedWorkbench,
     ResolvedWorkbenchSkill,
     RunnerInvocation,

@@ -15,6 +15,7 @@ import {
 } from './server.js';
 import { OpenCodeServerSession } from './session.js';
 import type { OpenCodeSkillStaging } from './skills.js';
+import { OpenCodeTrace } from './trace.js';
 
 export interface OpenCodeSessionDependencies {
     /**
@@ -51,6 +52,7 @@ export interface PreparedOpenCodeSession {
 export class OpenCodeSessionAdapter implements RunnerSessionAdapter {
     readonly runner = 'opencode';
     readonly declaration = OPENCODE_SESSION_DECLARATION;
+    readonly trace = new OpenCodeTrace();
     private readonly dependencies: Required<
         Omit<OpenCodeSessionDependencies, 'skills'>
     >;

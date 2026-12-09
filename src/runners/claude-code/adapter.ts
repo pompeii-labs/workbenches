@@ -9,6 +9,7 @@ import type { ClaudeCodeStagedPaths } from './invocation.js';
 import type { OpenRouterAccess } from './openrouter.js';
 import { type ClaudeCodeSpawn, defaultSpawn } from './process.js';
 import { ClaudeCodeSession } from './session.js';
+import { ClaudeCodeTrace } from './trace.js';
 
 /** What a session needs from staging, routing, and the runtime before it starts. */
 export interface PreparedClaudeCodeSession {
@@ -48,6 +49,7 @@ export interface ClaudeCodeSessionDependencies {
 export class ClaudeCodeSessionAdapter implements RunnerSessionAdapter {
     readonly runner = 'claude-code';
     readonly declaration = CLAUDE_CODE_SESSION_DECLARATION;
+    readonly trace = new ClaudeCodeTrace();
     private readonly spawn: ClaudeCodeSpawn;
     private readonly stopTimeoutMs: number;
 

@@ -1,0 +1,38 @@
+{
+    "info": { "id": "session_test", "version": "2.5.0" },
+    "messages": [
+        {
+            "id": "user_test",
+            "type": "user",
+            "text": "Run printf hello",
+            "time": { "created": 1000 }
+        },
+        {
+            "id": "assistant_test",
+            "type": "assistant",
+            "model": { "providerID": "test", "modelID": "test-model" },
+            "tokens": {
+                "input": 10,
+                "output": 5,
+                "reasoning": 0,
+                "cache": { "read": 0, "write": 0 }
+            },
+            "time": { "created": 1100, "completed": 1300 },
+            "content": [
+                { "type": "text", "text": "I will run printf hello." },
+                {
+                    "type": "tool",
+                    "id": "tool_test",
+                    "name": "bash",
+                    "state": {
+                        "status": "completed",
+                        "input": { "command": "printf hello" },
+                        "content": [{ "type": "text", "text": "hello" }],
+                        "metadata": { "exit": 0 }
+                    },
+                    "time": { "created": 1100, "ran": 1200, "completed": 1250 }
+                }
+            ]
+        }
+    ]
+}
