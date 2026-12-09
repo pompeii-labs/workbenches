@@ -28,7 +28,11 @@ export class AssetStage<S extends StagedAsset> {
     ) {}
 
     /** Stages `assets` and returns each tracked workspace's baseline by index. */
-    async stage(assets: S[], home = defaultHome): Promise<Map<number, string>> {
+    async stage(
+        assets: S[],
+        home = defaultHome,
+        grading = false
+    ): Promise<Map<number, string>> {
         const provider = this.rules.provider;
         await new StagingDirectories(this.sandbox, this.rules).prepare([
             home,
@@ -59,7 +63,7 @@ export class AssetStage<S extends StagedAsset> {
                       `tar -xzf ${quote(remoteArchive)} -C /tmp`,
                       `mv /tmp/.workbench-file ${quote(target)}`,
                   ];
-            const tracked = this.tracked(asset);
+            const tracked = !grading && this.tracked(asset);
             if (tracked) {
                 const tracking = workspaceTracking(assets, index);
                 command.push(
