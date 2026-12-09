@@ -3,9 +3,9 @@ import { ClaudeCodeTrace } from '@pompeii-labs/workbench/runners/claude-code/tra
 import { OpenCodeTrace } from '@pompeii-labs/workbench/runners/opencode/trace';
 import { PiTrace } from '@pompeii-labs/workbench/runners/pi/trace';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import type { RunnerInvocation } from '../src/types.js';
+import type { RunnerInvocation } from '../../src/types.js';
 
-const fixtures = `${import.meta.dir}/fixtures/traces`;
+const fixtures = `${import.meta.dir}/../fixtures/traces`;
 const invocation: RunnerInvocation = { command: [], cwd: '/workspace', env: {} };
 const request = {
     sessionId: 'session_test',
@@ -37,7 +37,7 @@ describe('native traces', () => {
             const runtime = new RemoteRuntime(source);
             const result = await adapter.collect(runtime, request);
             const schema = await Bun.file(
-                `${import.meta.dir}/../schemas/traces/v1/trace.schema.json`
+                `${import.meta.dir}/../../schemas/traces/v1/trace.schema.json`
             ).json();
             const validate = new Ajv2020({ allErrors: true }).compile(schema);
             expect(validate(result.trace), JSON.stringify(validate.errors)).toBe(true);
@@ -198,7 +198,9 @@ describe('native traces', () => {
     for (const runner of ['opencode', 'claude-code', 'pi']) {
         test(`${runner} trace import bundles with no node imports`, async () => {
             const result = await Bun.build({
-                entrypoints: [`${import.meta.dir}/../src/runners/${runner}/trace.ts`],
+                entrypoints: [
+                    `${import.meta.dir}/../../src/runners/${runner}/trace.ts`,
+                ],
                 target: 'browser',
             });
             expect(result.success).toBe(true);

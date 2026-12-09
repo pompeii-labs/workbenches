@@ -1,6 +1,5 @@
 import type { TraceDocument, TraceRequest, TraceTool } from '../../traces/contracts.js';
 import { NativeTrace } from '../../traces/native.js';
-import { duration, entries, number, record, text, usage } from '../../traces/record.js';
 
 export class OpenCodeTrace extends NativeTrace {
     readonly runner = 'opencode';
@@ -17,8 +16,8 @@ export class OpenCodeTrace extends NativeTrace {
     }
 
     protected convert(source: string, sessionId: string): TraceDocument {
-        const value = record(JSON.parse(source));
-        const info = record(value.info);
+        const value = this.record(JSON.parse(source));
+        const info = this.record(value.info);
         if (info.id !== sessionId || !Array.isArray(value.messages)) throw new Error();
         const trace: TraceDocument = {
             trace: 1,
@@ -28,18 +27,18 @@ export class OpenCodeTrace extends NativeTrace {
             tools: [],
             missing: [],
         };
-        const version = text(info.version);
+        const version = this.text(info.version);
         if (version) trace.runner_version = version;
-        for (const entry of entries(value.messages)) {
-            const message = entry.info ? record(entry.info) : entry;
+        for (const entry of this.entries(value.messages)) {
+            const message = entry.info ? this.record(entry.info) : entry;
             const role = message.role ?? message.type;
-            const parts = entries(entry.parts ?? message.content);
+            const parts = this.entries(entry.parts ?? message.content);
             if (role === 'user' || role === 'assistant' || role === 'system') {
-                const model = record(message.model);
-                const modelId = text(message.modelID) ?? text(model.modelID);
-                const tokens = record(message.tokens);
-                const cache = record(tokens.cache);
-                const counts = usage(
+                const model = this.record(message.model);
+                const modelId = this.text(message.modelID) ?? this.text(model.modelID);
+                const tokens = this.record(message.tokens);
+                const cache = this.record(tokens.cache);
+                const counts = this.usage(
                     { ...tokens, cacheRead: cache.read, cacheWrite: cache.write },
                     {
                         input: 'input',
@@ -51,7 +50,7 @@ export class OpenCodeTrace extends NativeTrace {
                 );
                 trace.messages.push({
                     role,
-                    ...(text(message.id) ? { id: String(message.id) } : {}),
+                    ...(this.text(message.id) ? { id: String(message.id) } : {}),
                     ...(message.text !== undefined
                         ? { content: message.text }
                         : Array.isArray(entry.parts ?? message.content)
@@ -62,7 +61,7 @@ export class OpenCodeTrace extends NativeTrace {
                 });
                 if (modelId) trace.model = modelId;
             }
-            const snapshot = record(message.snapshot);
+            const snapshot = this.record(message.snapshot);
             this.files(trace, snapshot.files);
             for (const part of parts) {
                 if (part.type === 'patch') this.files(trace, part.files);
@@ -74,13 +73,16 @@ export class OpenCodeTrace extends NativeTrace {
     }
 
     private tool(part: Record<string, unknown>): TraceTool {
-        const state = record(part.state);
-        const time = record(part.time ?? state.time);
-        const metadata = record(state.metadata);
-        const exit = number(metadata.exit);
-        const elapsed = duration(time.ran ?? time.start, time.completed ?? time.end);
-        const id = text(part.callID) ?? text(part.id);
-        const name = text(part.tool) ?? text(part.name);
+        const state = this.record(part.state);
+        const time = this.record(part.time ?? state.time);
+        const metadata = this.record(state.metadata);
+        const exit = this.number(metadata.exit);
+        const elapsed = this.duration(
+            time.ran ?? time.start,
+            time.completed ?? time.end
+        );
+        const id = this.text(part.callID) ?? this.text(part.id);
+        const name = this.text(part.tool) ?? this.text(part.name);
         if (!id || !name) throw new Error();
         return {
             id,

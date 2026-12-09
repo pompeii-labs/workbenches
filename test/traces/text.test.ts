@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { stripVTControlCharacters } from 'node:util';
-import { displayText } from '../src/runners/text.js';
+import { displayText } from '../../src/runners/text.js';
 
 test('storage-free target display keeps the existing terminal control policy', () => {
     const esc = String.fromCharCode(27);

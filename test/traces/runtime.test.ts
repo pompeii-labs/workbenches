@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { ClaudeCodeTrace } from '@pompeii-labs/workbench/runners/claude-code/trace';
 import { OpenCodeTrace } from '@pompeii-labs/workbench/runners/opencode/trace';
 import { PiTrace } from '@pompeii-labs/workbench/runners/pi/trace';
-import { RunnerRegistry } from '../src/runners/registry.js';
-import type { RunnerInvocation } from '../src/types.js';
+import { RunnerRegistry } from '../../src/runners/registry.js';
+import type { RunnerInvocation } from '../../src/types.js';
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -62,9 +62,9 @@ test('JSONL readers select the native session within its runtime directory', asy
     directories.push(directory);
     const projects = join(directory, 'projects', 'workspace');
     await mkdir(projects, { recursive: true });
-    const pi = await Bun.file(`${import.meta.dir}/fixtures/traces/pi.jsonl`).text();
+    const pi = await Bun.file(`${import.meta.dir}/../fixtures/traces/pi.jsonl`).text();
     const claude = await Bun.file(
-        `${import.meta.dir}/fixtures/traces/claude.jsonl`
+        `${import.meta.dir}/../fixtures/traces/claude.jsonl`
     ).text();
     await writeFile(join(directory, 'record_session_test.jsonl'), pi);
     await writeFile(join(projects, 'session_test.jsonl'), claude);
@@ -97,7 +97,7 @@ test('OpenCode exports with the native invocation environment on either CLI vers
     const directory = await mkdtemp(join(tmpdir(), 'workbench-traces-'));
     directories.push(directory);
     const fixture = await Bun.file(
-        `${import.meta.dir}/fixtures/traces/opencode.json`
+        `${import.meta.dir}/../fixtures/traces/opencode.json`
     ).text();
     const binary = join(directory, 'opencode');
     for (const version of ['2.5.0', '1.17.11']) {
