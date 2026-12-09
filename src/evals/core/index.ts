@@ -33,6 +33,7 @@ export {
 export { type EvalHostPin, EvalPlan } from './plan.js';
 export { EvalReport, type EvalStatistics } from './report.js';
 export type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
+export { EvalRuntime } from './runtime.js';
 export { EvalSet } from './set.js';
 export { type EvalSelection, EvalSuite, type EvalTrialHost } from './suite.js';
 export { EvalWorkspace } from './workspace.js';
