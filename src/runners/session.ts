@@ -1,6 +1,7 @@
 import type { RunnerConnectionSelection } from '../connections/store.js';
 import type { ResolvedRunnerConfiguration } from '../models/index.js';
 import type { WorkbenchEventDraft } from '../runs/events.js';
+import type { RunnerTraceAdapter } from '../traces/contracts.js';
 import type { ResolvedWorkbench, RuntimeProcessHandle } from '../types.js';
 
 /**
@@ -208,5 +209,7 @@ export interface RunnerSessionStartOptions {
 export interface RunnerSessionAdapter {
     readonly runner: string;
     readonly declaration: RunnerAdapterDeclaration;
+    /** Host-only diagnostics, collected after execution and before runtime cleanup. */
+    readonly trace?: RunnerTraceAdapter;
     start(options: RunnerSessionStartOptions): Promise<RunnerSession>;
 }
