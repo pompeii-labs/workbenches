@@ -1,15 +1,7 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import {
-    chmod,
-    link,
-    lstat,
-    mkdir,
-    readdir,
-    readlink,
-    stat,
-    unlink,
-} from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, readdir, readlink, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import tar from 'tar-stream';
@@ -44,9 +36,17 @@ export class EvalV2Archive {
         const temporary = `${path}.${crypto.randomUUID()}.tmp`;
         const omitted = links.map((link) => `work/${link}`);
         const pack = tar.pack();
+        let bytes = 0;
+        const bound = new Transform({
+            transform: (chunk: Buffer, _encoding, callback) => {
+                bytes += chunk.length;
+                callback(null, bytes > this.maximumBytes ? undefined : chunk);
+            },
+        });
         const transfer = pipeline(
             pack,
             createGzip(),
+            bound,
             createWriteStream(temporary, { mode: 0o600, flags: 'wx' })
         );
         void transfer.catch(() => undefined);
@@ -54,7 +54,6 @@ export class EvalV2Archive {
             await this.entries(pack, workspace, output, omitted);
             pack.finalize();
             await transfer;
-            const bytes = (await stat(temporary)).size;
             if (bytes > this.maximumBytes) {
                 await unlink(temporary);
                 return { kept: false, bytes, omitted };
@@ -70,20 +69,30 @@ export class EvalV2Archive {
         }
     }
 
-    unpack(path: string, target: string): Promise<void> {
-        return new EvalV2ArchiveReader(this.maximumBytes).unpack(path, target, {
-            work: 'workspace',
-            output: 'output',
-        });
+    unpack(path: string, target: string, signal?: AbortSignal): Promise<void> {
+        return new EvalV2ArchiveReader(this.maximumBytes).unpack(
+            path,
+            target,
+            {
+                work: 'workspace',
+                output: 'output',
+            },
+            signal
+        );
     }
 
-    unpackHidden(path: string, target: string): Promise<void> {
-        return new EvalV2ArchiveReader(this.maximumBytes).unpack(path, target, {
-            case: 'case',
-            shared: 'shared',
-            reply: 'reply',
-            output: 'output',
-        });
+    unpackHidden(path: string, target: string, signal?: AbortSignal): Promise<void> {
+        return new EvalV2ArchiveReader(this.maximumBytes).unpack(
+            path,
+            target,
+            {
+                case: 'case',
+                shared: 'shared',
+                reply: 'reply',
+                output: 'output',
+            },
+            signal
+        );
     }
 
     private async entries(
@@ -98,6 +107,8 @@ export class EvalV2Archive {
         ]) {
             if (!prefix || !root) throw new Error('Missing archive tree');
             const links = new Map<string, string>();
+            if (!(await lstat(root)).isDirectory())
+                throw new Error(`Archive requires a directory: ${prefix}`);
             const walk = async (source: string, path: string): Promise<void> => {
                 const details = await lstat(source);
                 new TransferRules('Eval archive').validateRelativePath(path);

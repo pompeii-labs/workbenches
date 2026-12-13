@@ -16,21 +16,43 @@ export class EvalV2ArchiveReader {
     async unpack(
         path: string,
         target: string,
-        roots: Record<string, string>
+        roots: Record<string, string>,
+        signal?: AbortSignal
     ): Promise<void> {
+        signal?.throwIfAborted();
         await mkdir(target, { mode: 0o700 });
         const extract = tar.extract();
         const paths = new Map<string, string>();
+        const parents = new Set<string>();
         const links = new Map<string, string>();
         const directories = new Map<string, number>();
+        const created = new Set<string>([target]);
+        const ensure = async (directory: string) => {
+            if (created.has(directory)) return;
+            await mkdir(directory, { recursive: true });
+            created.add(directory);
+        };
         const rules = new TransferRules('Eval archive');
         let bytes = 0;
+        let compressed = 0;
+        let rootSeen = false;
         const bound = new Transform({
             transform: (chunk: Buffer, _encoding, callback) => {
                 bytes += chunk.length;
                 callback(
-                    bytes > this.maximumBytes
-                        ? new Error('Archive exceeds its size limit')
+                    bytes > this.maximumBytes * 10
+                        ? new Error('Expanded archive exceeds its size limit')
+                        : null,
+                    chunk
+                );
+            },
+        });
+        const inputBound = new Transform({
+            transform: (chunk: Buffer, _encoding, callback) => {
+                compressed += chunk.length;
+                callback(
+                    compressed > this.maximumBytes
+                        ? new Error('Compressed archive exceeds its size limit')
                         : null,
                     chunk
                 );
@@ -39,8 +61,16 @@ export class EvalV2ArchiveReader {
         extract.on('entry', (header, body, next) => {
             const entry = async () => {
                 const name = this.name(header.name);
+                if (
+                    !Number.isSafeInteger(header.size) ||
+                    (header.size ?? -1) < 0 ||
+                    !Number.isInteger(header.mode)
+                )
+                    throw new Error('Invalid archive header');
                 // GNU tar may emit an explicit ./ directory before the trees.
                 if (!name && header.type === 'directory') {
+                    if (rootSeen) throw new Error('Duplicate archive root');
+                    rootSeen = true;
                     body.resume();
                     return;
                 }
@@ -52,13 +82,16 @@ export class EvalV2ArchiveReader {
                 if (paths.has(name)) throw new Error(`Duplicate archive path: ${name}`);
                 if (!['file', 'directory', 'symlink'].includes(header.type ?? ''))
                     throw new Error(`Unsupported archive entry: ${name}`);
-                for (const [other, type] of paths) {
-                    if (
-                        (name.startsWith(`${other}/`) && type !== 'directory') ||
-                        (other.startsWith(`${name}/`) && header.type !== 'directory')
-                    )
+                const segments = name.split('/');
+                for (let length = 1; length < segments.length; length++) {
+                    const parent = segments.slice(0, length).join('/');
+                    const type = paths.get(parent);
+                    if (type && type !== 'directory')
                         throw new Error(`Archive link or file parent: ${name}`);
+                    parents.add(parent);
                 }
+                if (header.type !== 'directory' && parents.has(name))
+                    throw new Error(`Archive link or file parent: ${name}`);
                 paths.set(name, header.type ?? '');
                 const destination = join(target, root, ...name.split('/').slice(1));
                 const mode = (header.mode ?? 0o755) & 0o777;
@@ -81,11 +114,11 @@ export class EvalV2ArchiveReader {
                     links.set(name, link);
                     body.resume();
                 } else if (header.type === 'directory') {
-                    await mkdir(destination, { recursive: true });
+                    await ensure(destination);
                     directories.set(destination, mode);
                     body.resume();
                 } else {
-                    await mkdir(dirname(destination), { recursive: true });
+                    await ensure(dirname(destination));
                     await pipeline(
                         body,
                         createWriteStream(destination, { flags: 'wx', mode })
@@ -104,7 +137,16 @@ export class EvalV2ArchiveReader {
             );
         });
         try {
-            await pipeline(createReadStream(path), createGunzip(), bound, extract);
+            for (const [name, directory] of Object.entries(roots))
+                if (name !== 'reply') await ensure(join(target, directory));
+            await pipeline(
+                createReadStream(path),
+                inputBound,
+                createGunzip(),
+                bound,
+                extract,
+                ...(signal ? [{ signal }] : [])
+            );
             for (const prefix of Object.keys(roots))
                 new EvalV2Links().check(
                     new Map(
@@ -120,7 +162,7 @@ export class EvalV2ArchiveReader {
                 const root = roots[name.split('/')[0] ?? ''];
                 if (!root) throw new Error('Missing archive tree');
                 const destination = join(target, root, ...name.split('/').slice(1));
-                await mkdir(dirname(destination), { recursive: true });
+                await ensure(dirname(destination));
                 await symlink(link, destination);
             }
             for (const [directory, mode] of [...directories].sort(

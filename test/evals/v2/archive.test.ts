@@ -316,9 +316,92 @@ test('archive permits children before directories, hidden roots and bounded rest
             new EvalV2Archive(root).unpackHidden(path, join(root, 'target'))
         ).rejects.toThrow('EEXIST');
         await expect(
-            new EvalV2Archive(root, 1024).unpackHidden(path, join(root, 'limited'))
+            new EvalV2Archive(root, 128).unpackHidden(path, join(root, 'limited'))
         ).rejects.toThrow('size limit');
         expect(await readdir(root)).not.toContain('limited');
+    } finally {
+        await new EvalFolder(root).remove();
+    }
+});
+
+test('archive restores twenty thousand small files within the normal test deadline', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
+    try {
+        const entries = Array.from({ length: 20000 }, (_, index) => ({
+            name: `work/file${index}`,
+            type: 'file' as const,
+            mode: 0o644,
+            content: new Uint8Array([120]),
+        }));
+        const path = join(root, 'many.tar.gz');
+        await writeFile(path, gzipSync(TarArchive.pack(entries).bytes));
+        const target = join(root, 'restored');
+        await new EvalV2Archive(root).unpack(path, target);
+        expect(await readdir(join(target, 'workspace'))).toHaveLength(20000);
+        expect(await readFile(join(target, 'workspace/file19999'), 'utf8')).toBe('x');
+    } finally {
+        await new EvalFolder(root).remove();
+    }
+});
+
+test('archive caps compressed input separately from its tenfold expansion allowance', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
+    try {
+        await mkdir(join(root, 'work'));
+        await mkdir(join(root, 'output'));
+        await writeFile(join(root, 'work/repeated'), 'x'.repeat(4096));
+        const archive = new EvalV2Archive(join(root, 'archives'), 1024);
+        const record = await archive.write(
+            'compressible',
+            join(root, 'work'),
+            join(root, 'output')
+        );
+        expect(record.kept).toBe(true);
+        if (!record.path) throw new Error('Archive not kept');
+        await archive.unpack(record.path, join(root, 'restored'));
+        expect(
+            await readFile(join(root, 'restored/workspace/repeated'), 'utf8')
+        ).toHaveLength(4096);
+        await expect(
+            new EvalV2Archive(root, record.bytes - 1).unpack(
+                record.path,
+                join(root, 'compressed')
+            )
+        ).rejects.toThrow('Compressed archive');
+        await writeFile(join(root, 'work/repeated'), 'x'.repeat(20000));
+        const bomb = await archive.write(
+            'expansion',
+            join(root, 'work'),
+            join(root, 'output')
+        );
+        expect(bomb.kept).toBe(true);
+        if (!bomb.path) throw new Error('Archive not kept');
+        await expect(archive.unpack(bomb.path, join(root, 'expanded'))).rejects.toThrow(
+            'Expanded archive'
+        );
+        expect(await readdir(root)).not.toContain('expanded');
+    } finally {
+        await new EvalFolder(root).remove();
+    }
+});
+
+test('empty archives still restore every required tree root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
+    try {
+        const path = join(root, 'empty.tar.gz');
+        await writeFile(path, gzipSync(TarArchive.pack([]).bytes));
+        const archive = new EvalV2Archive(root);
+        await archive.unpack(path, join(root, 'work'));
+        expect((await readdir(join(root, 'work'))).sort()).toEqual([
+            'output',
+            'workspace',
+        ]);
+        await archive.unpackHidden(path, join(root, 'hidden'));
+        expect((await readdir(join(root, 'hidden'))).sort()).toEqual([
+            'case',
+            'output',
+            'shared',
+        ]);
     } finally {
         await new EvalFolder(root).remove();
     }
