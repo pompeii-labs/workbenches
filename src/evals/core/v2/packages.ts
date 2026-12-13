@@ -15,7 +15,7 @@ export interface EvalV2Package extends EvalPackageSource {
 export class EvalV2Packages {
     readonly self: EvalV2Package;
     private readonly source: EvalV2Package;
-    private readonly parser = new WorkbenchManifestParser();
+    private readonly parser: WorkbenchManifestParser;
 
     constructor(
         source: EvalPackageSource & {
@@ -25,6 +25,7 @@ export class EvalV2Packages {
         private readonly stringify: (value: unknown) => string,
         private readonly yaml: (text: string) => unknown
     ) {
+        this.parser = new WorkbenchManifestParser(yaml);
         this.source = {
             manifest: structuredClone(source.manifest),
             files: new Map(

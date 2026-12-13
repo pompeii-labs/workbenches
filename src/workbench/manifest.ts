@@ -30,6 +30,13 @@ export class WorkbenchManifestParser extends ManifestValues {
     readonly supportedSpecs = [0, 1] as const;
     private readonly runtimeParser = new WorkbenchRuntimeParser();
 
+    constructor(
+        private readonly yaml: (text: string) => unknown = (text) =>
+            Bun.YAML.parse(text)
+    ) {
+        super();
+    }
+
     parse(value: unknown): WorkbenchManifest {
         const body = this.record(value, 'Workbench manifest');
         if (body.spec === 0 || body.spec === 1) {
@@ -49,7 +56,7 @@ export class WorkbenchManifestParser extends ManifestValues {
         if (!frontmatter?.[1]) {
             throw new Error(`Skill must begin with YAML frontmatter: ${label}`);
         }
-        const metadata = this.record(Bun.YAML.parse(frontmatter[1]), `Skill ${label}`);
+        const metadata = this.record(this.yaml(frontmatter[1]), `Skill ${label}`);
         const name = this.text(metadata.name, `Skill ${label} name`);
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
             throw new Error(`Invalid skill name: ${name}`);
