@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { YAML } from 'bun';
-import { EvalV2Packages } from '../../src/evals/core/v2/packages.js';
-import { WorkbenchManifestParser } from '../../src/workbench/manifest.js';
+import { EvalLeakLint } from '../../../src/evals/core/leaks.js';
+import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
+import { WorkbenchManifestParser } from '../../../src/workbench/manifest.js';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const manifest = new WorkbenchManifestParser().parse({
@@ -103,6 +104,34 @@ test('self freezes bytes and rejects missing skills and name clashes', () => {
     expect(() =>
         clash.swap(clash.self, { skills: ['review', 'variants/review'] })
     ).toThrow('Duplicate skill name');
+});
+
+test('only the root evals folder is private, never a folder of that name in a skill', () => {
+    const nested = 'skills/review/evals/example.md';
+    const builder = new EvalV2Packages(
+        { manifest, files: new Map([...files, [nested, encode('Skill content')]]) },
+        YAML.stringify,
+        YAML.parse
+    );
+    expect(builder.self.files.get(nested)).toEqual(encode('Skill content'));
+    expect(() => EvalLeakLint.checkPackage(builder.self, [])).not.toThrow();
+});
+
+test('a swap cannot bring in the evals of a candidate', () => {
+    const builder = new EvalV2Packages(
+        {
+            manifest,
+            files: new Map([
+                ...files,
+                ['evals/candidates/other/evals/shared/answer.txt', encode('hidden')],
+            ]),
+        },
+        YAML.stringify,
+        YAML.parse
+    );
+    expect(() =>
+        builder.swap(builder.self, { runner_config: 'candidates/other' })
+    ).toThrow("contains a candidate's evals");
 });
 
 test('named skills keep ordinary relative manifest paths unchanged', () => {

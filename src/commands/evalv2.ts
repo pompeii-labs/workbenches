@@ -41,6 +41,7 @@ export class EvalV2Command {
                         : `--${flag} is spec 1 only; use setups in evals/eval.yml and --setup for spec 2`
                 );
         const staging = new EvalV2Staging();
+        let failed = false;
         try {
             const frozen = await staging.freeze(resolved.workbench);
             const definition = await new EvalV2Format(
@@ -112,8 +113,13 @@ export class EvalV2Command {
                 'EVAL_VERSION_UNSUPPORTED',
                 'evals/eval.yml: spec: this engine can plan spec 2 evals but not run them yet'
             );
+        } catch (error) {
+            failed = true;
+            throw error;
         } finally {
-            await staging.cleanup();
+            await staging.cleanup().catch((error: unknown) => {
+                if (!failed) throw error;
+            });
         }
     }
 }

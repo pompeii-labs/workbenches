@@ -39,14 +39,13 @@ export class EvalV2Resolution {
 
     async defaults(definition: EvalV2Definition): Promise<{
         setups: Record<string, EvalV2Setup>;
-        baseline: string;
+        baseline?: string;
         reason?: string;
     }> {
         if (definition.setups)
             return {
                 setups: definition.setups,
-                baseline:
-                    definition.baseline ?? Object.keys(definition.setups)[0] ?? '',
+                ...(definition.baseline ? { baseline: definition.baseline } : {}),
             };
         let release = this.registryName
             ? await this.registry.release(this.registryName)

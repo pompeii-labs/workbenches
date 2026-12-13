@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { CliFixture } from '../../src/evals/cli.fixture.js';
+import { CliFixture } from '../../../src/evals/cli.fixture.js';
 
 async function fixture(config: string) {
     const cli = await CliFixture.create();
@@ -56,23 +56,20 @@ baseline: plain
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
-    expect(result.stderr).toContain('Setup next: evaluated Workbench, frozen self');
-    expect(result.stderr).toContain('Setup alternate:');
-    expect(result.stderr).toContain('swaps: instructions=variants/alternate.md');
-    expect(result.stderr).toContain('Setup candidate: candidate Workbench');
-    expect(result.stderr).toContain('Setup plain: plain model, no Workbench expertise');
-    expect(result.stderr).toContain(
-        'runner: pi; model: openai/gpt-5.6-terra; route: openai'
-    );
-    expect(result.stderr).toContain('Baseline: plain');
-    expect(result.stderr).toContain('Attempts per setup: 2; total agent runs: 8');
-    expect(result.stderr).toContain('Judge sessions: 0; parallelism: 3; cap: $4');
+    for (const line of [
+        '1 case, 4 setups, 2 attempts each',
+        '8 agent runs, 0 judge sessions',
+        'local, 3 at a time, stops starting work at $4',
+        /next +this Workbench\n/,
+        /alternate +this Workbench with instructions variants\/alternate\.md\n/,
+        /candidate +\.\/candidates\/other\n/,
+        /plain +plain model \(baseline\)\n +pi, openai\/gpt-5\.6-terra through openai\n/,
+    ])
+        expect(result.stderr).toMatch(line);
     await f.clean();
     const selected = await f.run(['--setup', 'next', '--setup=alternate']);
-    expect(selected.stderr).toContain('Setup next:');
-    expect(selected.stderr).toContain('Setup alternate:');
-    expect(selected.stderr).toContain('Setup plain:');
-    expect(selected.stderr).not.toContain('Setup candidate:');
+    expect(selected.stderr).toContain('3 setups');
+    expect(selected.stderr).not.toContain('./candidates/other');
     await f.clean();
 });
 
@@ -175,12 +172,13 @@ test('case selection controls judge preflight, counts, and validation of overrid
         'prompt: Task\nchecks: [{id: correct, judge: Correct}]\n'
     );
     const all = await f.run([]);
-    expect(all.stderr).toContain('Judge sessions: 3 (openai/gpt-5.6-terra via openai)');
-    expect(all.stderr).toContain('total agent runs: 6');
+    expect(all.stderr).toContain(
+        '6 agent runs, 3 judge sessions with openai/gpt-5.6-terra through openai'
+    );
+    expect(all.stderr).toContain('No baseline');
     const selected = await f.run(['--case=example', '--trials=1']);
     expect(selected.stderr).toContain('Cases: example');
-    expect(selected.stderr).toContain('Judge sessions: 0');
-    expect(selected.stderr).toContain('total agent runs: 1');
+    expect(selected.stderr).toContain('1 agent run, 0 judge sessions');
     const missing = await f.run(['--case', 'missing']);
     expect(missing.stderr).toContain('Unknown case: missing');
     for (const args of [
@@ -241,6 +239,6 @@ test('frozen definitions and swaps retain empty fixture and configuration folder
     );
     const result = await f.run([]);
     expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
-    expect(result.stderr).toContain('swaps: runner_config=variants/native');
+    expect(result.stderr).toContain('with runner config variants/native');
     await f.clean();
 });

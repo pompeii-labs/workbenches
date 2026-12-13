@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { EvalLeakLint } from '../../src/evals/core/leaks.js';
-import { EvalV2Planner } from '../../src/evals/core/v2/planner.js';
-import { EvalV2Resolution } from '../../src/evals/core/v2/resolution.js';
+import { EvalLeakLint } from '../../../src/evals/core/leaks.js';
+import { EvalV2Planner } from '../../../src/evals/core/v2/planner.js';
+import { EvalV2Resolution } from '../../../src/evals/core/v2/resolution.js';
 import {
     definition,
     digest,
@@ -9,7 +9,7 @@ import {
     FakePlanningHost,
     FakeRegistry,
     packages,
-} from './v2-fixture.js';
+} from './fixture.js';
 
 test('plans four setups, records identities, and keeps the baseline in selections', async () => {
     const registry = new FakeRegistry();
@@ -127,7 +127,7 @@ test('leak lint checks swapped instructions and every case prompt, but not case 
             ['instructions.md', encode(`example\n${prompt}`)],
         ]),
     };
-    const { EvalV2Packages } = await import('../../src/evals/core/v2/packages.js');
+    const { EvalV2Packages } = await import('../../../src/evals/core/v2/packages.js');
     const contaminated = new EvalV2Packages(content, JSON.stringify, JSON.parse);
     await expect(
         new EvalV2Planner(
@@ -172,7 +172,7 @@ test('leak lint checks promoted instruction variants after swaps', async () => {
     const source = packages();
     const prompt =
         'Please change the application to display the selected speaker clearly.';
-    const { EvalV2Packages } = await import('../../src/evals/core/v2/packages.js');
+    const { EvalV2Packages } = await import('../../../src/evals/core/v2/packages.js');
     const builder = new EvalV2Packages(
         {
             ...source.self,

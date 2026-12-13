@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { YAML } from 'bun';
-import { CliFixture } from '../../src/evals/cli.fixture.js';
-import { EvalV2Packages } from '../../src/evals/core/v2/packages.js';
-import { EvalV2Staging } from '../../src/evals/v2/staging.js';
-import { RunnerRegistry } from '../../src/runners/registry.js';
-import { Workbench } from '../../src/workbench/workbench.js';
+import { CliFixture } from '../../../src/evals/cli.fixture.js';
+import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
+import { EvalV2Staging } from '../../../src/evals/v2/staging.js';
+import { RunnerRegistry } from '../../../src/runners/registry.js';
+import { Workbench } from '../../../src/workbench/workbench.js';
 
 test('staging runs only frozen bytes and cleans its checked package', async () => {
     const fixture = await CliFixture.create();

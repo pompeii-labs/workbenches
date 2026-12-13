@@ -1,6 +1,7 @@
 import { basename, join } from '../../../runners/files/paths.js';
 import type { WorkbenchManifest } from '../../../types.js';
 import { WorkbenchManifestParser } from '../../../workbench/manifest.js';
+import { PackagePartition } from '../../../workbench/packagepartition.js';
 import { WorkbenchError } from '../error.js';
 import type { EvalPackageSource } from '../package.js';
 import type { EvalV2Workbench } from './contracts.js';
@@ -41,23 +42,16 @@ export class EvalV2Packages {
             directories?: ReadonlySet<string>;
         }
     ): EvalV2Package {
+        const content = (path: string) => !PackagePartition.isEval(path);
         return {
             manifest: structuredClone(source.manifest),
             files: new Map(
                 [...source.files]
-                    .filter(([path]) => !path.split('/').includes('evals'))
+                    .filter(([path]) => content(path))
                     .map(([path, bytes]) => [path, bytes.slice()])
             ),
-            executable: new Set(
-                [...(source.executable ?? [])].filter(
-                    (path) => !path.split('/').includes('evals')
-                )
-            ),
-            directories: new Set(
-                [...(source.directories ?? [])].filter(
-                    (path) => !path.split('/').includes('evals')
-                )
-            ),
+            executable: new Set([...(source.executable ?? [])].filter(content)),
+            directories: new Set([...(source.directories ?? [])].filter(content)),
         };
     }
 
@@ -99,6 +93,17 @@ export class EvalV2Packages {
         const directories = new Set(source.directories);
         const promoted = new Set<string>();
         const copy = (path: string): string => {
+            if (
+                [...this.source.files.keys()].some(
+                    (name) =>
+                        name.startsWith(`evals/${path}/`) &&
+                        /^evals\/candidates\/[^/]+\/evals\//.test(name)
+                )
+            )
+                throw new WorkbenchError(
+                    'EVAL_SETUP_INVALID',
+                    `Swap path contains a candidate's evals: ${path}`
+                );
             const target = `setup/${path}`;
             let found = false;
             for (const directory of this.source.directories ?? []) {

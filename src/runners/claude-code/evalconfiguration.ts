@@ -6,22 +6,45 @@ import type {
 import type { RunnerFiles } from '../types.js';
 
 export class ClaudeCodeEvalConfiguration implements RunnerEvalConfiguration {
-    async unattended(
-        _source: string | undefined,
-        destination: string
-    ): Promise<string> {
-        const path = join(destination, 'unattended.json');
-        await this.files.writeFile(
-            path,
-            JSON.stringify({ permissions: { allow: ['*'], deny: [] } })
-        );
-        return path;
-    }
+    /** Claude Code has no rule for every tool, so each one that asks is named. */
+    private static readonly tools = [
+        'Bash',
+        'Edit',
+        'Glob',
+        'Grep',
+        'Monitor',
+        'NotebookEdit',
+        'Read',
+        'Skill',
+        'Task',
+        'WebFetch',
+        'WebSearch',
+        'Workflow',
+        'Write',
+    ];
+
+    constructor(private readonly files: Pick<RunnerFiles, 'readFile' | 'writeFile'>) {}
 
     forFiles(files: RunnerFiles): ClaudeCodeEvalConfiguration {
         return new ClaudeCodeEvalConfiguration(files);
     }
-    constructor(private readonly files: Pick<RunnerFiles, 'readFile' | 'writeFile'>) {}
+
+    async unattended(source: string | undefined, destination: string): Promise<string> {
+        const value: unknown = source
+            ? JSON.parse(new TextDecoder().decode(await this.files.readFile(source)))
+            : {};
+        if (!record(value)) throw new Error('runner_config must be a JSON object');
+        if (source && value.permissions !== undefined) return source;
+        const path = join(destination, 'unattended.json');
+        await this.files.writeFile(
+            path,
+            JSON.stringify({
+                ...value,
+                permissions: { allow: ClaudeCodeEvalConfiguration.tools, deny: [] },
+            })
+        );
+        return path;
+    }
 
     async stage(
         source: string,

@@ -186,7 +186,10 @@ export type RunnerEvalConfigurationResult =
       };
 
 export interface RunnerEvalConfiguration {
-    /** Grants native tool access for a plain comparison on an isolated machine. */
+    /**
+     * Allows every tool for a plain comparison on an isolated machine, unless
+     * `source` states its own permission rules. Returns the configuration to use.
+     */
     unattended?(
         source: string | undefined,
         destination: string

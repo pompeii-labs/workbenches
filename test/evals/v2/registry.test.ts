@@ -2,16 +2,17 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorkbenchPackage } from '../../src/catalog/package.js';
-import { EvalV2RegistryClient } from '../../src/evals/v2/registry.js';
+import { WorkbenchPackage } from '../../../src/catalog/package.js';
+import { EvalV2RegistryClient } from '../../../src/evals/v2/registry.js';
 import {
     RegistryClient,
     type RegistryPackage,
     type RegistryReference,
-} from '../../src/registry/client.js';
-import { RegistryStoredVersions } from '../../src/registry/versions.js';
-import { PackagePartition } from '../../src/workbench/packagepartition.js';
-import { packageSource } from './v2-fixture.js';
+} from '../../../src/registry/client.js';
+import { RegistryRequestError } from '../../../src/registry/error.js';
+import { RegistryStoredVersions } from '../../../src/registry/versions.js';
+import { PackagePartition } from '../../../src/workbench/packagepartition.js';
+import { packageSource } from './fixture.js';
 
 const homes: string[] = [];
 afterEach(async () => {
@@ -30,6 +31,7 @@ class FakeRegistryClient extends RegistryClient {
     readonly requested: RegistryReference[] = [];
     readonly source = packageSource();
     corrupt = false;
+    refused: number | undefined;
 
     constructor(home: string) {
         super({ home });
@@ -71,6 +73,8 @@ class FakeRegistryClient extends RegistryClient {
     }
 
     override async versions(): Promise<RegistryStoredVersions> {
+        if (this.refused)
+            throw new RegistryRequestError('refused', 'Refused', this.refused);
         return RegistryStoredVersions.parse({
             versions: [
                 { id: 'one', version: '1.0.0', prerelease: false, withdrawn: false },
@@ -117,6 +121,18 @@ test('local registry host records exact versions, caches downloads and verifies 
         workbench: 'app',
         version: '0.9.0',
     });
+});
+
+test('a release whose versions only its members can list has no known predecessor', async () => {
+    const directory = await home();
+    const client = new FakeRegistryClient(directory);
+    const registry = new EvalV2RegistryClient(directory, client);
+    for (const status of [401, 403, 404]) {
+        client.refused = status;
+        expect(await registry.previous('example/app', '1.0.0')).toBeUndefined();
+    }
+    client.refused = 500;
+    await expect(registry.previous('example/app', '1.0.0')).rejects.toThrow('Refused');
 });
 
 test('local registry host treats inaccessible and missing versions alike and refuses corrupt bytes', async () => {

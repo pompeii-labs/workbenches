@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 import { stat } from 'node:fs/promises';
-import { EvalV2Host } from '../../src/evals/v2/host.js';
-import { EvalV2Staging } from '../../src/evals/v2/staging.js';
-import { ActiveModelCatalog, ModelRouter } from '../../src/models/index.js';
+import { EvalV2Host } from '../../../src/evals/v2/host.js';
+import { EvalV2Staging } from '../../../src/evals/v2/staging.js';
+import { ActiveModelCatalog, ModelRouter } from '../../../src/models/index.js';
 import type {
     RuntimeSmokeOptions,
     WorkbenchSmokeResult,
-} from '../../src/runtimes/smoke.js';
-import { WorkbenchPreflight } from '../../src/workbench/preflight.js';
-import { packages } from './v2-fixture.js';
+} from '../../../src/runtimes/smoke.js';
+import { WorkbenchPreflight } from '../../../src/workbench/preflight.js';
+import { packages } from './fixture.js';
 
 class PlanningSmoke {
     readonly directories: string[] = [];

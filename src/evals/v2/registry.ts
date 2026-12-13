@@ -1,5 +1,6 @@
 import { WorkbenchPackage } from '../../catalog/package.js';
 import { RegistryClient } from '../../registry/client.js';
+import { RegistryRequestError } from '../../registry/error.js';
 import { RegistryKeyring } from '../../registry/keyring.js';
 import { GitHubWorkbenchSource } from '../../sources/index.js';
 import { PackagePartition } from '../../workbench/packagepartition.js';
@@ -38,7 +39,18 @@ export class EvalV2RegistryClient implements EvalV2Registry {
         const token = await new RegistryKeyring(this.home, this.client.apiUrl).select(
             parsed.publisher
         );
-        const listing = await this.client.versions(latest.workbenchId, token ?? '');
+        // Only members can list versions, so other people's releases have no known predecessor.
+        const listing = await this.client
+            .versions(latest.workbenchId, token ?? '')
+            .catch((error: unknown) => {
+                if (
+                    error instanceof RegistryRequestError &&
+                    [401, 403, 404].includes(error.status)
+                )
+                    return undefined;
+                throw error;
+            });
+        if (!listing) return undefined;
         const previous = listing.versions
             .filter(
                 (entry) =>

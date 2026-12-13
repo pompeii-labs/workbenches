@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { YAML } from 'bun';
-import { EvalV2Plain } from '../../src/evals/core/v2/plain.js';
-import { ActiveModelCatalog } from '../../src/models/index.js';
-import { RunnerRegistry } from '../../src/runners/registry.js';
-import { encode, packageSource, packages } from './v2-fixture.js';
+import { EvalV2Plain } from '../../../src/evals/core/v2/plain.js';
+import { ActiveModelCatalog } from '../../../src/models/index.js';
+import { RunnerRegistry } from '../../../src/runners/registry.js';
+import { encode, packageSource, packages } from './fixture.js';
 
 for (const runner of ['pi', 'opencode', 'claude-code']) {
     test(`plain ${runner} strips all expertise and declares container permissions`, async () => {
@@ -45,7 +45,7 @@ for (const runner of ['pi', 'opencode', 'claude-code']) {
         ])
             expect(text).not.toContain(hidden);
         if (runner === 'opencode') expect(text).toContain('"permission":"allow"');
-        if (runner === 'claude-code') expect(text).toContain('"allow":["*"]');
+        if (runner === 'claude-code') expect(text).toContain('"WebFetch"');
         if (runner !== 'pi')
             expect(() => plain.source(setup, 'local')).toThrow(
                 'requires its own runner_config'
@@ -67,12 +67,6 @@ test('same runner keeps only isolated connectivity and permission rules', async 
             })
         )
     );
-    files.set(
-        'evals/variants/other.json',
-        encode(
-            JSON.stringify({ permission: { '*': 'deny' }, instructions: ['expert.md'] })
-        )
-    );
     source.files = files;
     const builder = packages(source);
     const plain = new EvalV2Plain(
@@ -80,30 +74,101 @@ test('same runner keeps only isolated connectivity and permission rules', async 
         ActiveModelCatalog.current(),
         YAML.stringify
     );
-    for (const own of [false, true]) {
-        const setup = {
-            runner: 'opencode',
-            model: source.manifest.model.id,
-            ...(own ? { runner_config: 'variants/other.json' } : {}),
-        };
-        const result = await plain.build(
-            plain.source(setup, 'local'),
-            setup,
-            RunnerRegistry.standard().resolve('opencode'),
-            'local',
-            { provider: 'openai', model: 'gpt-5.6-terra', connection: 'openai' }
-        );
-        const config = new TextDecoder().decode(
-            result.files.get(result.manifest.runner_config ?? '')
-        );
-        expect(config).toContain(own ? '"*":"deny"' : '"*":"ask"');
-        expect(config).not.toContain('expert');
-        expect(config).not.toContain('mcp');
-    }
+    const setup = { runner: 'opencode', model: source.manifest.model.id };
+    const result = await plain.build(
+        plain.source(setup, 'local'),
+        setup,
+        RunnerRegistry.standard().resolve('opencode'),
+        'local',
+        { provider: 'openai', model: 'gpt-5.6-terra', connection: 'openai' }
+    );
+    const config = new TextDecoder().decode(
+        result.files.get(result.manifest.runner_config ?? '')
+    );
+    expect(config).toContain('"*":"ask"');
+    expect(config).not.toContain('expert');
+    expect(config).not.toContain('mcp');
 });
 
+for (const { runner, path, own, expected } of [
+    {
+        runner: 'opencode',
+        path: 'variants/high.json',
+        own: { agent: { build: { reasoningEffort: 'high' } } },
+        expected: {
+            agent: { build: { reasoningEffort: 'high' } },
+            permission: 'allow',
+        },
+    },
+    {
+        runner: 'opencode',
+        path: 'variants/high/opencode.json',
+        own: { agent: { build: { reasoningEffort: 'high' } } },
+        expected: {
+            agent: { build: { reasoningEffort: 'high' } },
+            permission: 'allow',
+        },
+    },
+    {
+        runner: 'opencode',
+        path: 'variants/strict.json',
+        own: { permission: { bash: 'deny' } },
+        expected: { permission: { bash: 'deny' } },
+    },
+    {
+        runner: 'claude-code',
+        path: 'variants/turns.json',
+        own: { max_turns: 5 },
+        expected: {
+            max_turns: 5,
+            permissions: {
+                allow: expect.arrayContaining(['Bash', 'Edit', 'WebFetch', 'Write']),
+                deny: [],
+            },
+        },
+    },
+    {
+        runner: 'claude-code',
+        path: 'variants/strict.json',
+        own: { permissions: { allow: ['Read'] } },
+        expected: { permissions: { allow: ['Read'] } },
+    },
+]) {
+    test(`a container setup keeps its whole ${runner} configuration: ${path}`, async () => {
+        const source = packageSource('opencode');
+        source.files = new Map([
+            ...source.files,
+            [`evals/${path}`, encode(JSON.stringify(own))],
+        ]);
+        const plain = new EvalV2Plain(
+            packages(source),
+            ActiveModelCatalog.current(),
+            YAML.stringify
+        );
+        const folder = path.endsWith('/opencode.json');
+        const setup = {
+            runner,
+            model: source.manifest.model.id,
+            runner_config: folder ? 'variants/high' : path,
+        };
+        const result = await plain.build(
+            plain.source(setup, 'docker'),
+            setup,
+            RunnerRegistry.standard().resolve(runner),
+            'docker',
+            { provider: 'openai', model: 'gpt-5.6-terra', connection: 'openai' }
+        );
+        const config = `${result.manifest.runner_config}${folder ? '/opencode.json' : ''}`;
+        expect(JSON.parse(new TextDecoder().decode(result.files.get(config)))).toEqual(
+            expected
+        );
+        expect(result.files.has('asset.txt')).toBe(false);
+        expect(result.files.has('skills/review/SKILL.md')).toBe(false);
+    });
+}
+
 for (const runner of ['opencode', 'claude-code']) {
-    test(`another local runner ${runner} requires and isolates its own configuration`, async () => {
+    test(`another local runner ${runner} requires its own configuration and keeps its rules`, async () => {
         const source = packageSource();
         const files = new Map(source.files);
         files.set(
@@ -137,7 +202,7 @@ for (const runner of ['opencode', 'claude-code']) {
         const config = new TextDecoder().decode(
             result.files.get(result.manifest.runner_config ?? '')
         );
-        expect(config).not.toContain('"allow":["*"]');
+        expect(config).not.toContain('WebFetch');
         expect(config).not.toContain('"permission":"allow"');
         expect(config).toContain(
             runner === 'opencode' ? '"*":"ask"' : '"deny":["Bash"]'

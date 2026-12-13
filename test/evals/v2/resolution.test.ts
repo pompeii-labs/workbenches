@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { EvalV2Resolution } from '../../src/evals/core/v2/resolution.js';
+import { EvalV2Resolution } from '../../../src/evals/core/v2/resolution.js';
 import {
     definition,
     digest,
@@ -7,7 +7,7 @@ import {
     FakeRegistry,
     packageSource,
     packages,
-} from './v2-fixture.js';
+} from './fixture.js';
 
 for (const reference of [
     'self',
@@ -79,6 +79,18 @@ test('released skill names are checked after fetching', async () => {
             skills: ['missing'],
         })
     ).rejects.toThrow('Skill missing is not declared');
+});
+
+test('declared setups have a baseline only when the author names one', async () => {
+    const resolution = new EvalV2Resolution(packages(), new FakeRegistry(), digest);
+    const setups = { next: { workbench: 'self' }, other: { workbench: 'self' } };
+    expect(
+        (await resolution.defaults({ ...definition(), setups })).baseline
+    ).toBeUndefined();
+    expect(
+        (await resolution.defaults({ ...definition(), setups, baseline: 'other' }))
+            .baseline
+    ).toBe('other');
 });
 
 test('implicit setups compare an older release, skipping an identical latest release', async () => {

@@ -42,7 +42,7 @@ export class EvalV2Selection {
             this.fail('max-cost must be finite and nonnegative');
     }
 
-    setups<T>(setups: Record<string, T>, baseline: string): Array<[string, T]> {
+    setups<T>(setups: Record<string, T>, baseline?: string): Array<[string, T]> {
         for (const name of this.overrides.setups ?? [])
             if (!Object.hasOwn(setups, name)) this.fail(`Unknown setup: ${name}`);
         return Object.entries(setups).filter(

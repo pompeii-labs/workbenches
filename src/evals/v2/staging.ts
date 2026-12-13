@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { YAML } from 'bun';
 import { WorkbenchPackage } from '../../catalog/package.js';
 import { RunnerRegistry } from '../../runners/registry.js';
@@ -74,8 +75,22 @@ export class EvalV2Staging {
         return Workbench.load(directory, this.runners);
     }
 
+    /** Removal can briefly fail with ENOTEMPTY after containers used these folders, so it retries. */
     async cleanup(): Promise<void> {
-        if (this.root) await rm(this.root, { recursive: true, force: true });
+        if (!this.root) return;
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await rm(this.root, { recursive: true, force: true });
+                return;
+            } catch (error) {
+                if (attempt === 5)
+                    throw new WorkbenchError(
+                        'EVAL_CLEANUP_FAILED',
+                        `Could not remove ${this.root}: ${error instanceof Error ? error.message : String(error)}`
+                    );
+                await setTimeout(attempt * 200);
+            }
+        }
     }
 
     static async digest(source: EvalV2Package): Promise<string> {

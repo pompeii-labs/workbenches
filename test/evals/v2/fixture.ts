@@ -1,19 +1,19 @@
 import { YAML } from 'bun';
-import { WorkbenchPackage } from '../../src/catalog/package.js';
-import type { EvalV2Definition } from '../../src/evals/core/v2/contracts.js';
+import { WorkbenchPackage } from '../../../src/catalog/package.js';
+import type { EvalV2Definition } from '../../../src/evals/core/v2/contracts.js';
 import {
     type EvalV2Package,
     EvalV2Packages,
-} from '../../src/evals/core/v2/packages.js';
+} from '../../../src/evals/core/v2/packages.js';
 import type {
     EvalV2Inspection,
     EvalV2PlanningHost,
-} from '../../src/evals/core/v2/planner.js';
+} from '../../../src/evals/core/v2/planner.js';
 import type {
     EvalV2Registry,
     EvalV2Release,
-} from '../../src/evals/core/v2/resolution.js';
-import { WorkbenchManifestParser } from '../../src/workbench/manifest.js';
+} from '../../../src/evals/core/v2/resolution.js';
+import { WorkbenchManifestParser } from '../../../src/workbench/manifest.js';
 
 export const encode = (text: string) => new TextEncoder().encode(text);
 
