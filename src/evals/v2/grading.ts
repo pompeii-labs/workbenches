@@ -27,6 +27,43 @@ export class EvalV2Grading {
         output?: string,
         signal?: AbortSignal
     ) {
+        return this.execute(
+            step,
+            finished,
+            (hidden) =>
+                new EvalV2HiddenFiles(this.files, this.shared).write(
+                    entry,
+                    hidden,
+                    reply,
+                    output
+                ),
+            signal
+        );
+    }
+
+    async gradeFiles(
+        step: EvalV2Step,
+        finished: string,
+        hidden: string,
+        signal?: AbortSignal,
+        timeouts?: number[]
+    ) {
+        return this.execute(
+            step,
+            finished,
+            (target) => new PortableWorkspace().copy(hidden, target),
+            signal,
+            timeouts
+        );
+    }
+
+    private async execute(
+        step: EvalV2Step,
+        finished: string,
+        writeHidden: (directory: string) => Promise<unknown>,
+        signal?: AbortSignal,
+        timeouts?: number[]
+    ) {
         const staging = new EvalV2Staging();
         let runtime: PreparedRuntime | undefined;
         let failed = false;
@@ -36,12 +73,7 @@ export class EvalV2Grading {
             const hidden = await staging.directory();
             const home = await staging.directory();
             const temporary = await staging.directory();
-            await new EvalV2HiddenFiles(this.files, this.shared).write(
-                entry,
-                hidden,
-                reply,
-                output
-            );
+            await writeHidden(hidden);
             const provider = this.dependencies.runtimes.resolve(
                 selectedRuntime(this.self).name
             );
@@ -83,9 +115,10 @@ export class EvalV2Grading {
                     runtime.pathFor(hidden),
                     provider.placement === 'host',
                     signal,
-                    { HOME: runtime.pathFor(home), TMPDIR: runtime.pathFor(temporary) }
+                    { HOME: runtime.pathFor(home), TMPDIR: runtime.pathFor(temporary) },
+                    this.dependencies.onCommandProcess
                 )
-            ).grade(step.checks, step.timeoutMinutes);
+            ).grade(step.checks, step.timeoutMinutes, timeouts);
         } catch (error) {
             failed = true;
             throw error;

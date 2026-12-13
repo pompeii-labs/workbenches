@@ -46,7 +46,8 @@ export class EvalV2Scripts {
 
     async grade(
         checks: EvalV2Check[],
-        timeoutMinutes: number
+        timeoutMinutes: number,
+        timeouts?: number[]
     ): Promise<EvalV2ScriptGrade> {
         const answers: EvalV2ScriptAnswer[] = [];
         const problems: EvalV2ScriptProblem[] = [];
@@ -58,7 +59,7 @@ export class EvalV2Scripts {
             try {
                 const result = await this.execution.run(
                     check.run,
-                    timeoutMinutes * 60000,
+                    (timeouts?.[checkIndex] ?? timeoutMinutes) * 60000,
                     !check.id
                 );
                 output = this.tail(result.output);

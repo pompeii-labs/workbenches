@@ -452,6 +452,8 @@ Pending E2B outcome recovery protects its original run, session history, and san
 
 ## Preflight boundary
 
+Workers may also execute one server-assigned eval operation through the optional `run.start.eval` field. Its assignment, file and cleanup contracts are described in [Assigned eval operations](WORKERS.md). This does not change ordinary runs or the worker protocol number; the server must select a supporting `wb_version`.
+
 No runner launch or model request may occur until runtime preflight succeeds. For local execution, checks run against the host environment. For Docker, E2B, or any future remote runtime, checks run inside the provisioned environment.
 
 Preflight verifies at least:

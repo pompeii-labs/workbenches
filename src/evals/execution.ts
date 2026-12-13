@@ -27,6 +27,9 @@ export interface EvalExecutionDependencies {
     runtimes: Pick<RuntimeRegistry, 'resolve'>;
     runners: Pick<RunnerRegistry, 'resolve'>;
     home: string;
+    connection?: string;
+    onEvent?: (event: WorkbenchEvent) => Promise<void> | void;
+    onCommandProcess?: (pid: number) => () => void;
 }
 
 /** Owns one agent runtime until its finished workspace has been handed off. */
@@ -40,17 +43,23 @@ export class EvalExecution {
     didWork = false;
     permissionRejections = 0;
     readonly rejectedPermissions = new Set<string>();
+    agentTimeMs = 0;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null = null;
 
     constructor(
         private readonly workbench: ResolvedWorkbench,
         workspaceDirectory: string,
         dependencies: EvalExecutionDependencies,
-        baselineDirectory: string
+        baselineDirectory: string,
+        private readonly promptDeadline = false
     ) {
         this.events = new RunEvents({
             runId: RunStore.createId(),
             runner: workbench.manifest.runner,
-            onEvent: (event) => this.observe(event),
+            onEvent: async (event) => {
+                this.observe(event);
+                await dependencies.onEvent?.(event);
+            },
         });
         this.preparation = new ExecutionPreparation(
             {
@@ -60,6 +69,9 @@ export class EvalExecution {
                 events: this.events,
                 mode: 'session',
                 captureOutcomes: false,
+                ...(dependencies.connection
+                    ? { connection: dependencies.connection }
+                    : {}),
                 assets: [
                     {
                         path: join(workspaceDirectory, '.git'),
@@ -122,11 +134,13 @@ export class EvalExecution {
         let expired = false;
         let failed = false;
         let expire: ((error: WorkbenchError) => void) | undefined;
+        let prompted: number | undefined;
         const deadline = new Promise<never>((_resolve, reject) => {
             expire = reject;
         });
         void deadline.catch(() => {});
         const abort = () => {
+            if (session) this.ended = 'cancelled';
             try {
                 void session?.cancelTurn().catch(() => {});
             } catch {}
@@ -134,15 +148,20 @@ export class EvalExecution {
         };
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) abort();
-        const limit = setTimeout(() => {
-            expired = true;
-            try {
-                void session?.cancelTurn().catch(() => {});
-            } catch {}
-            expire?.(new WorkbenchError('EVAL_RUNNER_TIMEOUT', 'Runner timed out'));
-        }, timeoutMinutes * 60000);
+        let limit: ReturnType<typeof setTimeout> | undefined;
+        const startDeadline = () => {
+            limit = setTimeout(() => {
+                expired = true;
+                if (session) this.ended = 'timeout';
+                try {
+                    void session?.cancelTurn().catch(() => {});
+                } catch {}
+                expire?.(new WorkbenchError('EVAL_RUNNER_TIMEOUT', 'Runner timed out'));
+            }, timeoutMinutes * 60000);
+        };
+        if (!this.promptDeadline) startDeadline();
         try {
-            session = await this.runner.startSession(this.runtime, {
+            const opening = this.runner.startSession(this.runtime, {
                 configuration: this.configuration,
                 ...(this.prepared?.authentication
                     ? { authentication: this.prepared.authentication }
@@ -162,12 +181,21 @@ export class EvalExecution {
                     requestQuestion: async () => ({ outcome: 'rejected' }),
                 },
             });
+            void opening
+                .then((opened) => {
+                    if (signal?.aborted || expired) return opened.close();
+                })
+                .catch(() => {});
+            session = await Promise.race([opening, deadline]);
+            this.ended = 'failed';
             if (expired)
                 throw new WorkbenchError(
                     'EVAL_RUNNER_TIMEOUT',
                     'Runner timed out before starting the task'
                 );
             await this.events.emit('turn.started', { index: 1 });
+            prompted = performance.now();
+            if (this.promptDeadline) startDeadline();
             let result = await Promise.race([session.prompt(prompt), deadline]);
             await this.events.emit('turn.completed', {
                 index: 1,
@@ -190,7 +218,14 @@ export class EvalExecution {
             const complete =
                 !expired &&
                 result.reason !== TRUNCATED_REASON &&
-                result.reason !== 'cancelled';
+                !['cancelled', 'error', 'failed'].includes(result.reason ?? '');
+            this.ended = expired
+                ? 'timeout'
+                : result.reason === 'cancelled'
+                  ? 'cancelled'
+                  : complete
+                    ? 'completed'
+                    : 'failed';
             return {
                 finalResponse: this.reply.finalResponse,
                 complete,
@@ -207,6 +242,8 @@ export class EvalExecution {
                 code: expired ? 124 : 1,
             };
         } finally {
+            if (prompted !== undefined)
+                this.agentTimeMs = Math.round(performance.now() - prompted);
             signal?.removeEventListener('abort', abort);
             clearTimeout(limit);
             await session?.close().catch((error: unknown) => {

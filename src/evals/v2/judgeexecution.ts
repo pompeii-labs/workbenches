@@ -17,19 +17,28 @@ export class EvalV2JudgeExecution {
     private readonly eventStream: RunEvents;
     private readonly controller = new AbortController();
     private prepared: Awaited<ReturnType<ExecutionPreparation['prepare']>> | undefined;
+    runnerVersion: string | undefined;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null = null;
+    readonly refusedPermissions = new Set<string>();
+    private readonly executable: string;
 
     constructor(
         workbench: ResolvedWorkbench,
         workspace: string,
         dependencies: EvalExecutionDependencies,
-        private readonly expected: EvalV2Inspection
+        private readonly expected?: EvalV2Inspection,
+        private readonly timeoutMinutes = 30
     ) {
+        this.executable = dependencies.runners.resolve(
+            workbench.manifest.runner
+        ).executable;
         this.eventStream = new RunEvents({
             runId: RunStore.createId(),
             runner: workbench.manifest.runner,
-            onEvent: (event) => {
+            onEvent: async (event) => {
                 this.events.push(event);
                 this.reply.consume(event);
+                await dependencies.onEvent?.(event);
             },
         });
         this.preparation = new ExecutionPreparation(
@@ -39,6 +48,9 @@ export class EvalV2JudgeExecution {
                 home: dependencies.home,
                 mode: 'session',
                 captureOutcomes: false,
+                ...(dependencies.connection
+                    ? { connection: dependencies.connection }
+                    : {}),
                 events: this.eventStream,
             },
             {
@@ -75,34 +87,50 @@ export class EvalV2JudgeExecution {
         let stopped = false;
         try {
             const deadline = new Promise<never>((_resolve, reject) => {
-                const stop = (message: string) => {
+                const stop = (message: string, ended: 'timeout' | 'cancelled') => {
                     stopped = true;
+                    if (session) this.ended = ended;
                     this.controller.abort(new Error(message));
                     void session?.cancelTurn().catch(() => {});
                     reject(new Error(message));
                 };
                 timer = setTimeout(
-                    () => stop('Judge timed out after 30 minutes.'),
-                    30 * 60000
+                    () =>
+                        stop(
+                            `Judge timed out after ${this.timeoutMinutes} minutes.`,
+                            'timeout'
+                        ),
+                    this.timeoutMinutes * 60000
                 );
-                abort = () => stop('Evaluation cancelled.');
+                abort = () => stop('Evaluation cancelled.', 'cancelled');
                 signal?.addEventListener('abort', abort, { once: true });
                 if (signal?.aborted) abort();
             });
             const perform = async () => {
                 const prepared = await this.preparation.prepare();
                 this.prepared = prepared;
+                const version = this.expected
+                    ? undefined
+                    : await prepared.runtime.execute(
+                          prepared.runner.native(prepared.runtime, [
+                              this.executable,
+                              '--version',
+                          ])
+                      );
+                if (version?.code === 0)
+                    this.runnerVersion = version.stdout.trim() || undefined;
                 const actual = prepared.configuration;
                 const expected = this.expected;
                 if (
-                    actual.provider !== expected.route.provider ||
-                    actual.nativeProvider !== expected.route.nativeProvider ||
-                    actual.nativeModel !== expected.route.nativeModel ||
-                    actual.authenticationMethod !==
-                        expected.route.authenticationMethod ||
-                    (expected.image &&
-                        prepared.runtime.preparation?.immutableReference !==
-                            expected.image)
+                    expected &&
+                    (actual.provider !== expected.route.provider ||
+                        actual.nativeProvider !== expected.route.nativeProvider ||
+                        actual.nativeModel !== expected.route.nativeModel ||
+                        actual.authenticationMethod !==
+                            expected.route.authenticationMethod ||
+                        (expected.image &&
+                            prepared.runtime.preparation?.immutableReference !==
+                                expected.image))
                 )
                     throw new Error('Judge route or image changed after preflight.');
                 signal?.throwIfAborted();
@@ -119,16 +147,21 @@ export class EvalV2JudgeExecution {
                         recordTool: (record) => {
                             this.tools.push(record);
                         },
-                        requestPermission: async () =>
-                            prepared.runtime.name === 'local' ? 'reject' : 'allow_once',
+                        requestPermission: async (request) => {
+                            if (prepared.runtime.name !== 'local') return 'allow_once';
+                            this.refusedPermissions.add(request.action);
+                            return 'reject';
+                        },
                         requestQuestion: async () => ({ outcome: 'rejected' }),
                     },
                 });
+                if (!stopped) this.ended = 'failed';
                 if (this.controller.signal.aborted) {
                     await session.close();
                     this.controller.signal.throwIfAborted();
                 }
                 const ending = await session.prompt(prompt);
+                if (!stopped && ending.reason === 'cancelled') this.ended = 'cancelled';
                 if (
                     this.reply.failed ||
                     (ending.reason &&
@@ -139,6 +172,7 @@ export class EvalV2JudgeExecution {
                     throw new Error(
                         `Judge session ended: ${ending.reason ?? 'failed'}`
                     );
+                if (!stopped) this.ended = 'completed';
             };
             await Promise.race([perform(), deadline]);
         } catch (error) {
@@ -170,7 +204,9 @@ export class EvalV2JudgeExecution {
             !this.events.some(({ type }) =>
                 ['tool.started', 'output.text', 'file.changed'].includes(type)
             );
-        const subscription = this.expected.route.authenticationMethod === 'oauth';
+        const subscription =
+            (this.expected?.route.authenticationMethod ??
+                this.prepared?.configuration.authenticationMethod) === 'oauth';
         const estimate = unused ? 0 : priced ? usage.cost : null;
         const cost = subscription ? 0 : estimate;
         return {
@@ -193,6 +229,16 @@ export class EvalV2JudgeExecution {
 
     get runtime(): PreparedRuntime | undefined {
         return this.prepared?.runtime;
+    }
+
+    get didWork(): boolean {
+        return (
+            this.reply.usage.input > 0 ||
+            this.reply.usage.output > 0 ||
+            this.events.some(({ type }) =>
+                ['tool.started', 'output.text', 'file.changed'].includes(type)
+            )
+        );
     }
 
     records() {
