@@ -442,8 +442,9 @@ test('terminal reasons are stripped and incomplete results never look like a cle
         error: '\u001b[31mcap\u0007 reached',
     };
     const result = await cli(['show', evalId]);
-    expect(result.stdout).toContain('Evaluation completed (incomplete): cap_reached:');
-    expect(result.stdout).toContain('reached');
+    expect(result.stdout).toContain(
+        'Evaluation completed (incomplete): the cost cap was reached: '
+    );
     expect(result.stdout).not.toContain('\u001b');
     expect(result.stdout).not.toContain('\u0007');
 });
@@ -485,7 +486,7 @@ test('a terminal eval with no result reports its failure', async () => {
     };
     const result = await cli(['example/expert', '--cloud', '--yes']);
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('failed: Cannot run.');
+    expect(result.stdout).toContain('failed (incomplete): Cannot run.');
 });
 test('open restores an archive written by the existing writer', async () => {
     const work = join(home, 'source');

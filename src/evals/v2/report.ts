@@ -48,6 +48,20 @@ export class EvalV2Report {
         }
     ) {}
 
+    /** Why an evaluation ended early. The status already says cancelled or failed. */
+    static ending(state: {
+        stop_reason: string | null;
+        error?: string | null;
+    }): string {
+        const stops: Record<string, string> = {
+            cap_reached: 'the cost cap was reached',
+            unknown_cost: "a session's cost is unknown, so the cap stopped new work",
+        };
+        return [state.stop_reason && stops[state.stop_reason], state.error]
+            .flatMap((reason) => (reason ? [`: ${reason}`] : []))
+            .join('');
+    }
+
     text(): string {
         const { summary } = this.document;
         const lines: string[] = [];
@@ -59,7 +73,7 @@ export class EvalV2Report {
         )
             lines.push(
                 ...this.wrap(
-                    `Evaluation ${this.state.status}${this.state.incomplete ? ' (incomplete)' : ''}${this.state.stop_reason ? `: ${this.state.stop_reason}` : ''}${this.state.error ? `: ${this.state.error}` : ''}`
+                    `Evaluation ${this.state.status}${this.state.incomplete ? ' (incomplete)' : ''}${EvalV2Report.ending(this.state)}`
                 ),
                 ''
             );

@@ -150,7 +150,7 @@ export class EvalCloudCommand {
         if (!evaluation.result) {
             this.output.text(
                 CloudEvalPlanning.clean(
-                    `Evaluation ${evaluation.id}: ${evaluation.status} (incomplete)${evaluation.stop_reason ? `: ${evaluation.stop_reason}` : ''}${evaluation.error ? `: ${evaluation.error}` : ''}`
+                    `Evaluation ${evaluation.id}: ${evaluation.status} (incomplete)${EvalV2Report.ending(evaluation)}`
                 )
             );
             if (running) {
