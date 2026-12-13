@@ -41,13 +41,21 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 
 ## Author
 
-`wb eval init [package]` creates a spec 2 eval configuration and example case in a local source package, with no explicit setups. Run `wb validate` after editing; the generated files validate unchanged. Preview with `wb eval <ALIAS> --dry-run`, prove examples with `--calibrate --yes`, then measure with `--yes`.
+An eval compares setups of a Workbench, such as this version, the last one and a plain model, on real cases from the package's `evals/` folder. It spends money on model calls, so show the plan and agree on a cap first.
 
-`wb eval org/name[@version] --cloud --max-cost 20 --yes` plans and follows an eval on workbenches.dev with the `wb login` organization key. An unversioned reference selects the latest release. A dry-run plan always precedes confirmation; a cap in that plan or `--max-cost` is required to start. `--yes` is required with JSON or without a terminal. Supported overrides are `--case`, `--setup`, `--trials`, `--parallel` and `--max-cost`. Local references must be pushed first. Runtime, environment, calibration, split and comparison overrides are refused. Progress is on stderr, and `--json` prints one final unchanged server eval. Ctrl-C exits 130 and leaves the eval running. Connection failures retry quietly, then report how to come back. Use `wb eval show wbe_...`, `wb eval open wbe_... --case <case> --setup <setup>` and `wb eval cancel wbe_...` without `--cloud`; show never waits. `show --failures` works for local and cloud results. Cloud open uses the shared archive reader and a new or empty folder, without copying cloud history locally. `rm` only removes local results and `cancel` only accepts cloud IDs.
+| Command | What it does |
+| --- | --- |
+| `wb eval init .#name` | Create `evals/` with one example case. |
+| `wb eval <alias> --dry-run` | Show the plan. Starts nothing. |
+| `wb eval <alias> --calibrate --yes` | Prove the cases with their scripts and the judge, without agents. |
+| `wb eval <alias> --max-cost <usd> --yes` | Run it here, locally or in Docker, and print what got better or worse. |
+| `wb eval org/name[@version] --cloud --max-cost <usd> --yes` | Run a pushed version on workbenches.dev. Ctrl-C stops watching, not the eval. |
+| `wb eval show [id] [--failures]` | Print a result. Add `--case` or `--setup` for every answer with its evidence. |
+| `wb eval open <id> --case <case> --setup <setup> [--to <folder>]` | Restore an attempt's finished files. |
+| `wb eval rm <id> --yes` | Remove a local result and its files. Also `--older-than 30d`. |
+| `wb eval cancel <wbe_id>` | Stop a cloud eval. |
 
-`wb eval <ALIAS> --yes` runs spec 1 or spec 2 evaluations. Spec 2 resolves selected starting and answer commits and frozen setup packages, checks routes, environment and images, prints the plan, proves cases through scripts in self's runtime, then runs and grades attempts to a verdict. Starting files and mistakes must fail a required script check, and solutions must pass all required script checks. Passing starting files or mistakes with a required judge check instead need the judge. Only the first step is proven for stepped cases. Refusals and grading problems are reported together as `EVAL_CASE_REFUSED`. `--calibrate` proves examples with scripts and judges without agents. `--dry-run` prints the plan without consent, proving or sessions on any input. With `--json`, stdout is one plan or result document; progress and location go to stderr. Repeat `--setup NAME` to select spec 2 setups; the baseline remains included. Shared overrides are `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env` and `--env-file`. Spec 2 refuses spec 1's `--vs`, `--no-compare` and `--split`. Its cap counts agent and judge API charges, excludes subscription estimates, and stops new attempts on unknown spend while started attempts finish grading. Results checkpoint after each ended attempt; Ctrl+C cleans up and saves a cancelled result. Measurement exits 0 for any verdict, 1 for broken execution and 130 for cancellation.
-
-`wb eval show [id]` prints the newest or named report; `--case` and `--setup` show full answers and evidence, and `--json` prints the document. `wb eval open <id> --case <case> --setup <setup> [--trial <n>] [--to <folder>]` restores the last finished step and lists omitted paths without running anything. The target must be new or empty; case or setup may be omitted when unique, and trial defaults to the first. `wb eval rm <id>` or `wb eval rm --older-than 30d` lists sizes, then asks on a terminal or requires `--yes` elsewhere. Spec 1 reports remain inspectable and removable, but lack finished-work archives, full replies and judge evidence. To run an alias named show, open or rm, pass an eval run flag such as `--dry-run`, `--trials` or `--yes` without an id or age.
+Narrow a run with repeated `--case` and `--setup`, and change it with `--trials`, `--parallel` and `--runtime local|docker`. `--json` prints one document on stdout and needs `--yes`. A finished measurement exits 0 whatever it found, 1 when an attempt stayed broken or the eval was refused.
 
 | Command | What it does |
 | --- | --- |

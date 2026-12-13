@@ -184,50 +184,27 @@ wb upgrade
 
 ### Evaluate a Workbench
 
-Evals run on the author's own machine, locally or in Docker. `--runtime local|docker` selects a manifest-declared runtime; otherwise the first declared `local` or `docker` runtime is selected in manifest order. An undeclared selection gets the existing unknown-runtime error. Explicit E2B or Daytona selections, and packages without a supported runtime, fail with `EVAL_RUNTIME_UNSUPPORTED` before preparation, image pulls, agent calls, or judge calls.
-
-`wb eval <alias>` measures packaged cases using `evals/eval.yml` (`spec: 1`). It defaults to three trials per case and arm, comparing the Workbench with its own plain model. The plan shows total agent runs and requires confirmation; automation supplies `--yes`. `--json` emits one final JSON document with the plan on stderr. Results are pinned and saved under an eval id in the Workbench data directory.
-
-For `spec: 2`, missing repositories or commits fail before the plan. Agent session totals count every step. Repeat `--setup <name>` to select setups, always including the baseline. `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime`, environment flags, `--dry-run`, `--calibrate` and `--yes` apply; `--vs`, `--no-compare` and `--split` remain spec 1 only. See [spec 2 execution](../EVALS.md#spec-2-execution).
-
-`wb eval init [package]` creates spec 2 `evals/eval.yml` with commented settings and `evals/cases/example/case.yml` with a prompt, a run check and a commented judge check. Setups are omitted for the default comparison with the last release. Use a local package directory or `.#name`; omitted input defaults to `.` like `wb validate`. Saved aliases and remote sources are refused. `init` takes precedence over a saved alias named `init`. Existing `evals/` is refused with `EVAL_INIT_EXISTS` and nothing written. The output lists created paths and guidance to edit and validate the package.
-
-Spec 2 resolves setups and starting commits, proves cases, runs attempts in case/setup/trial order and grades each step with scripts then the judge. `--setup <name>` is repeatable; the baseline remains included. `--dry-run` prints the plan and exits without consent, proving or sessions, even without a terminal. With `--json` the plan is one document on stdout. Normal execution checkpoints one portable result after each ended attempt, then prints the verdict report, eval id and a copyable open command. JSON mode reserves stdout for that document and sends progress and location to stderr. Agent and judge API costs share the cap; unknown cost stops new attempts and names the call. Subscription estimates do not count. Started attempts finish grading, including the judge's second session. Prework breaks retry once, but work and grading do not; three identical consecutive prework failures stop that setup. Timeouts are graded. Ctrl+C cancels sessions, cleans up and saves a cancelled result. Spec 2 measurement exits 0 for any verdict, 1 for broken execution, 130 for cancellation. Calibration still caps each judge session and exits 1 for unresolved checks.
-
-`wb eval show [id] [--case <name>] [--setup <name>] [--failures] [--json]` prints the newest or named report, or matching attempts with every answer, reason and evidence. `--failures` limits text to attempts with a required answer other than yes, or ungraded, broken or not-run attempts, with reasons and open commands. Spec 1 results lack finished-work archives. JSON prints the unchanged result. `wb eval open <id> --case <name> --setup <name> [--trial <n>] [--to <folder>]` restores the last finished step's workspace and handed-over files, printing the path and omitted entries. It runs nothing and requires a new or empty target. Unique case/setup selectors may be omitted; trial defaults to the first. Missing local work uses `EVAL_WORK_UNAVAILABLE`; an absent local attempt uses `EVAL_ATTEMPT_NOT_FOUND`, a nonempty local target `EVAL_TARGET_NOT_EMPTY`, and an unknown local eval `EVAL_NOT_FOUND`.
-
-`wb eval org/name[@version] --cloud [--max-cost <USD>] [--yes] [--json]` runs a pushed version on workbenches.dev using `wb login`. An unversioned name selects the latest release. The CLI always asks the service for a dry-run plan first, then displays it and asks on a terminal. `--yes` is required without a terminal or with `--json`; starting without a cap in the plan or `--max-cost` is refused. `--dry-run` only prints the plan. Repeatable `--case` and `--setup`, plus `--trials`, `--parallel` and `--max-cost`, reach the service unchanged in meaning. Local paths, aliases and Git URLs are refused with a push command. `--runtime`, `--env`, `--env-file`, `--calibrate`, `--split`, `--vs` and comparison switches cannot be used with `--cloud`.
-
-Cloud eval progress prints completed attempt counts and spend to stderr only when changed, identifying incomplete cost. Polling starts at three seconds and slows for long runs and connection retries. Connection errors never cancel the eval; after bounded retries the CLI reports the request error and `wb eval show <id>`. Ctrl-C exits 130, stops watching and leaves the eval running, with `show` and `cancel` commands. Completion prints the shared local spec 2 report, including stopped and incomplete state, and uses local measurement exit codes. JSON is one unchanged final server eval object, not an event stream; plan and progress stay on stderr.
-
-`wb eval show wbe_...` reads progress and finished attempts without waiting. `wb eval open wbe_...` downloads work and uses the existing archive reader, with the same selectors, first-trial default and new-or-empty target rule; ambiguous matches are refused. Failed downloads and refused archives leave no partial restoration. Signed links are never printed. `wb eval cancel wbe_...` requests cancellation. These operations route by ID, not `--cloud`. `show` without an ID stays local, `rm` refuses cloud IDs and `cancel` refuses local IDs. Results stay in their original location unless explicitly opened.
-
-`wb eval rm <id>` and `wb eval rm --older-than 30d` list eval ids and byte sizes before terminal confirmation, requiring `--yes` without a terminal. They delete the document and saved records. Spec 1 results can be shown and removed, but cannot restore finished work, full replies or judge evidence that spec 1 did not keep. History operations take these names by default; a run flag such as `--dry-run`, `--trials` or `--yes` without an id or age runs a saved alias named show, open or rm.
-
-`--env-file <path>` loads declared and provider environment bindings from a dotenv file; repeatable `--env NAME=value` overrides those bindings, taking precedence over the file and inherited environment. These invocation-only values apply to all arms, every trial, and judge route resolution, never to checks or reports.
-
 ```sh
 wb eval init .#core
-wb validate .#core
-```
-
-For existing spec 1 packages:
-
-```sh
-wb eval project-core --yes
-wb eval project-core --case add-greeting --case fix-total --trials 3 --parallel 2 --max-cost 5 --json --yes
-wb eval project-core --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --yes
+wb eval project-core --dry-run
 wb eval project-core --calibrate --yes
-wb eval project-core --runtime docker --yes
+wb eval project-core --max-cost 10 --yes
+wb eval project-core --case add-greeting --setup next --trials 3 --parallel 2 --json --yes
+wb eval example/core@1.0.0 --cloud --max-cost 10 --yes
+wb eval show [id] [--case <name>] [--setup <name>] [--failures] [--json]
+wb eval open <id> --case <name> --setup <name> [--trial <n>] [--to <folder>]
+wb eval rm <id> --yes
+wb eval rm --older-than 30d --yes
+wb eval cancel <wbe_id>
 ```
 
-`--case` and `--vs provider/model` are repeatable. `--vs` replaces configured comparison models; `--no-compare` disables plain arms and conflicts with `--vs`. The Workbench always runs. `--trials`, `--parallel`, `--max-cost`, `--runtime`, and `--split train|holdout|all` override `eval.yml` run settings. Defaults are 3 trials, parallelism 1, no cap, first declared local/Docker runtime, and all splits. The cap stops new trials once recorded cost reaches it; active trials may overshoot. Calibration checks references and fixtures without agent calls; rubric cases still call the judge. See [EVALS.md](../EVALS.md).
+`init`, `show`, `open`, `rm` and `cancel` are commands even when a saved Workbench has that name. To evaluate such an alias, add a run option such as `--dry-run`, `--trials` or `--yes`.
 
-Each captured trial gets a color-free human transcript under the result directory's `transcripts/<case>/`, including recovery turns. Trial records include its relative `transcript` path, and Failures rows show the first failing trial's transcript. Infrastructure retries keep separate files. Judge calls are excluded. See [result layout](../EVALS.md#results-and-statistics).
+Evals run locally or in Docker, on the first of these the package declares. Other runtimes fail with `EVAL_RUNTIME_UNSUPPORTED` before anything is spent. `--cloud` runs a pushed version on workbenches.dev instead. It refuses local paths, aliases, `--runtime`, `--env`, `--env-file` and `--calibrate`, and needs a cost cap. Ctrl-C then stops watching, not the eval. `cancel` is for cloud evals, `rm` for local ones.
 
-Per-arm pass rates use 95% Wilson intervals. Each model comparison pairs case pass rates and uses a two-sided sign-flip permutation test, exact up to 20 differing cases and seeded Monte Carlo above that. Multiple p-values use Holm adjustment. Significance requires adjusted p below 0.05. The minimum differing case count is derived from the attainable p-value, six for one comparison. Reports show failures and notes for every arm. Calibration's plan lists checks, judge calls, and cap without agent trials.
+Without a terminal, or with `--json`, starting requires `--yes`. `--json` writes one document to stdout and everything else to stderr. `--vs`, `--no-compare` and `--split` apply only to evals with `spec: 1`.
 
-Measurement exits 1 for unrecovered infrastructure failures, not a before-work failure whose retry graded the same case, arm, model, and trial number. Failed work and cap-stopped partial measurements otherwise exit 0. Calibration exits 0 only when every selected case passes; failed or cap-blocked calibration exits 1. Planning/execution errors and declining the plan exit 1, missing authentication/runtime credentials can exit 3, and SIGINT exits 130. See [eval execution](../EVALS.md#calibration-and-exit-codes).
+Measuring exits 0 whatever it finds, 1 when an attempt stayed broken or the eval was refused, and 130 after a cancel. `--calibrate` exits 1 when a case isn't proven. See [EVALS.md](../EVALS.md).
 
 ### Run a task
 
