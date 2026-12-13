@@ -122,7 +122,7 @@
                 "id": { "$ref": "#/$defs/text" },
                 "source": { "enum": ["script", "judge"] },
                 "optional": { "type": "boolean" },
-                "pass": { "type": "boolean" },
+                "pass": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
                 "note": { "$ref": "#/$defs/nullableText" },
                 "reason": { "$ref": "#/$defs/nullableText" },
                 "evidence": { "type": "array", "items": { "$ref": "#/$defs/text" } }
@@ -235,7 +235,23 @@
                 },
                 "final_reply": { "$ref": "#/$defs/key" },
                 "transcript": { "$ref": "#/$defs/key" },
-                "tool_output": { "$ref": "#/$defs/key" }
+                "tool_output": { "$ref": "#/$defs/key" },
+                "judge_records": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/portable" }
+                },
+                "judge_transcripts": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/portable" }
+                },
+                "judge_tool_output": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/portable" }
+                },
+                "judge_evidence": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/portable" }
+                }
             }
         },
         "attempt": {
@@ -522,7 +538,7 @@
                         "trials": { "$ref": "#/$defs/positive" },
                         "parallel": { "$ref": "#/$defs/positive" },
                         "max_cost": { "$ref": "#/$defs/nullableNumber" },
-                        "runtime": { "enum": ["local", "docker"] }
+                        "runtime": { "type": "string", "minLength": 1 }
                     }
                 },
                 "setups": {

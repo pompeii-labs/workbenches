@@ -37,7 +37,7 @@ async function fixture(config: string) {
     };
 }
 
-test('the command prints four fully resolved setups and stops without spending', async () => {
+test('dry-run prints four fully resolved setups without spending', async () => {
     const f = await fixture(`spec: 2
 setups:
   next: {workbench: self}
@@ -52,10 +52,18 @@ baseline: plain
     await mkdir(candidate, { recursive: true });
     for (const name of ['workbench.yml', 'instructions.md'])
         await cp(join(f.cli.packageDirectory, name), join(candidate, name));
-    const result = await f.run(['--trials', '2', '--parallel', '3', '--max-cost', '4']);
-    expect(result.code).toBe(1);
-    expect(result.stdout).toBe('');
-    expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
+    const result = await f.run([
+        '--trials',
+        '2',
+        '--parallel',
+        '3',
+        '--max-cost',
+        '4',
+        '--dry-run',
+        '--no-json',
+    ]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
     for (const line of [
         '1 case, 4 setups, 2 attempts each',
         '8 agent runs, 0 judge sessions',
@@ -65,11 +73,17 @@ baseline: plain
         /candidate +\.\/candidates\/other\n/,
         /plain +plain model \(baseline\)\n +pi, openai\/gpt-5\.6-terra through openai\n/,
     ])
-        expect(result.stderr).toMatch(line);
+        expect(result.stdout).toMatch(line);
     await f.clean();
-    const selected = await f.run(['--setup', 'next', '--setup=alternate']);
-    expect(selected.stderr).toContain('3 setups');
-    expect(selected.stderr).not.toContain('./candidates/other');
+    const selected = await f.run([
+        '--setup',
+        'next',
+        '--setup=alternate',
+        '--dry-run',
+        '--no-json',
+    ]);
+    expect(selected.stdout).toContain('3 setups');
+    expect(selected.stdout).not.toContain('./candidates/other');
     await f.clean();
 });
 
@@ -127,13 +141,13 @@ test('spec 2 checks required environment bindings, including explicit overrides'
     expect(missing.stderr).toContain(
         'Missing required environment variable: EXAMPLE_SETTING'
     );
-    const bound = await f.run(['--env', 'EXAMPLE_SETTING=placeholder']);
-    expect(bound.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
+    const bound = await f.run(['--env', 'EXAMPLE_SETTING=placeholder', '--dry-run']);
+    expect(bound.code).toBe(0);
     expect(bound.stderr).not.toContain('placeholder');
     const bindings = join(f.cli.root, 'bindings');
     await writeFile(bindings, 'EXAMPLE_SETTING=placeholder\n');
-    const fromFile = await f.run(['--env-file', bindings]);
-    expect(fromFile.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
+    const fromFile = await f.run(['--env-file', bindings, '--dry-run']);
+    expect(fromFile.code).toBe(0);
     const unknown = await f.run(['--env', 'UNDECLARED_SETTING=placeholder']);
     expect(unknown.stderr).toContain(
         'Environment override is not supported by any selected setup: UNDECLARED_SETTING'
@@ -170,14 +184,19 @@ test('case selection controls judge preflight, counts, and validation of overrid
         join(f.evals, 'cases/judged/case.yml'),
         'prompt: Task\nchecks: [{id: correct, judge: Correct}]\n'
     );
-    const all = await f.run([]);
-    expect(all.stderr).toContain(
+    const all = await f.run(['--dry-run', '--no-json']);
+    expect(all.stdout).toContain(
         '6 agent runs, 3 judge sessions with openai/gpt-5.6-terra through openai'
     );
-    expect(all.stderr).toContain('No baseline');
-    const selected = await f.run(['--case=example', '--trials=1']);
-    expect(selected.stderr).toContain('Cases: example');
-    expect(selected.stderr).toContain('1 agent run, 0 judge sessions');
+    expect(all.stdout).toContain('No baseline');
+    const selected = await f.run([
+        '--case=example',
+        '--trials=1',
+        '--dry-run',
+        '--no-json',
+    ]);
+    expect(selected.stdout).toContain('Cases: example');
+    expect(selected.stdout).toContain('1 agent run, 0 judge sessions');
     const missing = await f.run(['--case', 'missing']);
     expect(missing.stderr).toContain('Unknown case: missing');
     for (const args of [
@@ -236,9 +255,9 @@ test('frozen definitions and swaps retain empty fixture and configuration folder
         join(f.evals, 'cases/example/case.yml'),
         'prompt: Task\nworkspace: {fixture: empty}\nchecks: [{id: correct, run: "exit 1"}]\n'
     );
-    const result = await f.run([]);
-    expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
-    expect(result.stderr).toContain('with runner config variants/native');
+    const result = await f.run(['--dry-run', '--no-json']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('with runner config variants/native');
     await f.clean();
 });
 
@@ -302,7 +321,7 @@ test('spec 2 calibration keeps unresolved judge checks ungraded and retains both
     expect((await stat(join(f.cli.home, 'evals'))).isDirectory()).toBe(true);
 });
 
-test('case proving reports two refusals and all grading problems before the unsupported stop', async () => {
+test('case proving reports two refusals and all grading problems before running', async () => {
     const f = await fixture(
         'spec: 2\nparallel: 2\nsetups: {next: {workbench: self}}\n'
     );

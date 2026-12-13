@@ -28,7 +28,7 @@ export const evalInitCommand = defineCommand({
                     .map(quote)
                     .join(' ')}`,
                 `Validate the source package: wb validate ${quote(args.package)}`,
-                'Spec 2 currently prints a plan only.',
+                'Preview with wb eval <saved-alias> --dry-run, then run with --yes.',
             ].join('\n')
         );
     },

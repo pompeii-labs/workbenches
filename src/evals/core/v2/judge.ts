@@ -2,10 +2,12 @@ import type { EvalV2Check } from './contracts.js';
 import { type EvalV2JudgeAnswer, EvalV2JudgeAnswers } from './judgeanswers.js';
 import { EvalV2JudgeInstructions } from './judgeinstructions.js';
 import { EvalV2JudgePrompt } from './judgeprompt.js';
+import type { EvalV2Charge } from './resulttypes.js';
 
 export interface EvalV2JudgeSessionResult {
     text: string;
     cost: number | null;
+    charge?: EvalV2Charge;
     input: number;
     output: number;
     timeMs: number;
@@ -14,6 +16,8 @@ export interface EvalV2JudgeSessionResult {
     reasoning?: number;
     problem?: string;
     records?: string;
+    transcript?: string;
+    toolOutput?: string;
     notes?: string[];
 }
 

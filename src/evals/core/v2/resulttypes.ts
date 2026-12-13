@@ -16,7 +16,7 @@ export interface EvalV2ResultCheck {
 }
 
 export interface EvalV2ResultAnswer extends EvalV2ResultCheck {
-    pass: boolean;
+    pass: boolean | null;
     note?: string | null;
     reason?: string | null;
     evidence: string[];
@@ -42,6 +42,10 @@ export interface EvalV2ResultStep {
     final_reply: string | null;
     transcript: string | null;
     tool_output: string | null;
+    judge_records?: string[];
+    judge_transcripts?: string[];
+    judge_tool_output?: string[];
+    judge_evidence?: string[];
 }
 
 export interface EvalV2ResultAttempt {
@@ -101,7 +105,7 @@ export interface EvalV2ResultData {
         trials: number;
         parallel: number;
         max_cost: number | null;
-        runtime: 'local' | 'docker';
+        runtime: string;
     };
     /** Array order is the selected setup order. */
     setups: EvalV2ResultSetup[];

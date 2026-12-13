@@ -133,7 +133,7 @@ export class EvalV2Report {
                 for (const answer of step.answers) {
                     lines.push(
                         ...this.wrap(
-                            `    ${this.oneLine(`${answer.id}: ${answer.pass ? 'yes' : 'no'}${answer.optional ? ' (optional)' : ''}`)}`
+                            `    ${this.oneLine(`${answer.id}: ${answer.pass === null ? 'unclear' : answer.pass ? 'yes' : 'no'}${answer.optional ? ' (optional)' : ''}`)}`
                         )
                     );
                     for (const text of [answer.note, answer.reason, ...answer.evidence])
@@ -150,6 +150,13 @@ export class EvalV2Report {
                         lines.push(...this.wrap(`    ${name}: ${this.oneLine(key)}`));
                 for (const folder of step.work?.omitted ?? [])
                     lines.push(...this.wrap(`    Left out: ${this.oneLine(folder)}`));
+                for (const key of [
+                    ...(step.judge_records ?? []),
+                    ...(step.judge_transcripts ?? []),
+                    ...(step.judge_tool_output ?? []),
+                    ...(step.judge_evidence ?? []),
+                ])
+                    lines.push(...this.wrap(`    Judge record: ${this.oneLine(key)}`));
             }
             lines.push('');
         }

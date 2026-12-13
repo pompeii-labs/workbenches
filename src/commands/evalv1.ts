@@ -209,6 +209,12 @@ export class EvalV1Command {
                 vs: selection.models ?? [],
                 noCompare: selection.models?.length === 0,
             }).document(args.workbench, pin, args.calibrate);
+            if (args['dry-run']) {
+                output.text(
+                    args.json ? JSON.stringify(plan) : JSON.stringify(plan, null, 2)
+                );
+                return;
+            }
             output.message(
                 args.calibrate
                     ? EvalRender.calibrationPlan(

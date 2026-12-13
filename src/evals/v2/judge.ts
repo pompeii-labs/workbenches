@@ -52,7 +52,7 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
             workspace = new EvalWorkspace(await staging.directory());
             const seed = await staging.directory();
             await new EvalV2TreeFiles(seed).write(this.starting);
-            const work = await workspace.createSnapshot(seed);
+            const work = await workspace.createSnapshot(seed, true);
             for (const name of await readdir(work))
                 if (name !== '.git')
                     await rm(join(work, name), { recursive: true, force: true });
@@ -125,6 +125,15 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                 : [];
             await mkdir(this.retained, { recursive: true, mode: 0o700 });
             const records = join(this.retained, `${crypto.randomUUID()}.json`);
+            const transcript = `${records}.transcript.json`;
+            const toolOutput = `${records}.tools.json`;
+            const captured = execution.records();
+            await writeFile(transcript, JSON.stringify(captured.transcript), {
+                mode: 0o600,
+            });
+            await writeFile(toolOutput, JSON.stringify(captured.tools), {
+                mode: 0o600,
+            });
             await writeFile(
                 records,
                 JSON.stringify({
@@ -132,13 +141,13 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                     instructionsVersion: EvalV2JudgeInstructions.version,
                     session: result,
                     notes,
-                    ...execution.records(),
+                    ...captured,
                 }),
                 {
                     mode: 0o600,
                 }
             );
-            result = { ...result, records, notes };
+            result = { ...result, records, transcript, toolOutput, notes };
         } catch (error) {
             failure = error;
         } finally {
@@ -150,7 +159,25 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                 }
             }
         }
-        if (!result) throw failure ?? new Error('Judge session returned no result.');
+        if (!result) {
+            const subscription = this.inspection.route.authenticationMethod === 'oauth';
+            return {
+                text: '',
+                cost: subscription ? 0 : null,
+                charge: {
+                    billing: subscription ? 'subscription' : 'api',
+                    cost: subscription ? 0 : null,
+                    estimate: null,
+                },
+                input: 0,
+                output: 0,
+                timeMs: 0,
+                problem:
+                    failure instanceof Error
+                        ? failure.message
+                        : String(failure ?? 'Judge session returned no result.'),
+            };
+        }
         if (failure) result.problem = String(failure);
         return result;
     }

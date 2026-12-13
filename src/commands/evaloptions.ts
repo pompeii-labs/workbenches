@@ -34,6 +34,7 @@ export function rejectUnknownOptions(raw: string[]): void {
         '--calibrate',
         '--json',
         '--yes',
+        '--dry-run',
         '--no-calibrate',
         '--no-json',
         '--no-yes',

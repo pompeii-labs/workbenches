@@ -6,6 +6,7 @@ import { DiskEvalFiles } from '../evals/files.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { workbenchHome } from '../storage.js';
 import { WorkbenchResolver } from '../workbench/resolver.js';
+import { evalHistoryCommand } from './evalhistory.js';
 import { evalInitCommand } from './evalinit.js';
 import { rejectUnknownOptions, repeated } from './evaloptions.js';
 import { EvalV1Command } from './evalv1.js';
@@ -16,6 +17,7 @@ export interface EvalCommandArguments {
     json: boolean;
     yes: boolean;
     calibrate: boolean;
+    'dry-run'?: boolean;
     trials?: string | undefined;
     parallel?: string | undefined;
     'max-cost'?: string | undefined;
@@ -27,7 +29,7 @@ export interface EvalCommandArguments {
 export const evalCommand = defineCommand({
     meta: {
         name: 'eval',
-        description: 'Measure a Workbench using spec: 1 evals, or plan spec: 2 setups.',
+        description: 'Measure a Workbench using packaged eval cases and setups.',
     },
     args: {
         workbench: {
@@ -91,15 +93,46 @@ export const evalCommand = defineCommand({
             default: false,
             description: 'Confirm the printed plan without prompting',
         },
+        'dry-run': {
+            type: 'boolean',
+            default: false,
+            description: 'Print the plan without proving cases or starting sessions',
+        },
     },
     async run({ args, rawArgs }) {
         if (args.workbench === 'init') {
             await runCommand(evalInitCommand, { rawArgs: rawArgs.slice(1) });
             return;
         }
+        if (
+            ['show', 'open', 'rm'].includes(args.workbench) &&
+            !rawArgs.some((value) =>
+                [
+                    '--dry-run',
+                    '--calibrate',
+                    '--trials',
+                    '--parallel',
+                    '--max-cost',
+                ].some((flag) => value === flag || value.startsWith(`${flag}=`))
+            ) &&
+            !(
+                args.yes &&
+                !rawArgs.some(
+                    (value) =>
+                        value.startsWith('eval_') || value.startsWith('--older-than')
+                )
+            )
+        ) {
+            await runCommand(evalHistoryCommand, { rawArgs });
+            return;
+        }
         rejectUnknownOptions(rawArgs);
         const home = workbenchHome();
-        if (!args.yes && (!process.stdin.isTTY || !process.stderr.isTTY))
+        if (
+            !args.yes &&
+            !args['dry-run'] &&
+            (!process.stdin.isTTY || !process.stderr.isTTY)
+        )
             throw new WorkbenchError(
                 'EVAL_CONFIRMATION_REQUIRED',
                 'Non-interactive eval requires --yes'

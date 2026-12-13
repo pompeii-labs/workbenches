@@ -12,7 +12,7 @@ A Workbench is a versioned, executable expert environment: the instructions, ski
 
 ## Evaluate a Workbench
 
-Start with `wb eval init .#core` to scaffold a spec 2 eval set in a local source package, then run `wb validate`. Spec 2 resolves starting and answer commits and setup packages, prints a plan, and stops without running or grading. Existing spec 1 evals still run with `wb eval <saved-alias> --yes`: repeat `--vs provider/model` to select models, or use `--no-compare` for Workbench-only trials. `--trials`, `--parallel`, and `--max-cost` override `eval.yml` defaults. Spec 1 reports show pass rates with Wilson intervals, scores, cost/pass, time, and paired permutation tests with Holm adjustment, with per-trial transcripts beside the result. `--calibrate` checks references and fixtures; rubrics still call the judge. `--json` emits one pinned spec 1 result document. See [EVALS.md](EVALS.md) for both eval formats.
+Start with `wb eval init .#core` to scaffold a spec 2 eval set in a local source package, then run `wb validate`. Preview with `wb eval <saved-alias> --dry-run`, then use `--yes` to prove cases, run setups and grade their finished work to a verdict. `--trials`, `--parallel`, and `--max-cost` override eval defaults; the cap counts agent and judge API spend, not subscription estimates. Results checkpoint after each attempt. Use `wb eval show [id]` to inspect answers, `wb eval open <id> --case <name> --setup <name>` to restore work, and `wb eval rm <id> --yes` to remove it. `--calibrate` proves examples without agents; judge checks still call the judge. `--json` emits one result document. Spec 1 behavior and statistics remain unchanged. See [EVALS.md](EVALS.md) for both eval formats.
 
 ## Install the skills
 

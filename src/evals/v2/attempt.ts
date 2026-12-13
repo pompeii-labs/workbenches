@@ -7,6 +7,7 @@ import { WorkbenchError } from '../core/error.js';
 import { EvalV2RepositoryAccess } from '../core/v2/access.js';
 import type { EvalV2Case } from '../core/v2/contracts.js';
 import type { EvalV2BuiltSetup } from '../core/v2/planner.js';
+import type { EvalV2Charge } from '../core/v2/resulttypes.js';
 import type { EvalV2Tree } from '../core/v2/starting.js';
 import { EvalExecution, type EvalExecutionDependencies } from '../execution.js';
 import { EvalFinishedWorkspace } from '../finished.js';
@@ -30,6 +31,7 @@ export interface EvalV2StepResult {
     code: number;
     transcript: WorkbenchEvent[];
     usage: EvalUsage;
+    charge: EvalV2Charge;
     wallTimeMs: number;
     permissionRejections: number;
     rejectedPermissions: string[];
@@ -37,13 +39,28 @@ export interface EvalV2StepResult {
 
 /** Owns the agent half of one attempt, with no conversation or runtime reuse. */
 export class EvalV2Attempt {
+    private worked = false;
+    private version: string | undefined;
+    private broken: EvalV2StepResult | undefined;
+
+    get unfinished(): EvalV2StepResult | undefined {
+        return this.broken;
+    }
+
+    get runnerVersion(): string | undefined {
+        return this.version;
+    }
+
+    get didWork(): boolean {
+        return this.worked;
+    }
     constructor(
         private readonly entry: EvalV2Case,
         private readonly setup: EvalV2BuiltSetup,
         private readonly starting: EvalV2Tree,
         private readonly runtime: string,
         private readonly dependencies: EvalExecutionDependencies,
-        private readonly retention = {
+        private readonly retention: { evalId: string; attempt: string } = {
             evalId: new EvalStore(dependencies.home).createId(),
             attempt: crypto.randomUUID(),
         }
@@ -60,7 +77,8 @@ export class EvalV2Attempt {
 
     async run(
         signal?: AbortSignal,
-        onStep?: (step: EvalV2StepResult) => Promise<void>
+        onStep?: (step: EvalV2StepResult) => Promise<void>,
+        charged?: (charge: EvalV2Charge) => void
     ) {
         const steps: EvalV2StepResult[] = [];
         let tree: EvalV2Tree | string = this.starting;
@@ -76,47 +94,55 @@ export class EvalV2Attempt {
         };
         let wallTimeMs = 0;
         try {
-            for (const step of 'steps' in this.entry
-                ? this.entry.steps
-                : [this.entry]) {
-                signal?.throwIfAborted();
-                const result = await this.step(
-                    tree,
-                    step.prompt,
-                    step.timeoutMinutes,
-                    await staging.directory(),
-                    signal
-                );
-                steps.push(result);
-                tree = result.files;
-                result.archive = await new EvalV2Archive(
-                    join(
-                        this.dependencies.home,
-                        'evals',
-                        this.retention.evalId,
-                        'archives'
-                    )
-                ).write(
-                    `${this.retention.attempt}-${steps.length}`,
-                    result.files,
-                    result.output,
-                    result.omitted
-                );
-                usage.cost =
-                    usage.cost === null || result.usage.cost === null
-                        ? null
-                        : usage.cost + result.usage.cost;
-                for (const key of [
-                    'input',
-                    'output',
-                    'cache_read',
-                    'cache_write',
-                    'reasoning',
-                ] as const)
-                    usage[key] += result.usage[key];
-                wallTimeMs += result.wallTimeMs;
-                await onStep?.(result);
+            let failure: unknown;
+            try {
+                for (const step of 'steps' in this.entry
+                    ? this.entry.steps
+                    : [this.entry]) {
+                    signal?.throwIfAborted();
+                    const result = await this.step(
+                        tree,
+                        step.prompt,
+                        step.timeoutMinutes,
+                        await staging.directory(),
+                        signal
+                    );
+                    steps.push(result);
+                    charged?.(result.charge);
+                    tree = result.files;
+                    result.archive = await new EvalV2Archive(
+                        join(
+                            this.dependencies.home,
+                            'evals',
+                            this.retention.evalId,
+                            'archives'
+                        )
+                    ).write(
+                        `${this.retention.attempt}-${steps.length}`,
+                        result.files,
+                        result.output,
+                        result.omitted
+                    );
+                    usage.cost =
+                        usage.cost === null || result.usage.cost === null
+                            ? null
+                            : usage.cost + result.usage.cost;
+                    for (const key of [
+                        'input',
+                        'output',
+                        'cache_read',
+                        'cache_write',
+                        'reasoning',
+                    ] as const)
+                        usage[key] += result.usage[key];
+                    wallTimeMs += result.wallTimeMs;
+                }
+            } catch (error) {
+                failure = error;
+                if (this.broken) charged?.(this.broken.charge);
             }
+            for (const step of steps) await onStep?.(step);
+            if (failure) throw failure;
             return { steps, usage, wallTimeMs };
         } catch (error) {
             failed = true;
@@ -189,6 +215,20 @@ export class EvalV2Attempt {
             );
             await execution.prepare();
             this.assertPin(execution);
+            const version = await execution.version(
+                this.dependencies.runners.resolve(workbench.manifest.runner).executable
+            );
+            if (
+                (this.version && this.version !== version) ||
+                (this.setup.record.runnerVersion &&
+                    this.setup.record.runnerVersion !== version)
+            )
+                throw new WorkbenchError(
+                    'EVAL_PIN_CHANGED',
+                    'Runner version changed during the attempt'
+                );
+            this.version = version;
+            this.setup.record.runnerVersion ??= version;
             signal?.throwIfAborted();
             const run = await execution.run(prompt, timeout, signal);
             signal?.throwIfAborted();
@@ -206,11 +246,9 @@ export class EvalV2Attempt {
             );
             await execution.cleanup();
             const usage = { ...execution.usage };
-            if (
-                execution.configuration.authenticationMethod === 'oauth' ||
-                !this.priced(execution.transcriptEvents)
-            )
-                usage.cost = null;
+            if (!this.priced(execution.transcriptEvents)) usage.cost = null;
+            const subscription =
+                execution.configuration.authenticationMethod === 'oauth';
             result = {
                 ...run,
                 files: path,
@@ -218,6 +256,11 @@ export class EvalV2Attempt {
                 output,
                 toolRecords: [...execution.toolRecords],
                 usage,
+                charge: {
+                    billing: subscription ? 'subscription' : 'api',
+                    cost: subscription ? 0 : usage.cost,
+                    estimate: usage.cost,
+                },
                 transcript: [...execution.transcriptEvents],
                 wallTimeMs: Math.round(performance.now() - start),
                 permissionRejections: execution.permissionRejections,
@@ -227,6 +270,32 @@ export class EvalV2Attempt {
             failed = true;
             failure = error;
         } finally {
+            this.worked ||= execution?.didWork ?? false;
+            if (failed && execution?.didWork) {
+                const usage = { ...execution.usage };
+                if (!this.priced(execution.transcriptEvents)) usage.cost = null;
+                const subscription =
+                    execution.configuration.authenticationMethod === 'oauth';
+                this.broken = {
+                    files: '',
+                    output: '',
+                    omitted: [],
+                    toolRecords: [...execution.toolRecords],
+                    finalResponse: '',
+                    complete: false,
+                    code: 1,
+                    transcript: [...execution.transcriptEvents],
+                    usage,
+                    charge: {
+                        billing: subscription ? 'subscription' : 'api',
+                        cost: subscription ? 0 : usage.cost,
+                        estimate: usage.cost,
+                    },
+                    wallTimeMs: Math.round(performance.now() - start),
+                    permissionRejections: execution.permissionRejections,
+                    rejectedPermissions: [...execution.rejectedPermissions],
+                };
+            }
             for (const resource of [execution, workspace, staging]) {
                 try {
                     await resource?.cleanup();

@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
 
-test('the CLI calibrates finished examples with judge sessions, honors the cap, and leaves normal eval script-only', async () => {
+test('the CLI calibrates finished examples, runs measurements and honors the calibration cap', async () => {
     const cli = await CliFixture.create();
     const evals = join(cli.packageDirectory, 'evals');
     await rm(evals, { recursive: true, force: true });
@@ -66,9 +66,9 @@ input.on('close', () => process.exit(0));
     expect(result.stdout).toContain('"instructionsVersion":"1"');
     expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(3);
     const normal = await cli.run(['eval', 'example', '--yes']);
-    expect(normal.code).toBe(1);
-    expect(normal.stderr).toContain('not run them yet');
-    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(3);
+    expect(normal.code).toBe(0);
+    expect(normal.stdout).toContain('Score');
+    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(9);
     const capped = await cli.run([
         'eval',
         'example',
@@ -81,5 +81,5 @@ input.on('close', () => process.exit(0));
     expect(capped.code).toBe(1);
     expect(capped.stdout).toContain('cost cap or unknown cost');
     expect(capped.stdout).toContain('"passed":false');
-    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(4);
+    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(10);
 });

@@ -133,6 +133,11 @@ export class EvalV2Result {
                         'graded step needs answers'
                     );
                 for (const answer of step.answers) {
+                    if (row.status === 'graded' && answer.pass === null)
+                        EvalV2Result.fail(
+                            `${place}.steps[${number}].answers`,
+                            'graded answers must be yes or no'
+                        );
                     const check = target.checks.find((check) => check.id === answer.id);
                     if (
                         !check ||

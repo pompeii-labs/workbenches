@@ -11,6 +11,7 @@ import { type EvalV2Overrides, EvalV2Selection } from './selection.js';
 import type { EvalV2Starting } from './starting.js';
 
 export interface EvalV2Inspection {
+    runnerVersion?: string;
     route: Pick<
         ResolvedRunnerConfiguration,
         'provider' | 'nativeProvider' | 'nativeModel' | 'authenticationMethod'

@@ -4,6 +4,28 @@ import type { EvalV2BuiltSetup, EvalV2Planner } from '../core/v2/planner.js';
 export class EvalV2Render {
     constructor(private readonly plan: Awaited<ReturnType<EvalV2Planner['build']>>) {}
 
+    document() {
+        const plan = this.plan;
+        return {
+            spec: 2,
+            cases: plan.cases,
+            setups: plan.setups.map((setup) => ({ name: setup.name, ...setup.record })),
+            baseline: plan.baseline ?? null,
+            reason: plan.reason ?? null,
+            trials: plan.trials,
+            parallel: plan.parallel,
+            max_cost: plan.maxCost ?? null,
+            runtime: plan.runtime,
+            agent_sessions: plan.totalAgentRuns,
+            judge_sessions: plan.judgeSessions,
+            judge: plan.judge ?? null,
+            starting: [...(plan.starting ?? [])].map(([name, start]) => ({
+                case: name,
+                commit: start.workspace?.commit ?? null,
+            })),
+        };
+    }
+
     text(): string {
         const plan = this.plan;
         const width = Math.max(...plan.setups.map(({ name }) => name.length)) + 2;

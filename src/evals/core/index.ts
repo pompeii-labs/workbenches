@@ -117,5 +117,10 @@ export {
     EvalV2Starting,
     type EvalV2Tree,
 } from './v2/starting.js';
+export {
+    type EvalV2AttemptHost,
+    EvalV2Suite,
+    type EvalV2SuiteStore,
+} from './v2/suite.js';
 export { EvalV2SummaryBuilder } from './v2/summary.js';
 export { EvalWorkspace } from './workspace.js';

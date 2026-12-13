@@ -73,6 +73,36 @@ test('all document variants retain identity, proving, artifacts and usage', () =
     }
 });
 
+test('result options accept every manifest runtime, including remote runtimes', () => {
+    for (const runtime of ['local', 'docker', 'e2b', 'daytona']) {
+        const input = data(1);
+        input.options.runtime = runtime;
+        expect(EvalV2Result.build(input).options.runtime).toBe(runtime);
+    }
+});
+
+test('open answers retain evidence as null, but a graded attempt cannot contain one', () => {
+    const input = data(1);
+    const row = attempt('case0', 'next', true);
+    row.status = 'ungraded';
+    row.reason = 'No conclusive judge answer';
+    at(at(row.steps).answers).pass = null;
+    at(at(row.steps).answers).evidence = ['The page did not load.'];
+    at(row.steps).judge_records = ['records/judge.json'];
+    at(row.steps).judge_transcripts = ['records/transcript.json'];
+    at(row.steps).judge_tool_output = ['records/tools.json'];
+    at(row.steps).judge_evidence = ['records/screen.png'];
+    input.attempts = [row];
+    const result = EvalV2Result.build(input);
+    expect(at(at(at(result.attempts).steps).answers).pass).toBeNull();
+    expect(new EvalV2Report(result).details({ case: 'case0' })).toContain(
+        'builds: unclear'
+    );
+    row.status = 'graded';
+    row.reason = null;
+    expect(() => EvalV2Result.build(input)).toThrow('graded answers must be yes or no');
+});
+
 test('schema and reader reject malformed nested values at their location', () => {
     const validate = new Ajv2020({ strict: true }).compile(schema);
     const input = data(1);

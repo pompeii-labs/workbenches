@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CliFixture } from './cli.fixture.js';
+import { CliFixture } from '../../../src/evals/cli.fixture.js';
 
 test('validate accepts spec 2, refuses its invalid keys and leaves spec 1 unchanged', async () => {
     const fixture = await CliFixture.create();
@@ -30,7 +30,7 @@ test('validate accepts spec 2, refuses its invalid keys and leaves spec 1 unchan
     );
 });
 
-test('eval plans spec 2 without starting model work or recording results', async () => {
+test('eval dry-run plans spec 2 without starting model work or recording results', async () => {
     const fixture = await CliFixture.create();
     const marker = await fixture.watchTrials();
     const directory = join(fixture.packageDirectory, 'evals');
@@ -41,12 +41,10 @@ test('eval plans spec 2 without starting model work or recording results', async
         join(directory, 'cases/example/case.yml'),
         'prompt: Task\nchecks: [{id: correct, run: "exit 1"}]'
     );
-    const result = await fixture.run(['eval', 'example', '--yes']);
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
-    expect(result.stderr).toContain(
-        'this engine can plan spec 2 evals but not run them yet'
-    );
+    const result = await fixture.run(['eval', 'example', '--dry-run']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('Eval plan:');
     expect(await readFile(marker, 'utf8').catch(() => '')).toBe('');
     expect(
         await stat(join(fixture.home, 'evals')).catch(() => undefined)

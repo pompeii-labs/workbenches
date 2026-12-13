@@ -161,10 +161,25 @@ export class EvalV2JudgeExecution {
         );
         return {
             text: this.reply.finalResponse,
+            charge: {
+                billing:
+                    this.expected.route.authenticationMethod === 'oauth'
+                        ? ('subscription' as const)
+                        : ('api' as const),
+                cost:
+                    this.expected.route.authenticationMethod === 'oauth'
+                        ? 0
+                        : priced
+                          ? usage.cost
+                          : null,
+                estimate: priced ? usage.cost : null,
+            },
             cost:
-                !priced || this.prepared?.configuration.authenticationMethod === 'oauth'
-                    ? null
-                    : usage.cost,
+                this.expected.route.authenticationMethod === 'oauth'
+                    ? 0
+                    : !priced
+                      ? null
+                      : usage.cost,
             input: usage.input,
             output: usage.output,
             cacheRead: usage.cache_read,

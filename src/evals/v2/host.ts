@@ -159,6 +159,12 @@ export class EvalV2Host implements EvalV2PlanningHost {
         return environment;
     }
 
+    environment(source: EvalV2Package): Record<string, string | undefined> {
+        const environment = this.environments.get(source);
+        if (!environment) throw new Error('Preflight the setup first');
+        return environment;
+    }
+
     async judge(
         model: string,
         runtime: string,

@@ -6,6 +6,7 @@ import { CliFixture } from '../../../src/evals/cli.fixture.js';
 import type { EvalV2Case } from '../../../src/evals/core/v2/contracts.js';
 import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
 import type { EvalV2BuiltSetup } from '../../../src/evals/core/v2/planner.js';
+import { EvalV2Scripts } from '../../../src/evals/core/v2/scripts.js';
 import type { EvalV2Tree } from '../../../src/evals/core/v2/starting.js';
 import { EvalV2Archive } from '../../../src/evals/v2/archive.js';
 import { EvalV2Attempt } from '../../../src/evals/v2/attempt.js';
@@ -413,5 +414,42 @@ test('callback failures remove owned finished folders without replacing the erro
         })
     ).rejects.toThrow('grading failed');
     expect(await stat(path).catch(() => undefined)).toBeUndefined();
+    await f.clean();
+});
+
+test('an agent timeout is graded on its retained files after the session closes', async () => {
+    const f = await fixture(async (directory, _prompt, host) => {
+        await writeFile(join(directory, 'finished.txt'), 'finished');
+        await host.emit({ type: 'output.text', data: { text: 'Started' } });
+        await new Promise<void>(() => {});
+    });
+    let graded = false;
+    const result = await f
+        .attempt({ ...f.entry, prompt: 'Work', checks: [], timeoutMinutes: 0.003 })
+        .run(undefined, async (step) => {
+            expect(step.code).toBe(124);
+            expect(f.counts().closes).toBe(1);
+            const grade = await new EvalV2Scripts({
+                async run() {
+                    return {
+                        code:
+                            (await readFile(
+                                join(step.files, 'finished.txt'),
+                                'utf8'
+                            )) === 'finished'
+                                ? 0
+                                : 1,
+                        output: '',
+                    };
+                },
+            }).grade(
+                [{ id: 'finished', optional: false, run: 'test finished files' }],
+                1
+            );
+            expect(grade.passed).toBe(true);
+            graded = true;
+        });
+    expect(graded).toBe(true);
+    expect(result.steps[0]?.complete).toBe(false);
     await f.clean();
 });
