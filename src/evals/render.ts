@@ -38,6 +38,34 @@ export class EvalRender {
         private readonly options: RenderOptions = {}
     ) {}
 
+    failures(selection: { case?: string; setup?: string } = {}): string {
+        const lines: string[] = [];
+        for (const row of this.document.trials ?? []) {
+            if (selection.case && row.case !== selection.case) continue;
+            if (selection.setup && row.arm !== selection.setup) continue;
+            const failed = row.verdicts.filter(
+                (check) => check.required && check.score !== 1
+            );
+            if (row.passed !== null && !row.infra_failure && !failed.length) continue;
+            lines.push(oneLine(`${row.case} / ${row.arm} #${row.trial}`));
+            for (const check of failed)
+                lines.push(
+                    oneLine(
+                        `  ${check.id}: ${check.score}: ${check.note ?? 'No reason recorded.'}`
+                    )
+                );
+            if (row.infra_failure || row.passed === null)
+                lines.push(
+                    oneLine(
+                        `  ungraded: ${row.infra_failure?.message ?? 'No reason recorded.'}`
+                    )
+                );
+        }
+        return lines.length
+            ? `${lines.join('\n')}\nSpec 1 did not keep finished-work archives.`
+            : 'No failing attempts.';
+    }
+
     text(): string {
         const { pin, plan, summary, calibration } = this.document;
         const colors = this.options.colors ?? plainColors;

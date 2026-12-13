@@ -76,7 +76,7 @@ export const workbenchCommand = defineCommand({
         list: cloudCommand(listCommand),
         view: viewCommand,
         validate: validateCommand,
-        eval: evalCommand,
+        eval: cloudCommand(evalCommand, true),
         smoke: smokeCommand,
         update: updateCommand,
         upgrade: upgradeCommand,
@@ -251,6 +251,8 @@ function commandUsage(usage: string): string {
 
 function usesModelCatalog(args: string[]): boolean {
     if (args[0] === 'eval' && args[1] === 'init') return false;
+    if (args[0] === 'eval' && args.some((argument) => argument.startsWith('wbe_')))
+        return false;
     if (args.includes('--cloud') || args.includes('--cloud=true')) return false;
     return new Set([
         'build',

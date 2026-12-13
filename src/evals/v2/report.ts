@@ -1,17 +1,68 @@
 import { stripVTControlCharacters } from 'node:util';
 import type {
+    EvalV2ResultAttempt,
     EvalV2ResultDocument,
+    EvalV2ResultStep,
     EvalV2SetupSummary,
     EvalV2Sum,
 } from '../core/v2/resulttypes.js';
 
+type EvalV2KeptFiles = Pick<
+    EvalV2ResultStep,
+    | 'work'
+    | 'final_reply'
+    | 'transcript'
+    | 'tool_output'
+    | 'judge_records'
+    | 'judge_transcripts'
+    | 'judge_tool_output'
+    | 'judge_evidence'
+>;
+
+/** What an attempt's details need: its answers, and which files were kept. */
+export interface EvalV2ReportAttempt
+    extends Pick<EvalV2ResultAttempt, 'case' | 'setup' | 'number' | 'reason'> {
+    status: string;
+    steps: (Pick<EvalV2ResultStep, 'answers' | 'ended'> &
+        Partial<EvalV2KeptFiles> & { files?: string[]; omitted?: string[] })[];
+}
+
+export interface EvalV2ReportDocument
+    extends Omit<EvalV2ResultDocument, 'attempts' | 'cases'> {
+    cases: { name: string; steps: unknown[] }[];
+    attempts: (Omit<EvalV2ResultAttempt, 'steps'> & {
+        steps: (Omit<EvalV2ResultStep, keyof EvalV2KeptFiles> &
+            Partial<EvalV2KeptFiles> & { files?: string[] })[];
+    })[];
+}
+
 /** Presents only the recorded document, never a runtime or native payload. */
 export class EvalV2Report {
-    constructor(private readonly document: EvalV2ResultDocument) {}
+    constructor(
+        private readonly document: EvalV2ReportDocument,
+        private readonly state?: {
+            status: string;
+            stop_reason: string | null;
+            error?: string | null;
+            incomplete?: boolean;
+        }
+    ) {}
 
     text(): string {
         const { summary } = this.document;
         const lines: string[] = [];
+        if (
+            this.state &&
+            (this.state.status !== 'completed' ||
+                this.state.stop_reason ||
+                this.state.incomplete)
+        )
+            lines.push(
+                ...this.wrap(
+                    `Evaluation ${this.state.status}${this.state.incomplete ? ' (incomplete)' : ''}${this.state.stop_reason ? `: ${this.state.stop_reason}` : ''}${this.state.error ? `: ${this.state.error}` : ''}`
+                ),
+                ''
+            );
         for (const comparison of summary.comparisons) {
             const verdict =
                 comparison.verdict === 'unclear'
@@ -117,28 +168,82 @@ export class EvalV2Report {
         return lines.join('\n');
     }
 
-    details(selection: { case?: string; setup?: string }): string {
+    failures(selection: { case?: string; setup?: string } = {}): string {
+        return EvalV2Report.failures(this.document, selection);
+    }
+
+    static failures(
+        document: { id: string; attempts: EvalV2ReportAttempt[] },
+        selection: { case?: string; setup?: string } = {}
+    ): string {
         const lines: string[] = [];
-        for (const row of this.document.attempts) {
+        const plain = new EvalV2ReportText();
+        for (const row of document.attempts) {
+            if (selection.case && row.case !== selection.case) continue;
+            if (selection.setup && row.setup !== selection.setup) continue;
+            const checks = row.steps.flatMap((step, index) =>
+                step.answers
+                    .filter((answer) => !answer.optional && answer.pass !== true)
+                    .map(
+                        (answer) =>
+                            `step ${index + 1} / ${answer.id}: ${answer.pass === null ? 'unclear' : 'no'}: ${answer.reason ?? answer.note ?? row.reason ?? 'No reason recorded.'}`
+                    )
+            );
+            if (row.status === 'graded' && !checks.length) continue;
+            lines.push(
+                plain.oneLine(
+                    `${row.case} / ${row.setup} #${row.number}: ${row.status}`
+                )
+            );
+            lines.push(
+                ...(checks.length
+                    ? checks
+                    : [`${row.status}: ${row.reason ?? 'No reason recorded.'}`]
+                ).map((line) => `  ${plain.oneLine(line)}`)
+            );
+            if (row.steps.some((step) => step.work || step.files?.includes('work')))
+                lines.push(
+                    `  ${plain.oneLine(`wb eval open ${document.id} --case ${row.case} --setup ${row.setup} --trial ${row.number}`)}`
+                );
+            lines.push('');
+        }
+        return lines.join('\n').trimEnd() || 'No failing attempts.';
+    }
+
+    details(selection: { case?: string; setup?: string }): string {
+        return EvalV2Report.details(this.document, selection);
+    }
+
+    static details(
+        document: { attempts: EvalV2ReportAttempt[] },
+        selection: { case?: string; setup?: string }
+    ): string {
+        const lines: string[] = [];
+        const text = new EvalV2ReportText();
+        for (const row of document.attempts) {
             if (selection.case && row.case !== selection.case) continue;
             if (selection.setup && row.setup !== selection.setup) continue;
             lines.push(
-                this.oneLine(`${row.case} / ${row.setup} #${row.number}: ${row.status}`)
+                text.oneLine(`${row.case} / ${row.setup} #${row.number}: ${row.status}`)
             );
-            if (row.reason) lines.push(...this.wrap(`  ${this.oneLine(row.reason)}`));
+            if (row.reason) lines.push(...text.wrap(`  ${text.oneLine(row.reason)}`));
             for (const [index, step] of row.steps.entries()) {
                 lines.push(
-                    ...this.wrap(`  Step ${index + 1}: ${this.oneLine(step.ended)}`)
+                    ...text.wrap(`  Step ${index + 1}: ${text.oneLine(step.ended)}`)
                 );
                 for (const answer of step.answers) {
                     lines.push(
-                        ...this.wrap(
-                            `    ${this.oneLine(`${answer.id}: ${answer.pass === null ? 'unclear' : answer.pass ? 'yes' : 'no'}${answer.optional ? ' (optional)' : ''}`)}`
+                        ...text.wrap(
+                            `    ${text.oneLine(`${answer.id}: ${answer.pass === null ? 'unclear' : answer.pass ? 'yes' : 'no'}${answer.optional ? ' (optional)' : ''}`)}`
                         )
                     );
-                    for (const text of [answer.note, answer.reason, ...answer.evidence])
-                        if (text)
-                            lines.push(...this.wrap(`      ${this.oneLine(text)}`));
+                    for (const evidence of [
+                        answer.note,
+                        answer.reason,
+                        ...answer.evidence,
+                    ])
+                        if (evidence)
+                            lines.push(...text.wrap(`      ${text.oneLine(evidence)}`));
                 }
                 for (const [name, key] of [
                     ['Work', step.work?.key],
@@ -147,16 +252,18 @@ export class EvalV2Report {
                     ['Tool output', step.tool_output],
                 ])
                     if (key)
-                        lines.push(...this.wrap(`    ${name}: ${this.oneLine(key)}`));
-                for (const folder of step.work?.omitted ?? [])
-                    lines.push(...this.wrap(`    Left out: ${this.oneLine(folder)}`));
+                        lines.push(...text.wrap(`    ${name}: ${text.oneLine(key)}`));
+                for (const folder of step.work?.omitted ?? step.omitted ?? [])
+                    lines.push(...text.wrap(`    Left out: ${text.oneLine(folder)}`));
                 for (const key of [
                     ...(step.judge_records ?? []),
                     ...(step.judge_transcripts ?? []),
                     ...(step.judge_tool_output ?? []),
                     ...(step.judge_evidence ?? []),
                 ])
-                    lines.push(...this.wrap(`    Judge record: ${this.oneLine(key)}`));
+                    lines.push(...text.wrap(`    Judge record: ${text.oneLine(key)}`));
+                for (const file of step.files ?? [])
+                    lines.push(...text.wrap(`    File: ${text.oneLine(file)}`));
             }
             lines.push('');
         }
@@ -226,6 +333,16 @@ export class EvalV2Report {
     }
 
     private oneLine(value: string, limit?: number): string {
+        return new EvalV2ReportText().oneLine(value, limit);
+    }
+
+    private wrap(value: string): string[] {
+        return new EvalV2ReportText().wrap(value);
+    }
+}
+
+class EvalV2ReportText {
+    oneLine(value: string, limit?: number): string {
         const plain = [...stripVTControlCharacters(value)]
             .map((character) => {
                 const code = character.codePointAt(0) ?? 0;
@@ -246,7 +363,7 @@ export class EvalV2Report {
             : plain;
     }
 
-    private wrap(value: string): string[] {
+    wrap(value: string): string[] {
         const indent = value.match(/^ */u)?.[0] ?? '';
         const lines: string[] = [];
         let line = indent;

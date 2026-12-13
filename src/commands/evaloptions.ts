@@ -21,6 +21,8 @@ export function repeated(raw: string[], name: string): string[] {
 export function rejectUnknownOptions(raw: string[]): void {
     const known = new Set([
         '--case',
+        '--cloud',
+        '--no-cloud',
         '--setup',
         '--env-file',
         '--env',

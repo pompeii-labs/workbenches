@@ -12,7 +12,13 @@ import { EvalV2Report } from './report.js';
 export class EvalV2History {
     constructor(private readonly home: string) {}
 
-    async list(): Promise<{ id: string; bytes: number; modified: number }[]> {
+    /**
+     * Every saved eval, newest first. One without a result is a calibration, or
+     * an eval that stopped before its first attempt: it can only be removed.
+     */
+    async list(): Promise<
+        { id: string; bytes: number; modified: number; result: boolean }[]
+    > {
         const names = await readdir(join(this.home, 'evals')).catch(
             (error: NodeJS.ErrnoException) => {
                 if (error.code !== 'ENOENT') throw error;
@@ -26,18 +32,18 @@ export class EvalV2History {
             const details = await lstat(path);
             if (!details.isDirectory() || details.isSymbolicLink()) continue;
             const result = await stat(join(path, 'result.json')).catch(() => undefined);
-            if (result)
-                rows.push({
-                    id,
-                    bytes: await this.size(path),
-                    modified: result.mtimeMs,
-                });
+            rows.push({
+                id,
+                bytes: await this.size(path),
+                modified: (result ?? details).mtimeMs,
+                result: Boolean(result),
+            });
         }
         return rows.sort((left, right) => right.modified - left.modified);
     }
 
     async read(id?: string): Promise<EvalV2ResultDocument | EvalReportDocument> {
-        const selected = id ?? (await this.list())[0]?.id;
+        const selected = id ?? (await this.list()).find(({ result }) => result)?.id;
         if (!selected)
             throw new WorkbenchError('EVAL_NOT_FOUND', 'No saved evaluations');
         const text = await readFile(
@@ -47,7 +53,7 @@ export class EvalV2History {
             if (error.code !== 'ENOENT') throw error;
             throw new WorkbenchError(
                 'EVAL_NOT_FOUND',
-                `Evaluation ${selected} not found`
+                `Evaluation ${selected} has no saved result`
             );
         });
         const value: unknown = JSON.parse(text);
@@ -57,14 +63,16 @@ export class EvalV2History {
 
     report(
         document: EvalV2ResultDocument | EvalReportDocument,
-        filters: { case?: string; setup?: string } = {}
+        filters: { case?: string; setup?: string; failures?: boolean } = {}
     ): string {
         if ('spec' in document) {
             const report = new EvalV2Report(document);
+            if (filters.failures) return report.failures(filters);
             return filters.case || filters.setup
                 ? report.details(filters)
                 : report.text();
         }
+        if (filters.failures) return new EvalRender(document).failures(filters);
         const text = new EvalRender(document).text();
         if (!filters.case && !filters.setup)
             return `${text}\nSpec 1 did not keep finished-work archives or full replies.`;
@@ -147,8 +155,8 @@ export class EvalV2History {
     }
 
     async remove(id: string): Promise<void> {
-        await this.read(id);
-        await new EvalFolder(this.path(id)).remove();
+        const path = this.path(id);
+        await new EvalFolder(path).remove();
     }
 
     private path(id: string): string {
