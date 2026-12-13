@@ -12,6 +12,7 @@ import { evalRuntime } from '../evals/runtime.js';
 import { EvalV2Grading } from '../evals/v2/grading.js';
 import { EvalV2Host } from '../evals/v2/host.js';
 import { EvalV2ProofFiles } from '../evals/v2/proof.js';
+import { EvalV2ProofText } from '../evals/v2/prooftext.js';
 import { EvalV2RegistryClient } from '../evals/v2/registry.js';
 import { EvalV2Render } from '../evals/v2/render.js';
 import { EvalV2Repository } from '../evals/v2/repository.js';
@@ -146,13 +147,10 @@ export class EvalV2Command {
                 plan.parallel,
                 controller.signal
             );
-            const lines = proof.calibration.map(
-                (row) =>
-                    `${row.case} ${row.files}: ${row.status}${row.checks.length ? ` (${row.checks.map((check) => `${check.id}${check.note ? `: ${check.note}` : ''}`).join('; ')})` : ''}${row.problems.length ? `: ${row.problems.join('; ')}` : ''}${row.judge.length ? `; judge not tested: ${row.judge.join(', ')}` : ''}`
-            );
+            const text = new EvalV2ProofText(proof.calibration).text();
             if (args.calibrate) {
                 new CliPresenter(args.json ? { color: false } : {}).message(
-                    args.json ? JSON.stringify(proof) : lines.join('\n'),
+                    args.json ? JSON.stringify(proof) : text,
                     'info',
                     'stdout'
                 );
@@ -162,7 +160,7 @@ export class EvalV2Command {
             if (!proof.passed)
                 throw new WorkbenchError(
                     'EVAL_CASE_REFUSED',
-                    `Cases cannot run:\n${lines.join('\n')}`
+                    `Cases cannot run:\n${text}`
                 );
             throw new WorkbenchError(
                 'EVAL_VERSION_UNSUPPORTED',

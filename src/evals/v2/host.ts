@@ -2,6 +2,7 @@ import { YAML } from 'bun';
 import { ActiveModelCatalog, ModelRouter } from '../../models/index.js';
 import { RunnerRegistry } from '../../runners/registry.js';
 import { RuntimeSmoke, type RuntimeSmokeOptions } from '../../runtimes/smoke.js';
+import type { WorkbenchManifest } from '../../types.js';
 import { WorkbenchEnvironment } from '../../workbench/environment.js';
 import { selectedRuntime } from '../../workbench/runtimes.js';
 import { WorkbenchError } from '../core/error.js';
@@ -164,7 +165,8 @@ export class EvalV2Host implements EvalV2PlanningHost {
         const original = await this.inspect(source, runtime);
         const runner = this.runners.resolve(source.manifest.runner);
         const policy = runner.evalConfiguration;
-        const result = await prepareJudge(source, {
+        const pinned = { ...source, manifest: this.pinned(source, runtime, original) };
+        const result = await prepareJudge(pinned, {
             model,
             runtime,
             catalog: this.catalog,
@@ -191,5 +193,26 @@ export class EvalV2Host implements EvalV2PlanningHost {
         };
         this.expectedRoutes.set(isolated, original.route);
         return this.inspect(isolated, runtime);
+    }
+
+    /** The judge's package keeps no build files, so it names the image already checked. */
+    private pinned(
+        source: EvalV2Package,
+        runtime: string,
+        { image }: EvalV2Inspection
+    ): WorkbenchManifest {
+        if (!image || runtime === 'local') return source.manifest;
+        const { manifest } = source;
+        return {
+            ...manifest,
+            ...(manifest.runtimes
+                ? {
+                      runtimes: {
+                          ...manifest.runtimes,
+                          [runtime]: { ...manifest.runtimes[runtime], image },
+                      },
+                  }
+                : { image }),
+        };
     }
 }

@@ -262,8 +262,9 @@ test('spec 2 calibration returns one JSON document, lists untested judges, and s
     expect(result.stderr).not.toContain('EVAL_VERSION_UNSUPPORTED');
     const human = await f.cli.run(['eval', 'example', '--yes', '--calibrate']);
     expect(human.code).toBe(0);
-    expect(human.stdout).toContain('example starting: proven');
-    expect(human.stdout).toContain('judge not tested: clear');
+    expect(human.stdout).toContain(
+        'example\n  starting  proven, fails correct: Failed\n  not tried here, for the judge: clear'
+    );
     await f.clean();
 });
 
@@ -282,8 +283,10 @@ test('case proving reports two refusals and all grading problems before the unsu
     );
     const refused = await f.run([]);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('example starting: refused');
-    expect(refused.stderr).toContain('second starting: refused');
+    expect(refused.stderr).toContain(
+        'example\n  starting  refused, passes every script check and must fail at least one'
+    );
+    expect(refused.stderr).toContain('second\n  starting  refused');
     expect(refused.stderr).not.toContain('EVAL_VERSION_UNSUPPORTED');
     const calibration = await f.run(['--calibrate']);
     expect(calibration.code).toBe(1);
@@ -296,11 +299,13 @@ test('case proving reports two refusals and all grading problems before the unsu
     });
     await writeFile(
         join(f.evals, 'cases/second/case.yml'),
-        'prompt: Task\nchecks: [{id: missing, run: "exit 127"}, {run: "exit 0"}]\n'
+        'prompt: Task\nchecks: [{id: missing, run: "echo no such tool; exit 127"}, {run: "exit 0"}]\n'
     );
-    const broken = await f.run(['--calibrate']);
+    const broken = await f.cli.run(['eval', 'example', '--yes', '--calibrate']);
     expect(broken.code).toBe(1);
-    expect(broken.stdout).toContain('missing: command ended with exit 127');
+    expect(broken.stdout).toContain(
+        'missing: command ended with exit 127\n    | no such tool'
+    );
     expect(broken.stdout).toContain('RESULT is missing');
     await f.clean();
 });

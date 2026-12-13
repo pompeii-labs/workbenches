@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { stat } from 'node:fs/promises';
+import { YAML } from 'bun';
+import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
 import { EvalV2Host } from '../../../src/evals/v2/host.js';
 import { EvalV2Staging } from '../../../src/evals/v2/staging.js';
 import { ActiveModelCatalog, ModelRouter } from '../../../src/models/index.js';
@@ -8,11 +10,13 @@ import type {
     WorkbenchSmokeResult,
 } from '../../../src/runtimes/smoke.js';
 import { WorkbenchPreflight } from '../../../src/workbench/preflight.js';
-import { packages } from './fixture.js';
+import { selectedRuntime } from '../../../src/workbench/runtimes.js';
+import { encode, packageSource, packages } from './fixture.js';
 
 class PlanningSmoke {
     readonly directories: string[] = [];
     readonly models: string[] = [];
+    readonly images: unknown[] = [];
     image = true;
     ready = true;
     changeRoute = false;
@@ -21,6 +25,7 @@ class PlanningSmoke {
         const workbench = options.workbench;
         this.directories.push(workbench.packageDirectory);
         this.models.push(workbench.manifest.model.id);
+        this.images.push(selectedRuntime(workbench).image);
         const preflight = new WorkbenchPreflight({
             environment: options.environment ?? {},
         }).checkConfiguration(workbench);
@@ -56,11 +61,11 @@ class PlanningSmoke {
     }
 }
 
-async function fixture() {
+async function fixture(source = packages()) {
     const staging = new EvalV2Staging();
     const smoke = new PlanningSmoke();
     const host = new EvalV2Host(
-        packages(),
+        source,
         staging,
         '/unused-fixture-home',
         {
@@ -121,6 +126,35 @@ test('plain isolation cannot silently change the route that was checked', async 
         await expect(host.inspect(plain, 'local')).rejects.toThrow(
             'cannot preserve its authenticated route'
         );
+    } finally {
+        await staging.cleanup();
+    }
+});
+
+test('the judge runs in the image its check pinned, without the files that built it', async () => {
+    const source = packageSource();
+    const built = new EvalV2Packages(
+        {
+            ...source,
+            manifest: {
+                ...source.manifest,
+                runtimes: { docker: { image: { build: 'image/Dockerfile' } } },
+            },
+            files: new Map([
+                ...source.files,
+                ['image/Dockerfile', encode('FROM example/app:1.0.0')],
+            ]),
+        },
+        YAML.stringify,
+        YAML.parse
+    );
+    const { staging, smoke, host } = await fixture(built);
+    try {
+        await host.judge('openai/gpt-5.4-mini', 'docker');
+        expect(smoke.images).toEqual([
+            { build: 'image/Dockerfile' },
+            `example/app@sha256:${'a'.repeat(64)}`,
+        ]);
     } finally {
         await staging.cleanup();
     }
