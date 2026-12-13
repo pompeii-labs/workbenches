@@ -12,7 +12,7 @@ async function fixture(config: string) {
     await writeFile(join(evals, 'eval.yml'), config);
     await writeFile(
         join(evals, 'cases/example/case.yml'),
-        'prompt: Task\nchecks: [{run: bun test}]\n'
+        'prompt: Task\nchecks: [{id: correct, run: "exit 1"}]\n'
     );
     const marker = await cli.watchTrials();
     return {
@@ -101,7 +101,6 @@ for (const args of [
     ['--vs', 'openai/gpt-5.6-terra'],
     ['--no-compare'],
     ['--split', 'all'],
-    ['--calibrate'],
 ]) {
     test(`spec 2 refuses ${args[0]} with an actionable message`, async () => {
         const f = await fixture('spec: 2\nsetups: {next: {workbench: self}}\n');
@@ -109,7 +108,7 @@ for (const args of [
         expect(result.stdout).toBe('');
         expect(result.stderr).toContain('EVAL_OPTIONS_INVALID');
         expect(result.stderr).toContain(`${args[0]} is spec 1 only`);
-        if (args[0] !== '--calibrate') expect(result.stderr).toContain('--setup');
+        expect(result.stderr).toContain('--setup');
         await f.clean();
     });
 }
@@ -235,10 +234,85 @@ test('frozen definitions and swaps retain empty fixture and configuration folder
     await mkdir(join(f.evals, 'fixtures/empty'), { recursive: true });
     await writeFile(
         join(f.evals, 'cases/example/case.yml'),
-        'prompt: Task\nworkspace: {fixture: empty}\nchecks: [{run: bun test}]\n'
+        'prompt: Task\nworkspace: {fixture: empty}\nchecks: [{id: correct, run: "exit 1"}]\n'
     );
     const result = await f.run([]);
     expect(result.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
     expect(result.stderr).toContain('with runner config variants/native');
+    await f.clean();
+});
+
+test('spec 2 calibration returns one JSON document, lists untested judges, and spends nothing', async () => {
+    const f = await fixture(
+        'spec: 2\nsetups: {next: {workbench: self}}\njudge: {model: openai/gpt-5.6-terra}\n'
+    );
+    await writeFile(
+        join(f.evals, 'cases/example/case.yml'),
+        'prompt: Task\nchecks: [{id: correct, run: "exit 1"}, {id: clear, judge: Clear}]\n'
+    );
+    const result = await f.run(['--calibrate']);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+        spec: 2,
+        passed: true,
+        calibration: [
+            { case: 'example', files: 'starting', status: 'proven', judge: ['clear'] },
+        ],
+    });
+    expect(result.stderr).not.toContain('EVAL_VERSION_UNSUPPORTED');
+    const human = await f.cli.run(['eval', 'example', '--yes', '--calibrate']);
+    expect(human.code).toBe(0);
+    expect(human.stdout).toContain('example starting: proven');
+    expect(human.stdout).toContain('judge not tested: clear');
+    await f.clean();
+});
+
+test('case proving reports two refusals and all grading problems before the unsupported stop', async () => {
+    const f = await fixture(
+        'spec: 2\nparallel: 2\nsetups: {next: {workbench: self}}\n'
+    );
+    await writeFile(
+        join(f.evals, 'cases/example/case.yml'),
+        'prompt: Task\nchecks: [{id: correct, run: "echo first; exit 0"}]\n'
+    );
+    await mkdir(join(f.evals, 'cases/second'));
+    await writeFile(
+        join(f.evals, 'cases/second/case.yml'),
+        'prompt: Task\nchecks: [{id: correct, run: "echo second; exit 0"}]\n'
+    );
+    const refused = await f.run([]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('example starting: refused');
+    expect(refused.stderr).toContain('second starting: refused');
+    expect(refused.stderr).not.toContain('EVAL_VERSION_UNSUPPORTED');
+    const calibration = await f.run(['--calibrate']);
+    expect(calibration.code).toBe(1);
+    expect(JSON.parse(calibration.stdout)).toMatchObject({
+        passed: false,
+        calibration: [
+            { case: 'example', status: 'refused' },
+            { case: 'second', status: 'refused' },
+        ],
+    });
+    await writeFile(
+        join(f.evals, 'cases/second/case.yml'),
+        'prompt: Task\nchecks: [{id: missing, run: "exit 127"}, {run: "exit 0"}]\n'
+    );
+    const broken = await f.run(['--calibrate']);
+    expect(broken.code).toBe(1);
+    expect(broken.stdout).toContain('missing: command ended with exit 127');
+    expect(broken.stdout).toContain('RESULT is missing');
+    await f.clean();
+});
+
+test('interrupting spec 2 proving exits 130 and removes every temporary folder', async () => {
+    const f = await fixture('spec: 2\nsetups: {next: {workbench: self}}\n');
+    await writeFile(
+        join(f.evals, 'cases/example/case.yml'),
+        'prompt: Task\nchecks: [{id: correct, run: \'kill -INT "$PPID"; sleep 20\'}]\n'
+    );
+    const result = await f.run(['--calibrate']);
+    expect(result.code).toBe(130);
+    expect(result.stdout).toBe('');
     await f.clean();
 });

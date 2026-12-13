@@ -5,16 +5,20 @@ import { EvalV2Files } from '../evals/core/v2/files.js';
 import { EvalV2Format } from '../evals/core/v2/format.js';
 import { EvalV2Packages } from '../evals/core/v2/packages.js';
 import { EvalV2Planner } from '../evals/core/v2/planner.js';
+import { EvalV2Proof } from '../evals/core/v2/proof.js';
 import { EvalV2Resolution } from '../evals/core/v2/resolution.js';
 import { EvalV2Starting } from '../evals/core/v2/starting.js';
 import { evalRuntime } from '../evals/runtime.js';
+import { EvalV2Grading } from '../evals/v2/grading.js';
 import { EvalV2Host } from '../evals/v2/host.js';
+import { EvalV2ProofFiles } from '../evals/v2/proof.js';
 import { EvalV2RegistryClient } from '../evals/v2/registry.js';
 import { EvalV2Render } from '../evals/v2/render.js';
 import { EvalV2Repository } from '../evals/v2/repository.js';
 import { EvalV2Staging } from '../evals/v2/staging.js';
 import { RegistryAccountStore } from '../registry/account-store.js';
 import { RunnerRegistry } from '../runners/registry.js';
+import { RuntimeRegistry } from '../runtimes/registry.js';
 import { WorkbenchEnvironment } from '../workbench/environment.js';
 import type { ResolvedWorkbenchReference } from '../workbench/resolver.js';
 import { selectedRuntime } from '../workbench/runtimes.js';
@@ -29,8 +33,8 @@ export class EvalV2Command {
         raw: string[],
         home: string,
         resolved: ResolvedWorkbenchReference
-    ): Promise<never> {
-        for (const flag of ['vs', 'no-compare', 'split', 'calibrate'])
+    ): Promise<void> {
+        for (const flag of ['vs', 'no-compare', 'split'])
             if (
                 raw.some(
                     (value) => value === `--${flag}` || value.startsWith(`--${flag}=`)
@@ -38,11 +42,15 @@ export class EvalV2Command {
             )
                 throw new WorkbenchError(
                     'EVAL_OPTIONS_INVALID',
-                    flag === 'calibrate'
-                        ? '--calibrate is spec 1 only for now'
-                        : `--${flag} is spec 1 only; use setups in evals/eval.yml and --setup for spec 2`
+                    `--${flag} is spec 1 only; use setups in evals/eval.yml and --setup for spec 2`
                 );
         const staging = new EvalV2Staging();
+        const controller = new AbortController();
+        const interrupt = () =>
+            controller.abort(
+                new WorkbenchError('EVAL_CANCELLED', 'Evaluation cancelled')
+            );
+        process.once('SIGINT', interrupt);
         let failed = false;
         try {
             const frozen = await staging.freeze(resolved.workbench);
@@ -116,14 +124,59 @@ export class EvalV2Command {
                 if (isCancel(accepted) || !accepted)
                     throw new WorkbenchError('EVAL_CANCELLED', 'Evaluation cancelled');
             }
+            if (!plan.starting) throw new Error('Spec 2 plan has no starting files');
+            const proof = await new EvalV2Proof(
+                new EvalV2ProofFiles(
+                    new EvalV2Files(frozen),
+                    plan.starting,
+                    new EvalV2Grading(
+                        evalRuntime(await staging.materialize(packages.self), runtime),
+                        new EvalV2Files(frozen),
+                        `${definition.directory}/shared`,
+                        {
+                            home,
+                            environment: process.env,
+                            runners: RunnerRegistry.standard(),
+                            runtimes: RuntimeRegistry.standard(),
+                        }
+                    )
+                )
+            ).run(
+                definition.cases.filter((entry) => plan.cases.includes(entry.name)),
+                plan.parallel,
+                controller.signal
+            );
+            const lines = proof.calibration.map(
+                (row) =>
+                    `${row.case} ${row.files}: ${row.status}${row.checks.length ? ` (${row.checks.map((check) => `${check.id}${check.note ? `: ${check.note}` : ''}`).join('; ')})` : ''}${row.problems.length ? `: ${row.problems.join('; ')}` : ''}${row.judge.length ? `; judge not tested: ${row.judge.join(', ')}` : ''}`
+            );
+            if (args.calibrate) {
+                new CliPresenter(args.json ? { color: false } : {}).message(
+                    args.json ? JSON.stringify(proof) : lines.join('\n'),
+                    'info',
+                    'stdout'
+                );
+                if (!proof.passed) process.exitCode = 1;
+                return;
+            }
+            if (!proof.passed)
+                throw new WorkbenchError(
+                    'EVAL_CASE_REFUSED',
+                    `Cases cannot run:\n${lines.join('\n')}`
+                );
             throw new WorkbenchError(
                 'EVAL_VERSION_UNSUPPORTED',
                 'evals/eval.yml: spec: this engine can plan spec 2 evals but not run them yet'
             );
         } catch (error) {
             failed = true;
+            if (controller.signal.aborted) {
+                process.exitCode = 130;
+                return;
+            }
             throw error;
         } finally {
+            process.removeListener('SIGINT', interrupt);
             await staging.cleanup().catch((error: unknown) => {
                 if (!failed) throw error;
             });

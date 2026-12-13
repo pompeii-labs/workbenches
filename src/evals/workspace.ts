@@ -23,13 +23,18 @@ export class EvalWorkspace {
     }
 
     /** Finished portable trees can become a fresh baseline without carrying agent history. */
-    async createSnapshot(source: string): Promise<string> {
-        return this.initialize((path) => new PortableWorkspace().copy(source, path));
+    async createSnapshot(source: string, force = true): Promise<string> {
+        return this.initialize(
+            (path) => new PortableWorkspace().copy(source, path),
+            undefined,
+            force
+        );
     }
 
     private async initialize(
         copy: (path: string) => Promise<unknown>,
-        reference?: string
+        reference?: string,
+        force = true
     ): Promise<string> {
         this.directory = await mkdtemp(
             join(this.temporaryDirectory, 'workbench-eval-workspace-')
@@ -38,7 +43,7 @@ export class EvalWorkspace {
         await mkdir(path);
         await copy(path);
         await this.git(path, ['init', '--quiet', '--template=']);
-        await this.git(path, ['add', '--all', '--force']);
+        await this.git(path, ['add', '--all', ...(force ? ['--force'] : [])]);
         await this.git(path, [
             'commit',
             '--quiet',

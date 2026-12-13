@@ -39,7 +39,7 @@ test('eval plans spec 2 without starting model work or recording results', async
     await writeFile(join(directory, 'eval.yml'), 'spec: 2');
     await writeFile(
         join(directory, 'cases/example/case.yml'),
-        'prompt: Task\nchecks: [{run: bun test}]'
+        'prompt: Task\nchecks: [{id: correct, run: "exit 1"}]'
     );
     const result = await fixture.run(['eval', 'example', '--yes']);
     expect(result.code).toBe(1);

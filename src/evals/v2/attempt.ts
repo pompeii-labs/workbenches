@@ -1,3 +1,6 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { RunnerToolRecord } from '../../runners/session.js';
 import type { WorkbenchEvent } from '../../runs/events.js';
 import { withRuntime } from '../../workbench/runtimes.js';
 import { WorkbenchError } from '../core/error.js';
@@ -8,12 +11,18 @@ import type { EvalV2Tree } from '../core/v2/starting.js';
 import { EvalExecution, type EvalExecutionDependencies } from '../execution.js';
 import { EvalFinishedWorkspace } from '../finished.js';
 import type { EvalUsage } from '../reply.js';
+import { EvalStore } from '../store.js';
 import { EvalWorkspace } from '../workspace.js';
+import { EvalV2Archive, type EvalV2ArchiveRecord } from './archive.js';
+import { EvalV2Output } from './output.js';
 import { EvalV2Staging } from './staging.js';
 import { EvalV2TreeFiles } from './treefiles.js';
 
 export interface EvalV2StepResult {
-    files: EvalV2Tree;
+    files: string;
+    output: string;
+    archive?: EvalV2ArchiveRecord;
+    toolRecords: RunnerToolRecord[];
     finalResponse: string;
     complete: boolean;
     code: number;
@@ -31,15 +40,30 @@ export class EvalV2Attempt {
         private readonly setup: EvalV2BuiltSetup,
         private readonly starting: EvalV2Tree,
         private readonly runtime: string,
-        private readonly dependencies: EvalExecutionDependencies
-    ) {}
+        private readonly dependencies: EvalExecutionDependencies,
+        private readonly retention = {
+            evalId: new EvalStore(dependencies.home).createId(),
+            attempt: crypto.randomUUID(),
+        }
+    ) {
+        if (
+            !/^eval_[a-f0-9-]+$/.test(retention.evalId) ||
+            !/^[A-Za-z0-9._-]+$/.test(retention.attempt)
+        )
+            throw new WorkbenchError(
+                'EVAL_ID_INVALID',
+                'Invalid eval archive identity'
+            );
+    }
 
     async run(
         signal?: AbortSignal,
         onStep?: (step: EvalV2StepResult) => Promise<void>
     ) {
         const steps: EvalV2StepResult[] = [];
-        let tree = this.starting;
+        let tree: EvalV2Tree | string = this.starting;
+        const staging = new EvalV2Staging();
+        let failed = false;
         const usage: EvalUsage = {
             cost: 0,
             input: 0,
@@ -49,38 +73,63 @@ export class EvalV2Attempt {
             reasoning: 0,
         };
         let wallTimeMs = 0;
-        for (const step of 'steps' in this.entry ? this.entry.steps : [this.entry]) {
-            signal?.throwIfAborted();
-            const result = await this.step(
-                tree,
-                step.prompt,
-                step.timeoutMinutes,
-                signal
-            );
-            steps.push(result);
-            tree = result.files;
-            usage.cost =
-                usage.cost === null || result.usage.cost === null
-                    ? null
-                    : usage.cost + result.usage.cost;
-            for (const key of [
-                'input',
-                'output',
-                'cache_read',
-                'cache_write',
-                'reasoning',
-            ] as const)
-                usage[key] += result.usage[key];
-            wallTimeMs += result.wallTimeMs;
-            await onStep?.(result);
+        try {
+            for (const step of 'steps' in this.entry
+                ? this.entry.steps
+                : [this.entry]) {
+                signal?.throwIfAborted();
+                const result = await this.step(
+                    tree,
+                    step.prompt,
+                    step.timeoutMinutes,
+                    await staging.directory(),
+                    signal
+                );
+                steps.push(result);
+                tree = result.files;
+                result.archive = await new EvalV2Archive(
+                    join(
+                        this.dependencies.home,
+                        'evals',
+                        this.retention.evalId,
+                        'archives'
+                    )
+                ).write(
+                    `${this.retention.attempt}-${steps.length}`,
+                    result.files,
+                    result.output
+                );
+                usage.cost =
+                    usage.cost === null || result.usage.cost === null
+                        ? null
+                        : usage.cost + result.usage.cost;
+                for (const key of [
+                    'input',
+                    'output',
+                    'cache_read',
+                    'cache_write',
+                    'reasoning',
+                ] as const)
+                    usage[key] += result.usage[key];
+                wallTimeMs += result.wallTimeMs;
+                await onStep?.(result);
+            }
+            return { steps, usage, wallTimeMs };
+        } catch (error) {
+            failed = true;
+            throw error;
+        } finally {
+            await staging.cleanup().catch((error: unknown) => {
+                if (!failed) throw error;
+            });
         }
-        return { steps, usage, wallTimeMs };
     }
 
     private async step(
-        tree: EvalV2Tree,
+        tree: EvalV2Tree | string,
         prompt: string,
         timeout: number,
+        handoff: string,
         signal?: AbortSignal
     ): Promise<EvalV2StepResult> {
         const staging = new EvalV2Staging();
@@ -94,10 +143,14 @@ export class EvalV2Attempt {
         try {
             const root = await staging.directory();
             workspace = new EvalWorkspace(root);
-            finished = new EvalFinishedWorkspace(root);
-            const seed = await staging.directory();
-            await new EvalV2TreeFiles(seed).write(tree);
-            const directory = await workspace.createSnapshot(seed);
+            finished = new EvalFinishedWorkspace(handoff);
+            const seed = typeof tree === 'string' ? tree : await staging.directory();
+            if (typeof tree !== 'string') await new EvalV2TreeFiles(seed).write(tree);
+            const directory = await workspace.createSnapshot(
+                seed,
+                typeof tree !== 'string'
+            );
+            const outbox = await staging.directory();
             const workbench = withRuntime(
                 await staging.materialize(this.setup.package),
                 this.runtime
@@ -121,6 +174,7 @@ export class EvalV2Attempt {
                                     signal?.throwIfAborted();
                                     return provider.prepare({
                                         ...request,
+                                        outcome: { directory: outbox },
                                         ...(signal ? { signal } : {}),
                                     });
                                 },
@@ -141,8 +195,13 @@ export class EvalV2Attempt {
                     'Runner failed before doing work'
                 );
             const path = await finished.capture(execution.runtime);
+            const output = join(handoff, 'output');
+            await mkdir(output);
+            await new EvalV2Output(await staging.directory()).capture(
+                execution.runtime,
+                output
+            );
             await execution.cleanup();
-            const files = await new EvalV2TreeFiles(path).read();
             const usage = { ...execution.usage };
             if (
                 execution.configuration.authenticationMethod === 'oauth' ||
@@ -151,7 +210,9 @@ export class EvalV2Attempt {
                 usage.cost = null;
             result = {
                 ...run,
-                files,
+                files: path,
+                output,
+                toolRecords: [...execution.toolRecords],
                 usage,
                 transcript: [...execution.transcriptEvents],
                 wallTimeMs: Math.round(performance.now() - start),
@@ -162,7 +223,7 @@ export class EvalV2Attempt {
             failed = true;
             failure = error;
         } finally {
-            for (const resource of [execution, workspace, finished, staging]) {
+            for (const resource of [execution, workspace, staging]) {
                 try {
                     await resource?.cleanup();
                 } catch (error) {

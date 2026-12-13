@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { YAML } from 'bun';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
@@ -7,6 +7,7 @@ import type { EvalV2Case } from '../../../src/evals/core/v2/contracts.js';
 import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
 import type { EvalV2BuiltSetup } from '../../../src/evals/core/v2/planner.js';
 import type { EvalV2Tree } from '../../../src/evals/core/v2/starting.js';
+import { EvalV2Archive } from '../../../src/evals/v2/archive.js';
 import { EvalV2Attempt } from '../../../src/evals/v2/attempt.js';
 import { EvalV2Staging } from '../../../src/evals/v2/staging.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';
@@ -19,7 +20,8 @@ import { Workbench } from '../../../src/workbench/workbench.js';
 type Action = (
     directory: string,
     prompt: string,
-    host: RunnerSessionHost
+    host: RunnerSessionHost,
+    outbox: string
 ) => Promise<void>;
 
 async function fixture(action: Action, cleanupFailure = false) {
@@ -73,7 +75,9 @@ async function fixture(action: Action, cleanupFailure = false) {
                 id: `session${sessions}`,
                 async prompt(input) {
                     if (typeof input !== 'string') throw new Error('Expected text');
-                    await action(runtime.workspaceDirectory, input, host);
+                    const outbox = runtime.environment.WORKBENCH_OUTPUT_DIR;
+                    if (!outbox) throw new Error('Missing attempt outbox');
+                    await action(runtime.workspaceDirectory, input, host, outbox);
                     return { reason: 'completed' };
                 },
                 async cancelTurn() {
@@ -257,7 +261,7 @@ test('three steps keep files but not sessions or history, continue after timeout
     await f.clean();
 });
 
-test('parallel attempts have independent files and return owned snapshots after cleanup', async () => {
+test('parallel attempts hand owned folders to the callback and remove them afterwards', async () => {
     let arrived = 0;
     let release: (() => void) | undefined;
     const barrier = new Promise<void>((resolve) => {
@@ -273,14 +277,15 @@ test('parallel attempts have independent files and return owned snapshots after 
         expect(await readFile(join(directory, 'carry.txt'), 'utf8')).toBe(prompt);
         await host.emit({ type: 'output.text', data: { text: prompt } });
     });
-    const [left, right] = await Promise.all([
-        f.attempt({ ...f.entry, prompt: 'left', checks: [] }).run(),
-        f.attempt({ ...f.entry, prompt: 'right', checks: [] }).run(),
-    ]);
-    const decode = (tree: EvalV2Tree | undefined) =>
-        new TextDecoder().decode(tree?.files.get('carry.txt')?.bytes);
-    expect(decode(left.steps[0]?.files)).toBe('left');
-    expect(decode(right.steps[0]?.files)).toBe('right');
+    const folders: string[] = [];
+    const run = (prompt: string) =>
+        f.attempt({ ...f.entry, prompt, checks: [] }).run(undefined, async (step) => {
+            folders.push(step.files);
+            expect(await readFile(join(step.files, 'carry.txt'), 'utf8')).toBe(prompt);
+        });
+    const [left, right] = await Promise.all([run('left'), run('right')]);
+    for (const path of folders)
+        expect(await stat(path).catch(() => undefined)).toBeUndefined();
     expect(left.usage.cost).toBeNull();
     expect(right.usage.cost).toBeNull();
     await f.clean();
@@ -312,5 +317,84 @@ test('cleanup errors do not replace a failure before work and do not leave files
         throw new Error('Fixture runner failed');
     }, true);
     await expect(f.attempt().run()).rejects.toThrow('Fixture runner failed');
+    await f.clean();
+});
+
+test('later steps keep ignored dependencies untracked and hand full tool records and output to the archive', async () => {
+    const record = {
+        id: 'tool1',
+        name: 'Write',
+        input: 'bounded input',
+        output: 'bounded output',
+        failed: false,
+        exit_code: 0,
+    };
+    const f = await fixture(async (directory, prompt, host, outbox) => {
+        if (prompt === 'first') {
+            await writeFile(join(directory, '.gitignore'), 'node_modules/\n');
+            await mkdir(join(directory, 'node_modules'));
+            await writeFile(join(directory, 'node_modules/dependency'), 'installed');
+        } else {
+            expect(
+                await readFile(join(directory, 'node_modules/dependency'), 'utf8')
+            ).toBe('installed');
+            expect(await git(directory, ['ls-files', 'node_modules'])).toBe('');
+        }
+        await writeFile(join(outbox, 'returned.txt'), prompt);
+        await host.recordTool?.(record);
+        await host.emit({ type: 'output.text', data: { text: prompt } });
+    });
+    const entry: EvalV2Case = {
+        name: f.entry.name,
+        directory: f.entry.directory,
+        timeoutMinutes: 1,
+        ...(f.entry.workspace ? { workspace: f.entry.workspace } : {}),
+        steps: ['first', 'second'].map((prompt) => ({
+            prompt,
+            checks: [],
+            timeoutMinutes: 1,
+        })),
+    };
+    const result = await f.attempt(entry).run(undefined, async (step) => {
+        expect(step.toolRecords).toEqual([record]);
+        expect(await readFile(join(step.output, 'returned.txt'), 'utf8')).toBe(
+            step.finalResponse
+        );
+        const path = step.archive?.path;
+        if (!path) throw new Error('Missing archive');
+        const restored = join(f.cli.root, `restored${step.finalResponse}`);
+        await new EvalV2Archive(dirname(path)).unpack(path, restored);
+        expect(await readFile(join(restored, 'output/returned.txt'), 'utf8')).toBe(
+            step.finalResponse
+        );
+        expect(
+            await stat(join(restored, 'workspace/node_modules')).catch(() => undefined)
+        ).toBeUndefined();
+    });
+    expect(result.steps).toHaveLength(2);
+    await f.clean();
+});
+
+test('an unreadable outbox fails the attempt rather than handing back empty output', async () => {
+    const f = await fixture(async (_directory, _prompt, host, outbox) => {
+        await host.emit({ type: 'output.text', data: { text: 'Finished' } });
+        await rm(outbox, { recursive: true });
+    });
+    await expect(f.attempt().run()).rejects.toThrow('EVAL_OUTPUT_FAILED');
+    await f.clean();
+});
+
+test('callback failures remove owned finished folders without replacing the error', async () => {
+    const f = await fixture(async (_directory, _prompt, host) => {
+        await host.emit({ type: 'output.text', data: { text: 'Finished' } });
+    });
+    let path = '';
+    await expect(
+        f.attempt().run(undefined, async (step) => {
+            path = step.files;
+            throw new Error('grading failed');
+        })
+    ).rejects.toThrow('grading failed');
+    expect(await stat(path).catch(() => undefined)).toBeUndefined();
     await f.clean();
 });

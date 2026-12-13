@@ -52,6 +52,7 @@ export type {
 } from './v2/contracts.js';
 export { EvalV2Files } from './v2/files.js';
 export { EvalV2Format } from './v2/format.js';
+export { EvalV2Hidden } from './v2/hidden.js';
 export { EvalV2Order } from './v2/order.js';
 export { type EvalV2Package, EvalV2Packages } from './v2/packages.js';
 export { EvalV2Plain } from './v2/plain.js';
@@ -62,12 +63,25 @@ export {
     type EvalV2PlanningHost,
 } from './v2/planner.js';
 export {
+    type EvalV2FileSet,
+    EvalV2Proof,
+    type EvalV2ProofHost,
+    type EvalV2ProofRow,
+} from './v2/proof.js';
+export {
     type EvalV2Registry,
     type EvalV2Release,
     EvalV2Resolution,
     type EvalV2ResolvedSetup,
     type EvalV2Source,
 } from './v2/resolution.js';
+export {
+    type EvalV2ScriptAnswer,
+    type EvalV2ScriptExecution,
+    type EvalV2ScriptGrade,
+    type EvalV2ScriptProblem,
+    EvalV2Scripts,
+} from './v2/scripts.js';
 export { type EvalV2Overrides, EvalV2Selection } from './v2/selection.js';
 export {
     type EvalV2Commit,

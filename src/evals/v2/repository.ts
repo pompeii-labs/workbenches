@@ -3,6 +3,7 @@ import { RepositoryCredentials } from '../../repositories/credentials.js';
 import { RepositoryGit } from '../../repositories/git.js';
 import { WorkbenchError } from '../core/error.js';
 import type { EvalV2Commit, EvalV2Commits } from '../core/v2/starting.js';
+import { EvalV2Blobs } from './blobs.js';
 import { EvalV2GitAccess } from './gitaccess.js';
 import type { EvalV2Staging } from './staging.js';
 
@@ -149,8 +150,13 @@ export class EvalV2Repository implements EvalV2Commits {
                 'EVAL_REPOSITORY_TOO_LARGE',
                 `${repository} has ${size} bytes of files; the limit is 500 MiB`
             );
-        for (const entry of entries) {
-            const bytes = await this.git(directory, ['cat-file', 'blob', entry.object]);
+        let index = 0;
+        for await (const bytes of new EvalV2Blobs(this.environment).read(
+            directory,
+            entries
+        )) {
+            const entry = entries[index++];
+            if (!entry) throw new Error('Unexpected Git blob');
             if (bytes.length !== entry.size) throw new Error('Git object size changed');
             if (
                 /^version https:\/\/git-lfs.github.com\/spec\/v1(?:\r?\n|$)/.test(
