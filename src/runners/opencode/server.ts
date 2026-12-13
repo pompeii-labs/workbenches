@@ -105,7 +105,8 @@ export class OpenCodeServer {
             password: string,
             binding: OpenCodeServerBinding
         ) => RunnerInvocation,
-        onFailure: (error: Error) => void
+        onFailure: (error: Error) => void,
+        startupTimeoutMs = this.options.startupTimeoutMs
     ): Promise<void> {
         const password = this.options.password();
         if (!password) throw new Error('OpenCode server password must not be empty');
@@ -124,9 +125,10 @@ export class OpenCodeServer {
         const timeout = setTimeout(
             () =>
                 ready.reject(new Error('OpenCode server did not become ready in time')),
-            this.options.startupTimeoutMs
+            startupTimeoutMs
         );
         void child.exited.then((code) => {
+            if (this.child !== child) return;
             const error = new Error(
                 new RunnerProcessExit('OpenCode server').message(code)
             );
@@ -161,6 +163,16 @@ export class OpenCodeServer {
         } finally {
             clearTimeout(timeout);
         }
+    }
+
+    /** Stops the server without reporting its end as a failure, then starts another. */
+    async restart(...start: Parameters<OpenCodeServer['start']>): Promise<void> {
+        const previous = this.child;
+        this.child = undefined;
+        this.url = undefined;
+        previous?.kill();
+        await Promise.allSettled([this.stdoutLoop, this.stderrLoop, previous?.exited]);
+        await this.start(...start);
     }
 
     /**

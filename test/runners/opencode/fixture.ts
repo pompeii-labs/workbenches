@@ -33,6 +33,9 @@ export class FakeOpenCodeServer {
     stallSessionCreation = false;
     sessionCreationDelayMs = 0;
     authenticationDelayMs = 0;
+    /** The model ids each server start lists for its provider. The last one repeats. */
+    listedModels: string[][] = [];
+    readonly commands: string[][] = [];
     spawnEnvironment: Record<string, string | undefined> = {};
     /** What `GET /session/:id/message` returns: messages with their parts. */
     transcript: Array<{ info: Record<string, unknown>; parts: unknown[] }> = [];
@@ -69,7 +72,8 @@ export class FakeOpenCodeServer {
         return new OpenCodeSessionAdapter({
             skills: new OpenCodeSkillStaging(files, new RunnerContextStaging(files)),
             password: () => 'test-password',
-            spawn: (_command, options) => {
+            spawn: (command, options) => {
+                this.commands.push(command);
                 this.spawnEnvironment = options.env;
                 return this.process();
             },
@@ -351,6 +355,20 @@ export class FakeOpenCodeServer {
         expect(init.headers && new Headers(init.headers).get('Authorization')).toBe(
             `Basic ${btoa('opencode:test-password')}`
         );
+        if (url.pathname === '/config/providers' && this.listedModels.length > 0) {
+            const listed =
+                this.listedModels[
+                    Math.min(this.commands.length, this.listedModels.length) - 1
+                ] ?? [];
+            return Response.json({
+                providers: [
+                    {
+                        id: 'openai',
+                        models: Object.fromEntries(listed.map((id) => [id, { id }])),
+                    },
+                ],
+            });
+        }
         if (url.pathname === '/provider/auth' && init.method === 'GET') {
             this.authenticationRequests.push('methods');
             return Response.json({
