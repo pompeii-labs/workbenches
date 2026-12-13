@@ -204,6 +204,12 @@ export class EvalV2Invocation {
                     'info',
                     'stdout'
                 );
+                if (calibration)
+                    this.output.message(
+                        `Judge records and screenshots: ${calibration.directory}`,
+                        'info',
+                        'stderr'
+                    );
                 if (!proof.passed) process.exitCode = 1;
                 return;
             }

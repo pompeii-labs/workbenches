@@ -250,6 +250,16 @@ test('empty restore targets are accepted, unknown ids fail, and age removal list
     expect(opened.stdout).toContain(target);
     const missing = await f.run(['eval', 'show', `eval_${crypto.randomUUID()}`]);
     expect(missing.stderr).toContain('EVAL_NOT_FOUND');
+    const calibration = `eval_${crypto.randomUUID()}`;
+    await mkdir(join(f.home, 'evals', calibration, 'archives'), { recursive: true });
+    expect((await f.run(['eval', 'show'])).stdout).toContain('Score');
+    expect((await f.run(['eval', 'show', calibration])).stderr).toContain(
+        'no saved result'
+    );
+    expect((await f.run(['eval', 'rm', calibration, '--yes'])).code).toBe(0);
+    expect((await f.run(['eval', 'rm', calibration, '--yes'])).stderr).toContain(
+        'EVAL_NOT_FOUND'
+    );
     const old = new Date(Date.now() - 40 * 86400000);
     await utimes(join(f.home, 'evals', document.id, 'result.json'), old, old);
     const refused = await f.run(['eval', 'rm', '--older-than', '30d']);

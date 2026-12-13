@@ -93,7 +93,11 @@ export const evalHistoryCommand = defineCommand({
                     ? row.id === args.id
                     : Date.now() - row.modified > Number(age?.slice(0, -1)) * 86400000
             );
-            if (args.id && !rows.length) await history.read(args.id);
+            if (args.id && !rows.length)
+                throw new WorkbenchError(
+                    'EVAL_NOT_FOUND',
+                    `Evaluation ${args.id} not found`
+                );
             output.message(
                 rows.map((row) => `${row.id}: ${row.bytes} bytes`).join('\n') ||
                     'No matching evaluations',

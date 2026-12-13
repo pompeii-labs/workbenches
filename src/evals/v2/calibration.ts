@@ -15,7 +15,8 @@ import { EvalV2Staging } from './staging.js';
 /** Shares calibration spend across examples, never their judge runtimes or context. */
 export class EvalV2Calibration {
     private readonly budget: EvalV2Budget;
-    private readonly directory: string;
+    /** Holds the judge's records and screenshots, until `wb eval rm`. */
+    readonly directory: string;
 
     constructor(
         private readonly source: EvalV2Package,
