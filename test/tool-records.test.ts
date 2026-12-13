@@ -42,6 +42,39 @@ describe('tool records', () => {
         expect(captured[0]?.output?.endsWith('zzz')).toBe(true);
     });
 
+    test('redacts the credentials in an environment and leaves ordinary values readable', async () => {
+        const captured: RunnerToolRecord[] = [];
+        const records = ToolRecords.create({
+            recordTool: (record) => void captured.push(record),
+        });
+        const ordinary = {
+            PWD: '/workspace',
+            HOME: '/home/example',
+            PATH: '/usr/local/bin:/usr/bin',
+            NODE_ENV: 'production',
+            LANG: 'en_US.UTF-8',
+            SERVICE_URL: 'https://api.example.com/v1',
+        };
+        const secret = {
+            MODEL_API_KEY: 'plainwords',
+            DATABASE: 'postgres://app:hunter22@db.example.com/app',
+            SESSION: 'q8Zk2LxP0vTn5RbWm7Yc',
+            DECLARED_SETTING: 'declared value',
+        };
+        records?.addEnvironment({ ...ordinary, ...secret }, { DECLARED_SETTING: {} });
+        records?.complete({
+            id: 'env',
+            name: 'shell',
+            output: Object.values({ ...ordinary, ...secret }).join('\n'),
+            failed: false,
+        });
+        await Promise.resolve();
+        for (const value of Object.values(ordinary))
+            expect(captured[0]?.output).toContain(value);
+        for (const value of Object.values(secret))
+            expect(captured[0]?.output).not.toContain(value);
+    });
+
     test('bounds UTF-8 text and replaces binary data with type and size', async () => {
         const captured: RunnerToolRecord[] = [];
         const records = ToolRecords.create({

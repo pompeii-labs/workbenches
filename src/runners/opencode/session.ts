@@ -61,9 +61,10 @@ export class OpenCodeServerSession implements RunnerSession {
 
     constructor(options: OpenCodeServerSessionOptions) {
         this.options = options;
-        this.records = ToolRecords.create(
-            options.host,
-            options.host.recordTool ? Object.values(options.environment) : []
+        this.records = ToolRecords.create(options.host);
+        this.records?.addEnvironment(
+            options.environment,
+            options.workbench.manifest.env
         );
         this.emitted = new TurnProgress(options.host, this.records);
         // Put refreshed attempt facts beside the first resumed user input.

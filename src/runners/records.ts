@@ -24,6 +24,11 @@ export class ToolRecords {
     private readonly completed = new Set<string>();
     private enabled = true;
     private static readonly limit = 256 * 1024;
+    private static readonly secretName =
+        /KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|COOKIE|PRIVATE|CERT|SIGNATURE|DSN/iu;
+    /** An address holding a login or a query, or one long value that looks generated. */
+    private static readonly secretValue =
+        /^[a-z][a-z0-9+.-]*:\/\/\S*[@?]|^(?!\/)(?=.*\d)(?=.*[a-z])[\w+/=.~-]{20,}$/iu;
 
     private constructor(
         private readonly host: Pick<RunnerSessionHost, 'recordTool'>,
@@ -40,6 +45,28 @@ export class ToolRecords {
         secrets: Iterable<string | undefined> = []
     ): ToolRecords | undefined {
         return host.recordTool ? new ToolRecords(host, secrets) : undefined;
+    }
+
+    /**
+     * Adds the environment's secrets: every variable the Workbench declares, and
+     * any other whose name or value looks like a credential. Ordinary settings,
+     * such as the workspace path, stay readable in the records.
+     */
+    addEnvironment(
+        environment: Record<string, string | undefined>,
+        declared: Record<string, unknown> = {}
+    ): void {
+        this.addSecrets(
+            Object.entries(environment)
+                .filter(
+                    ([name, value]) =>
+                        value !== undefined &&
+                        (Object.hasOwn(declared, name) ||
+                            ToolRecords.secretName.test(name) ||
+                            ToolRecords.secretValue.test(value))
+                )
+                .map(([, value]) => value)
+        );
     }
 
     addSecrets(value: unknown): void {

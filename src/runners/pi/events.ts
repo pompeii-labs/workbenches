@@ -168,6 +168,7 @@ export class PiEventAdapter {
                 const result = record(event.result);
                 const truncation = record(record(result?.details)?.truncation);
                 const duration = number(event.durationMs);
+                const exit = number(record(result?.structuredContent)?.exit_code);
                 this.records.complete({
                     id,
                     name,
@@ -176,6 +177,7 @@ export class PiEventAdapter {
                     ...(truncation?.truncated === true
                         ? { runner_truncated: true }
                         : {}),
+                    ...(exit !== undefined ? { exit_code: exit } : {}),
                     ...(duration !== undefined ? { duration_ms: duration } : {}),
                 });
             }

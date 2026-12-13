@@ -73,9 +73,10 @@ export class PiRpcSession implements RunnerSession {
             }
     ) {
         this.options = options;
-        this.records = ToolRecords.create(
-            options.host,
-            options.host.recordTool ? Object.values(options.environment) : []
+        this.records = ToolRecords.create(options.host);
+        this.records?.addEnvironment(
+            options.environment,
+            options.workbench.manifest.env
         );
         const saved = options.progress;
         if (saved && saved.runner !== 'pi') throw new Error('Expected Pi progress');

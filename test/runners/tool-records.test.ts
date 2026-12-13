@@ -347,6 +347,26 @@ describe('native tool record sequences', () => {
         expect(result.events.map((event) => event.type)).toEqual(['tool.completed']);
     });
 
+    test('keeps the exit code and duration a newer Pi reports', async () => {
+        const calls: RunnerToolRecord[] = [];
+        const adapter = new PiEventAdapter(
+            ToolRecords.create({ recordTool: (call) => void calls.push(call) })
+        );
+        adapter.consume({
+            type: 'tool_execution_end',
+            toolCallId: 'shell',
+            toolName: 'bash',
+            result: {
+                content: [{ type: 'text', text: 'No such file' }],
+                structuredContent: { output: 'No such file', exit_code: 1 },
+            },
+            isError: true,
+            durationMs: 3,
+        });
+        await Promise.resolve();
+        expect(calls).toMatchObject([{ failed: true, exit_code: 1, duration_ms: 3 }]);
+    });
+
     test('interrupted native calls have no record but keep their portable failure', async () => {
         const calls: RunnerToolRecord[] = [];
         const records = ToolRecords.create({

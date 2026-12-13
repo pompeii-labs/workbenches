@@ -111,16 +111,12 @@ export class ClaudeCodeSession implements RunnerSession {
                   options.host.emit(event)
               )
             : undefined;
-        this.records = ToolRecords.create(
-            options.host,
-            options.host.recordTool
-                ? [
-                      ...Object.values(options.environment),
-                      ...Object.values(prepared.routeEnvironment),
-                      prepared.openRouterKey,
-                  ]
-                : []
+        this.records = ToolRecords.create(options.host);
+        this.records?.addEnvironment(
+            options.environment,
+            options.workbench.manifest.env
         );
+        this.records?.addEnvironment(prepared.routeEnvironment);
         this.credentialFiles = prepared.credentials;
         this.events = new ClaudeCodeEventAdapter({
             cost: this.cost,
