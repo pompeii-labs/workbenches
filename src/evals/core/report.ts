@@ -2,6 +2,7 @@ import type { EvalTrial } from './result.js';
 import { holm, minimumDifferingCases, permutation } from './statistics.js';
 
 export interface EvalStatistics {
+    cost_unknown?: true;
     passed: number;
     n: number;
     pass_interval: [number, number];
@@ -121,6 +122,7 @@ export class EvalReport {
             pass_interval: this.wilson(passed, n),
             mean_score: n ? mean(graded.map((entry) => entry.score ?? 0)) : null,
             total_cost: agent + judge,
+            ...(rows.some((entry) => entry.cost_unknown) ? { cost_unknown: true } : {}),
             agent_cost: agent,
             judge_cost: judge,
             unpriced_trials: unpriced,

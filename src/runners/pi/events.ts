@@ -202,6 +202,7 @@ function usageData(usage: Record<string, unknown> | undefined) {
         cache_read_tokens: number(usage?.cacheRead),
         cache_write_tokens: number(usage?.cacheWrite),
         cost_usd: number(cost?.total),
+        ...(usage && number(cost?.total) === undefined ? { cost_unknown: true } : {}),
     });
 }
 

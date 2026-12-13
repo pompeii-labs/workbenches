@@ -9,6 +9,7 @@ import { createEventRenderer } from '../../../src/rendering/events.js';
 import { ClaudeCodeSessionAdapter } from '../../../src/runners/claude-code/adapter.js';
 import {
     type OpenRouterAccess,
+    OpenRouterCharges,
     OpenRouterGenerations,
 } from '../../../src/runners/claude-code/openrouter.js';
 import { RunEvents, type WorkbenchEventDraft } from '../../../src/runs/events.js';
@@ -18,6 +19,42 @@ import { modelCatalogFixture } from '../../model-catalog-fixture.js';
 import { claudeCodeWorkbench, FakeClaudeCode, PREPARED } from './fixture.js';
 
 const KEY = 'sk-or-v1-fake-openrouter-key';
+
+test('charges report exact known, partially known, and unknown usage', async () => {
+    for (const [ids, data] of [
+        [['gen-known'], { kind: 'delta', cost_usd: 0.12 }],
+        [
+            ['gen-known', 'gen-missing'],
+            { kind: 'delta', cost_usd: 0.12, cost_unknown: true },
+        ],
+        [['gen-missing'], { kind: 'delta', cost_unknown: true }],
+    ] as const) {
+        const events: WorkbenchEventDraft[] = [];
+        const charges = new OpenRouterCharges(
+            KEY,
+            openRouter({ 'gen-known': { cost: 0.12 } }).access,
+            async (event) => void events.push(event)
+        );
+        charges.collect([...ids]);
+        await charges.finish();
+        expect(events).toEqual([{ type: 'usage.updated', data }]);
+        expect(charges.progress()).toEqual([]);
+    }
+});
+
+test('cancel drops an unread charge without an event', async () => {
+    const events: WorkbenchEventDraft[] = [];
+    const charges = new OpenRouterCharges(
+        KEY,
+        openRouter({}).access,
+        async (event) => void events.push(event)
+    );
+    charges.collect(['gen-missing']);
+    charges.cancel();
+    await charges.finish();
+    await Bun.sleep(0);
+    expect(events).toEqual([]);
+});
 
 /** A fake OpenRouter: each generation answers its scripted statuses in order, then its charge. */
 function openRouter(script: Record<string, { statuses?: number[]; cost?: number }>) {
@@ -64,7 +101,9 @@ describe('OpenRouter generation charges', () => {
         });
         const generations = new OpenRouterGenerations(KEY, fake.access);
 
-        expect(await generations.total(['gen-1-a', 'gen-2-b'])).toBeCloseTo(0.0367, 10);
+        expect(await generations.total(['gen-1-a', 'gen-2-b'])).toEqual({
+            cost_usd: expect.closeTo(0.0367, 10),
+        });
         expect(fake.requests).toEqual([
             {
                 url: 'https://openrouter.ai/api/v1/generation?id=gen-1-a',
@@ -75,7 +114,7 @@ describe('OpenRouter generation charges', () => {
                 authorization: `Bearer ${KEY}`,
             },
         ]);
-        expect(await generations.total([])).toBe(0);
+        expect(await generations.total([])).toEqual({ cost_usd: 0 });
     });
 
     test('retries a generation that is not found yet, and a server error', async () => {
@@ -102,7 +141,9 @@ describe('OpenRouter generation charges', () => {
         expect(fake.sleeps.reduce((sum, delay) => sum + delay, 0)).toBeLessThanOrEqual(
             60_000
         );
-        expect(await generations.total(['gen-9-missing'])).toBeUndefined();
+        expect(await generations.total(['gen-9-missing'])).toEqual({
+            cost_unknown: true,
+        });
     });
 
     test('never retries a refused key, and never fetches an id that is not a generation', async () => {
@@ -112,7 +153,10 @@ describe('OpenRouter generation charges', () => {
         const refused = await generations.cost('gen-1-a').catch((value) => value);
         expect(refused.message).toBe('OpenRouter generation gen-1-a was not read: 401');
         expect(fake.requests).toHaveLength(1);
-        expect(await generations.total(['req_011CUuL8', 'gen-1-a'])).toBeUndefined();
+        expect(await generations.total(['req_011CUuL8', 'gen-1-a'])).toEqual({
+            cost_usd: 0.01,
+            cost_unknown: true,
+        });
         const foreign = await generations.cost(`req_${KEY}`).catch((value) => value);
         expect(foreign.message).not.toContain(KEY);
         expect(fake.requests.every((request) => request.url.includes('gen-1-a'))).toBe(
@@ -167,7 +211,7 @@ describe('OpenRouter generation charges', () => {
         expect(error.message).toBe(
             'OpenRouter generation gen-1-a was not read: incomplete'
         );
-        expect(await never.total(['gen-1-a'])).toBeUndefined();
+        expect(await never.total(['gen-1-a'])).toEqual({ cost_unknown: true });
     });
 });
 
@@ -334,12 +378,17 @@ describe('Claude Code turns on the OpenRouter route', () => {
         await turn(opened, [{ id: 'gen-1-found' }, { id: 'gen-3-next' }]);
         release.resolve();
         await opened.session.close();
-        expect(usage(opened.events).at(-1)?.cost_usd).toBe(0.02);
         expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
             undefined,
             undefined,
             0.02,
+            0.01,
         ]);
+        expect(usage(opened.events).at(-1)).toEqual({
+            kind: 'delta',
+            cost_usd: 0.01,
+            cost_unknown: true,
+        });
         expect(
             fake.requests.filter((request) => request.url.endsWith('gen-1-found'))
         ).toHaveLength(1);

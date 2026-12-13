@@ -59,20 +59,20 @@ export class OpenRouterGenerations {
     async total(
         generations: string[],
         signal?: AbortSignal
-    ): Promise<number | undefined> {
-        try {
-            const costs = await Promise.allSettled(
-                generations.map((id) => this.cost(id, signal))
-            );
-            let total = 0;
-            for (const cost of costs) {
-                if (cost.status === 'rejected') return undefined;
-                total += cost.value;
-            }
-            return total;
-        } catch {
-            return undefined;
+    ): Promise<{ cost_usd?: number; cost_unknown?: true }> {
+        const costs = await Promise.allSettled(
+            generations.map((id) => this.cost(id, signal))
+        );
+        let total: number | undefined = generations.length ? undefined : 0;
+        let unknown = false;
+        for (const cost of costs) {
+            if (cost.status === 'rejected') unknown = true;
+            else total = (total ?? 0) + cost.value;
         }
+        return {
+            ...(total === undefined ? {} : { cost_usd: total }),
+            ...(unknown ? { cost_unknown: true } : {}),
+        };
     }
 
     /** The USD cost OpenRouter charged for generation `id`. */
@@ -160,10 +160,10 @@ export class OpenRouterCharges {
         const lookup = this.generations
             .total(charge, this.cancellation.signal)
             .then(async (cost) => {
-                if (cost !== undefined && !this.cancellation.signal.aborted) {
+                if (!this.cancellation.signal.aborted) {
                     await this.emit({
                         type: 'usage.updated',
-                        data: { kind: 'delta', cost_usd: cost },
+                        data: { kind: 'delta', ...cost },
                     });
                 }
                 // Dropped as soon as the event lands, so progress read after it

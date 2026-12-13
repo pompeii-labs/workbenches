@@ -3,6 +3,28 @@ import { describe, expect, test } from 'bun:test';
 import { OpenCodeEventAdapter } from '../src/runners/opencode/events.js';
 
 describe('OpenCode event adapter', () => {
+    test('missing native step cost is unknown, but a reported zero stays zero', () => {
+        for (const cost of [undefined, 0]) {
+            const adapter = new OpenCodeEventAdapter();
+            expect(
+                adapter.consume({
+                    type: 'step_finish',
+                    part: { id: 'step', tokens: { input: 1 }, cost },
+                }).events
+            ).toEqual([
+                {
+                    type: 'usage.updated',
+                    data: {
+                        kind: 'delta',
+                        input_tokens: 1,
+                        ...(cost === undefined
+                            ? { cost_unknown: true }
+                            : { cost_usd: 0 }),
+                    },
+                },
+            ]);
+        }
+    });
     test('reports a response cut off by the output limit as length', () => {
         const adapter = new OpenCodeEventAdapter();
         expect(

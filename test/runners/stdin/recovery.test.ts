@@ -333,99 +333,113 @@ for (const detached of [true, false])
     });
 
 for (const failedEmit of [false, true])
-    test(`Claude Code restores a pending OpenRouter charge and reports it once after attach (failed emit: ${failedEmit})`, async () => {
-        const native = new Transcript();
-        const held = Promise.withResolvers<Response>();
-        const original = await start('claude-code', native, [], undefined, {
-            host: {
-                emit: async (event) => {
-                    if (
-                        failedEmit &&
-                        event.type === 'usage.updated' &&
-                        event.data.cost_usd === 0.123
-                    )
-                        throw new Error('storage failed');
+    for (const unread of [false, true])
+        test(`Claude Code restores a pending charge once after attach (failed emit: ${failedEmit}, unread: ${unread})`, async () => {
+            const native = new Transcript();
+            const held = Promise.withResolvers<Response>();
+            const original = await start('claude-code', native, [], undefined, {
+                host: {
+                    emit: async (event) => {
+                        if (
+                            failedEmit &&
+                            event.type === 'usage.updated' &&
+                            (event.data.cost_usd === 0.123 ||
+                                event.data.cost_unknown === true)
+                        )
+                            throw new Error('storage failed');
+                    },
                 },
-            },
-            openRouter: { fetch: () => held.promise, sleep: async () => {} },
-        });
-        const turn = original.prompt('work');
-        await drain();
-        native.send({
-            type: 'command_lifecycle',
-            command_uuid: native.writes.find((value) => value.type === 'user')?.uuid,
-            state: 'started',
-        });
-        native.send({
-            type: 'assistant',
-            message: {
-                id: 'msg',
-                role: 'assistant',
-                content: [],
-                requestId: 'gen-charge',
-            },
-            request_id: 'gen-charge',
-        });
-        native.send({
-            type: 'result',
-            subtype: 'success',
-            stop_reason: 'end_turn',
-            usage: { input_tokens: 1, output_tokens: 2 },
-        });
-        await turn;
-        if (failedEmit)
+                openRouter: { fetch: () => held.promise, sleep: async () => {} },
+            });
+            const turn = original.prompt('work');
+            await drain();
+            native.send({
+                type: 'command_lifecycle',
+                command_uuid: native.writes.find((value) => value.type === 'user')
+                    ?.uuid,
+                state: 'started',
+            });
+            native.send({
+                type: 'assistant',
+                message: {
+                    id: 'msg',
+                    role: 'assistant',
+                    content: [],
+                    requestId: 'gen-charge',
+                },
+                request_id: 'gen-charge',
+            });
+            native.send({
+                type: 'result',
+                subtype: 'success',
+                stop_reason: 'end_turn',
+                usage: { input_tokens: 1, output_tokens: 2 },
+            });
+            await turn;
+            if (failedEmit)
+                held.resolve(
+                    unread
+                        ? Response.json({}, { status: 401 })
+                        : Response.json({
+                              data: { finish_reason: 'stop', total_cost: 0.123 },
+                          })
+                );
+            await drain();
+            const progress = claudeCodeProgress(original);
+            expect(progress.pendingCharges).toEqual([['gen-charge']]);
+            const events: WorkbenchEventDraft[] = [];
+            let lookups = 0;
+            const attached = new Transcript();
+            const starting = start('claude-code', attached, events, progress, {
+                openRouter: {
+                    fetch: async () => {
+                        lookups++;
+                        return unread
+                            ? Response.json({}, { status: 401 })
+                            : Response.json({
+                                  data: { finish_reason: 'stop', total_cost: 0.123 },
+                              });
+                    },
+                    sleep: async () => {},
+                },
+            });
+            attached.replay(native.output);
+            attached.end(0);
+            const resumed = await starting;
+            await drain();
+            expect(lookups).toBe(1);
+            expect(events).toEqual([
+                {
+                    type: 'usage.updated',
+                    data: unread
+                        ? { kind: 'delta', cost_unknown: true }
+                        : { kind: 'delta', cost_usd: 0.123 },
+                },
+            ]);
+            const saved = claudeCodeProgress(resumed);
+            expect(saved.pendingCharges).toEqual([]);
+            await resumed.close();
+            if (!saved) throw new Error('Expected saved progress');
+            const again = new Transcript();
+            const restarting = start('claude-code', again, events, saved, {
+                openRouter: {
+                    fetch: async () => {
+                        lookups++;
+                        return Response.json({
+                            data: { finish_reason: 'stop', total_cost: 0.123 },
+                        });
+                    },
+                    sleep: async () => {},
+                },
+            });
+            again.replay(native.output);
+            const restarted = await restarting;
+            await drain();
+            expect(lookups).toBe(1);
+            expect(events).toHaveLength(1);
+            await restarted.close();
             held.resolve(
                 Response.json({ data: { finish_reason: 'stop', total_cost: 0.123 } })
             );
-        await drain();
-        const progress = claudeCodeProgress(original);
-        expect(progress.pendingCharges).toEqual([['gen-charge']]);
-        const events: WorkbenchEventDraft[] = [];
-        let lookups = 0;
-        const attached = new Transcript();
-        const starting = start('claude-code', attached, events, progress, {
-            openRouter: {
-                fetch: async () => {
-                    lookups++;
-                    return Response.json({
-                        data: { finish_reason: 'stop', total_cost: 0.123 },
-                    });
-                },
-                sleep: async () => {},
-            },
+            await original.close();
         });
-        attached.replay(native.output);
-        attached.end(0);
-        const resumed = await starting;
-        await drain();
-        expect(lookups).toBe(1);
-        expect(events).toEqual([
-            { type: 'usage.updated', data: { kind: 'delta', cost_usd: 0.123 } },
-        ]);
-        const saved = claudeCodeProgress(resumed);
-        expect(saved.pendingCharges).toEqual([]);
-        await resumed.close();
-        if (!saved) throw new Error('Expected saved progress');
-        const again = new Transcript();
-        const restarting = start('claude-code', again, events, saved, {
-            openRouter: {
-                fetch: async () => {
-                    lookups++;
-                    return Response.json({
-                        data: { finish_reason: 'stop', total_cost: 0.123 },
-                    });
-                },
-                sleep: async () => {},
-            },
-        });
-        again.replay(native.output);
-        const restarted = await restarting;
-        await drain();
-        expect(lookups).toBe(1);
-        expect(events).toHaveLength(1);
-        await restarted.close();
-        held.resolve(
-            Response.json({ data: { finish_reason: 'stop', total_cost: 0.123 } })
-        );
-        await original.close();
-    });

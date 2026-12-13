@@ -7,6 +7,7 @@ export type {
     EvalSplit,
     JudgeCriterion,
 } from './contracts.js';
+export { EvalCostGuard } from './costguard.js';
 export { EvalDiff, type EvalDiffRuntime } from './diff.js';
 export { WorkbenchError } from './error.js';
 export type { EvalBundle, EvalFile, EvalFileDetails, EvalFiles } from './files.js';

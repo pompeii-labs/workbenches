@@ -1,4 +1,5 @@
 import type { EvalArm, EvalCase, EvalDefinition } from './contracts.js';
+import { EvalCostGuard } from './costguard.js';
 import { WorkbenchError } from './error.js';
 import { EvalJudgeFailure } from './judgefailure.js';
 import type { EvalCalibrationResult, EvalTrial } from './result.js';
@@ -15,6 +16,7 @@ export interface EvalTrialHost {
         fixturePassed: boolean;
         referenceJudgeScore?: number;
         judgeCost?: number | null;
+        cost_unknown?: true;
         judgeInputTokens?: number;
         judgeOutputTokens?: number;
     }>;
@@ -116,16 +118,19 @@ export function evalJob(
 export class EvalSuite {
     constructor(
         private readonly definition: EvalDefinition,
-        private readonly host: Pick<EvalTrialHost, 'trial' | 'calibrate'>
+        private readonly host: Pick<EvalTrialHost, 'trial' | 'calibrate'>,
+        private readonly costGuard?: EvalCostGuard
     ) {}
 
     select(options: EvalSelection): EvalCase[] {
         return selectCases(this.definition, options);
     }
 
-    async run(
-        options: EvalSelection
-    ): Promise<{ trials: EvalTrial[]; capReached: boolean }> {
+    async run(options: EvalSelection): Promise<{
+        trials: EvalTrial[];
+        capReached: boolean;
+        stopped_cost_unknown?: true;
+    }> {
         const cases = this.select(options);
         const jobs =
             cases.length * (1 + (options.models?.length ?? 1)) * (options.trials ?? 3);
@@ -133,8 +138,10 @@ export class EvalSuite {
         let next = 0;
         let cost = 0;
         let capReached = false;
+        const guard = this.costGuard ?? new EvalCostGuard(options.maxCost);
         const worker = async () => {
             while (next < jobs) {
+                if (guard.stopped) break;
                 if (options.maxCost !== undefined && cost >= options.maxCost) {
                     capReached = true;
                     break;
@@ -147,6 +154,7 @@ export class EvalSuite {
                     job.model
                 );
                 trials.push(result);
+                guard.record(result.cost_unknown);
                 // The cap can count only the cost runners report.
                 cost += (result.agent_cost ?? 0) + (result.judge_cost ?? 0);
                 if (
@@ -154,6 +162,7 @@ export class EvalSuite {
                     ['runner', 'runtime'].includes(result.infra_failure.phase) &&
                     result.infra_failure.before_work === true
                 ) {
+                    if (guard.stopped) continue;
                     if (options.maxCost !== undefined && cost >= options.maxCost) {
                         capReached = true;
                         continue;
@@ -165,6 +174,7 @@ export class EvalSuite {
                         job.model
                     );
                     trials.push(retry);
+                    guard.record(retry.cost_unknown);
                     cost += (retry.agent_cost ?? 0) + (retry.judge_cost ?? 0);
                 }
             }
@@ -179,7 +189,11 @@ export class EvalSuite {
                 left.model.localeCompare(right.model) ||
                 left.trial - right.trial
         );
-        return { trials, capReached };
+        return {
+            trials,
+            capReached,
+            ...(guard.stopped ? { stopped_cost_unknown: true } : {}),
+        };
     }
 
     async calibrate(options: EvalSelection): Promise<EvalCalibrationResult[]> {
@@ -192,8 +206,10 @@ export class EvalSuite {
                 );
         const results: EvalCalibrationResult[] = [];
         let cost = 0;
+        const guard = this.costGuard ?? new EvalCostGuard(options.maxCost);
         for (const entry of cases) {
             try {
+                if (entry.rubric) guard.check();
                 if (
                     entry.rubric &&
                     options.maxCost !== undefined &&
@@ -205,6 +221,7 @@ export class EvalSuite {
                     );
                 const value = await this.host.calibrate(entry);
                 cost += value.judgeCost ?? 0;
+                guard.record(value.cost_unknown);
                 results.push({
                     case: entry.name,
                     passed:
@@ -216,6 +233,7 @@ export class EvalSuite {
                     reference_passed: value.referencePassed,
                     fixture_passed: value.fixturePassed,
                     judge_cost: value.judgeCost === undefined ? 0 : value.judgeCost,
+                    ...(value.cost_unknown ? { cost_unknown: true } : {}),
                     judge_tokens: {
                         input: value.judgeInputTokens ?? 0,
                         output: value.judgeOutputTokens ?? 0,
@@ -227,6 +245,7 @@ export class EvalSuite {
             } catch (error) {
                 const judge = error instanceof EvalJudgeFailure;
                 const failedCost = judge ? error.cost : 0;
+                guard.record(judge && error.cost_unknown);
                 cost += failedCost ?? 0;
                 results.push({
                     case: entry.name,
@@ -234,6 +253,7 @@ export class EvalSuite {
                     reference_passed: null,
                     fixture_passed: null,
                     judge_cost: failedCost,
+                    ...(judge && error.cost_unknown ? { cost_unknown: true } : {}),
                     judge_tokens: {
                         input: judge ? error.inputTokens : 0,
                         output: judge ? error.outputTokens : 0,

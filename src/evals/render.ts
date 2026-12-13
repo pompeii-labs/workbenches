@@ -13,6 +13,7 @@ export interface EvalReportDocument {
     calibration?: EvalCalibrationResult[];
     trials?: EvalTrial[];
     cap_reached?: boolean;
+    stopped_cost_unknown?: true;
 }
 
 interface ReportColors {
@@ -237,6 +238,10 @@ export class EvalRender {
             if (this.document.cap_reached)
                 lines.push('  Cost cap reached; partial measurement.');
         }
+        if (this.document.stopped_cost_unknown)
+            lines.push(
+                '  Stopped because a cost was unknown; the cost cap cannot be kept.'
+            );
         if (this.options.resultPath) lines.push(`  Report: ${this.options.resultPath}`);
         return lines.join('\n');
     }

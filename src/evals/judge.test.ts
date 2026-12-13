@@ -1,5 +1,83 @@
 import { expect, test } from 'bun:test';
+import { EvalCostGuard } from './core/costguard.js';
 import { EvalJudge, type JudgeInput } from './core/judge.js';
+
+test('an unknown judge charge blocks retries and later calls only with a cap', async () => {
+    for (const capped of [false, true]) {
+        let calls = 0;
+        const guard = new EvalCostGuard(capped ? 10 : undefined);
+        const judge = new EvalJudge(
+            {
+                complete: async () => {
+                    calls++;
+                    return {
+                        value: {},
+                        complete: false,
+                        cost: null,
+                        cost_unknown: true,
+                        inputTokens: 10,
+                        outputTokens: 5,
+                    };
+                },
+            },
+            'example/model',
+            guard
+        );
+        await expect(judge.grade(input)).rejects.toMatchObject({
+            cost: null,
+            cost_unknown: true,
+        });
+        expect(calls).toBe(capped ? 1 : 2);
+        if (capped) {
+            await expect(judge.grade(input)).rejects.toMatchObject({
+                code: 'EVAL_COST_UNKNOWN',
+            });
+            expect(calls).toBe(1);
+        }
+    }
+});
+
+test('an unread agent charge blocks its judge before any paid call', async () => {
+    let calls = 0;
+    const guard = new EvalCostGuard(10);
+    guard.record(true);
+    const judge = new EvalJudge(
+        {
+            complete: async () => {
+                calls++;
+                throw new Error('Must not spend');
+            },
+        },
+        'example/model',
+        guard
+    );
+    await expect(judge.grade(input)).rejects.toMatchObject({
+        code: 'EVAL_COST_UNKNOWN',
+    });
+    expect(calls).toBe(0);
+});
+
+test('subscription judge calls with a cap remain unpriced without stopping retries', async () => {
+    let calls = 0;
+    const guard = new EvalCostGuard(10);
+    const judged = await new EvalJudge(
+        {
+            complete: async () => ({
+                complete: ++calls > 1,
+                value: { verdicts: [{ id: 'clarity', score: 1, reason: 'Clear' }] },
+                cost: null,
+                inputTokens: 1,
+                outputTokens: 1,
+            }),
+        },
+        'example/model',
+        guard
+    ).grade(input);
+    expect(calls).toBe(2);
+    expect(judged.cost).toBeNull();
+    expect(judged).not.toHaveProperty('cost_unknown');
+    expect(guard.stopped).toBe(false);
+});
 
 const input: JudgeInput = {
     prompt: 'Write a summary',
