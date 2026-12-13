@@ -128,6 +128,23 @@ describe('OpenRouter generation charges', () => {
         expect(fake.sleeps).toHaveLength(3);
     });
 
+    test('reads a charge that appears more than a minute after the response', async () => {
+        let waited = 0;
+        const generations = new OpenRouterGenerations(KEY, {
+            fetch: async () =>
+                waited < 100_000
+                    ? new Response(null, { status: 404 })
+                    : Response.json({
+                          data: { finish_reason: 'stop', total_cost: 0.02 },
+                      }),
+            sleep: async (delay) => {
+                waited += delay;
+            },
+        });
+
+        expect(await generations.total(['gen-1-a'])).toEqual({ cost_usd: 0.02 });
+    });
+
     test('gives up after a bounded number of attempts, naming only the generation and status', async () => {
         const fake = openRouter({});
         const generations = new OpenRouterGenerations(KEY, fake.access);
@@ -139,7 +156,7 @@ describe('OpenRouter generation charges', () => {
         );
         expect(fake.requests.length).toBeGreaterThan(1);
         expect(fake.sleeps.reduce((sum, delay) => sum + delay, 0)).toBeLessThanOrEqual(
-            60_000
+            180_000
         );
         expect(await generations.total(['gen-9-missing'])).toEqual({
             cost_unknown: true,
@@ -263,7 +280,11 @@ describe('Claude Code turns on the OpenRouter route', () => {
     /** One host turn whose model calls carry `generations`, as Claude Code reports them. */
     async function turn(
         opened: Awaited<ReturnType<typeof open>>,
-        generations: Array<{ id: string; parent?: string }>
+        generations: Array<{
+            id: string;
+            parent?: string;
+            streamed?: { cost: number; is_byok?: boolean };
+        }>
     ) {
         const { session, native } = opened;
         const asked = new Set(
@@ -275,7 +296,13 @@ describe('Claude Code turns on the OpenRouter route', () => {
         );
         const command = String(line.uuid);
         native.turn(command);
+        const stream = (event: Record<string, unknown>) =>
+            native.emit({ type: 'stream_event', event, parent_tool_use_id: null });
         for (const generation of generations) {
+            if (generation.streamed) {
+                native.emit({ type: 'system', subtype: 'status' });
+                stream({ type: 'message_start' });
+            }
             // Claude Code emits one frame per content block, each with the call's id.
             for (const text of ['Hello', ' world']) {
                 native.emit({
@@ -289,6 +316,10 @@ describe('Claude Code turns on the OpenRouter route', () => {
                     session_id: native.sessionId,
                     request_id: generation.id,
                 });
+            }
+            if (generation.streamed) {
+                stream({ type: 'message_delta', usage: generation.streamed });
+                stream({ type: 'message_stop' });
             }
         }
         native.finishTurn(command, {
@@ -329,6 +360,85 @@ describe('Claude Code turns on the OpenRouter route', () => {
         ]);
         // Several frames of one call are one generation, looked up once.
         expect(fake.requests).toHaveLength(2);
+    });
+
+    test('charges the streamed replies carry are reported with the turn, without a lookup', async () => {
+        const fake = openRouter({});
+        const opened = await open(fake.access);
+        await turn(opened, [
+            { id: 'gen-1-a', streamed: { cost: 0.01 } },
+            { id: 'gen-2-b', streamed: { cost: 0.002 } },
+        ]);
+        await turn(opened, [{ id: 'gen-3-c', streamed: { cost: 0.03 } }]);
+        await opened.session.close();
+
+        expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
+            expect.closeTo(0.012, 10),
+            0.03,
+        ]);
+        expect(fake.requests).toHaveLength(0);
+        expect(
+            opened.events.filter((event) => event.type === 'runner.event')
+        ).toHaveLength(0);
+    });
+
+    test('only calls whose reply carried no full charge are looked up', async () => {
+        const fake = openRouter({
+            'gen-2-agent': { cost: 0.004 },
+            'gen-3-own-key': { cost: 0.005 },
+        });
+        const opened = await open(fake.access);
+        await turn(opened, [
+            { id: 'gen-1-a', streamed: { cost: 0.01 } },
+            { id: 'gen-2-agent', parent: 'call_agent' },
+            { id: 'gen-3-own-key', streamed: { cost: 0.0001, is_byok: true } },
+        ]);
+        await opened.session.close();
+
+        expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
+            0.01,
+            expect.closeTo(0.009, 10),
+        ]);
+        expect(fake.requests).toHaveLength(2);
+    });
+
+    test('a streamed charge is kept when the session closes before the result', async () => {
+        const fake = openRouter({ 'gen-2-b': { cost: 0.004 } });
+        const spoke = Promise.withResolvers<void>();
+        const opened = await open(fake.access, async (event) => {
+            if (event.type === 'output.text' && event.data.text === 'second')
+                spoke.resolve();
+        });
+        const { session, native } = opened;
+        const prompt = session.prompt('work');
+        const line = await native.waitFor((value) => value.type === 'user');
+        native.turn(String(line.uuid));
+        for (const [id, text] of [
+            ['gen-1-a', 'first'],
+            ['gen-2-b', 'second'],
+        ]) {
+            native.emit({ type: 'stream_event', event: { type: 'message_start' } });
+            native.emit({
+                type: 'assistant',
+                message: { id: `msg_${id}`, content: [{ type: 'text', text }] },
+                parent_tool_use_id: null,
+                request_id: id,
+            });
+            if (text === 'first')
+                native.emit({
+                    type: 'stream_event',
+                    event: { type: 'message_delta', usage: { cost: 0.01 } },
+                });
+        }
+        await spoke.promise;
+        await session.close();
+
+        await expect(prompt).resolves.toEqual({ reason: 'cancelled' });
+        expect(usage(opened.events)).toEqual([
+            { kind: 'delta', cost_usd: 0.01 },
+            { kind: 'delta', cost_usd: 0.004 },
+        ]);
+        expect(fake.requests).toHaveLength(1);
     });
 
     test('a generation that is not found at first is retried and counted', async () => {

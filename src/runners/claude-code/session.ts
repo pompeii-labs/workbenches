@@ -90,6 +90,7 @@ export class ClaudeCodeSession implements RunnerSession {
                 answersPrompts: prepared.answersPrompts,
                 session: { id: this.nativeSessionId, resume: Boolean(resumed) },
                 maxTurns: prepared.maxTurns,
+                streamsReplies: prepared.openRouterKey !== undefined,
                 secureStorageDirectory: prepared.secureStorageDirectory,
                 scrubSubprocessEnvironment: prepared.scrubSubprocessEnvironment,
             }),
@@ -265,8 +266,17 @@ export class ClaudeCodeSession implements RunnerSession {
             await this.process.stop();
             // A turn stopped before its result was still billed for its model calls.
             const unfinished = this.events.takeGenerations();
-            if (!this.replay.silent && unfinished.length > 0)
-                this.charges?.collect(unfinished);
+            const charge = this.events.takeCharge();
+            if (!this.replay.silent) {
+                if (charge !== undefined)
+                    await this.emit([
+                        {
+                            type: 'usage.updated',
+                            data: { kind: 'delta', cost_usd: charge },
+                        },
+                    ]);
+                if (unfinished.length > 0) this.charges?.collect(unfinished);
+            }
             await this.charges?.finish();
             await this.cost.flush();
         } finally {
@@ -348,12 +358,17 @@ export class ClaudeCodeSession implements RunnerSession {
     private async result(event: Record<string, unknown>): Promise<void> {
         const generations = this.events.takeGenerations();
         const owned = this.owned();
-        await this.emit(this.events.consume(event, owned).events);
+        const { events } = this.events.consume(event, owned);
+        await this.emit(events);
         this.nativeSessionId = string(event.session_id) ?? this.nativeSessionId;
         this.nativeTurn = undefined;
         this.toolsInFlight.clear();
-        // A cancelled turn was billed too, so its charge is read like any other.
-        if (!this.replay.silent)
+        // A cancelled turn was billed too, so its charge is read like any other,
+        // unless its replies already carried all of it.
+        const charged = events.some(
+            ({ type, data }) => type === 'usage.updated' && data.cost_usd !== undefined
+        );
+        if (!this.replay.silent && (generations.length > 0 || !charged))
             this.replay.commit(() => this.charges?.collect(generations));
         const turn = this.active;
         if (!owned || !turn) return;

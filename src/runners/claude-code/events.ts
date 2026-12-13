@@ -20,6 +20,7 @@ const QUIET_TYPES = new Set([
 
 const QUIET_SYSTEM_SUBTYPES = new Set([
     'init',
+    'status',
     'thinking_tokens',
     'hook_started',
     'hook_response',
@@ -57,6 +58,9 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
     /** The model calls of the running native turn, and every one already counted. */
     private readonly turnGenerations = new Set<string>();
     private readonly countedGenerations = new Set<string>();
+    /** The model call now streaming, and what the turn's streamed calls were charged. */
+    private streamingGeneration: string | undefined;
+    private streamedCharge: number | undefined;
     private finalText = '';
     private turnCompleted = false;
     private reason: string | undefined;
@@ -81,6 +85,10 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         if (!type) return marker('unknown');
         if (QUIET_TYPES.has(type)) return { events: [] };
         if (type === 'assistant') return this.assistant(event, reply);
+        if (type === 'stream_event') {
+            this.streamed(event);
+            return { events: [] };
+        }
         if (type === 'user') return this.user(event);
         if (type === 'result') return this.result(event, reply);
         if (type === 'system') {
@@ -112,6 +120,16 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         return taken;
     }
 
+    /**
+     * Takes what the gateway's own replies said the running native turn was
+     * charged, or undefined when none did. Those calls need no lookup.
+     */
+    takeCharge(): number | undefined {
+        const charge = this.streamedCharge;
+        this.streamedCharge = undefined;
+        return charge;
+    }
+
     /** What the native result said went wrong in the turn, unredacted. */
     failureDetail(): string | undefined {
         return this.failure;
@@ -128,6 +146,7 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
             this.countedGenerations.add(generation);
             this.turnGenerations.add(generation);
         }
+        if (main) this.streamingGeneration = generation;
         const events: WorkbenchEventDraft[] = [];
         for (const block of blocks(message?.content)) {
             const kind = string(block.type);
@@ -146,6 +165,25 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
             }
         }
         return { events };
+    }
+
+    /**
+     * OpenRouter ends each streamed reply with what it charged. The stream does
+     * not name its call, but the call's assistant frames arrive before its end.
+     * Subagent calls are not streamed, and a call on the person's own provider
+     * key reports only the gateway's fee, so both keep their lookup.
+     */
+    private streamed(event: Record<string, unknown>): void {
+        if (string(event.parent_tool_use_id)) return;
+        const native = record(event.event);
+        const type = string(native?.type);
+        if (type === 'message_start') this.streamingGeneration = undefined;
+        if (type !== 'message_delta' || !this.streamingGeneration) return;
+        const usage = record(native?.usage);
+        const cost = number(usage?.cost);
+        if (cost === undefined || cost < 0 || usage?.is_byok === true) return;
+        if (this.turnGenerations.delete(this.streamingGeneration))
+            this.streamedCharge = (this.streamedCharge ?? 0) + cost;
     }
 
     private user(event: Record<string, unknown>): ClaudeCodeEventResult {
@@ -228,7 +266,8 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         const output = number(usage?.output_tokens);
         const cacheRead = number(usage?.cache_read_input_tokens);
         const cacheWrite = number(usage?.cache_creation_input_tokens);
-        const cost = this.cost.delta(number(event.total_cost_usd));
+        const charge = this.takeCharge();
+        const cost = this.cost.delta(number(event.total_cost_usd)) ?? charge;
         const tokens = [input, output, cacheRead, cacheWrite].filter(
             (value): value is number => value !== undefined
         );

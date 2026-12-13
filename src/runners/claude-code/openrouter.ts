@@ -30,12 +30,17 @@ export const PLATFORM_OPENROUTER_ACCESS: OpenRouterAccess = {
 const GENERATION_URL = 'https://openrouter.ai/api/v1/generation';
 const GENERATION_ID = /^gen-[0-9A-Za-z-]{1,124}$/u;
 
-/**
- * Waits before each new attempt. A generation can be briefly not found right
- * after its response, so a lookup gives up after about sixty seconds of waits.
- */
+/** A charge can take over a minute to appear after its response. */
+const lookupTimeoutMs = 180_000;
+/** Waits before each new attempt, adding up to the lookup's time limit. */
 const backoff = [
-    250, 500, 1_000, 2_000, 4_000, 8_000, 8_000, 8_000, 8_000, 8_000, 8_000, 4_000,
+    250,
+    500,
+    1_000,
+    2_000,
+    4_000,
+    ...Array<number>(21).fill(8_000),
+    4_250,
 ];
 const requestTimeoutMs = 5_000;
 
@@ -84,7 +89,7 @@ export class OpenRouterGenerations {
         }
         const url = new URL(GENERATION_URL);
         url.searchParams.set('id', id);
-        const deadline = AbortSignal.timeout(60_000);
+        const deadline = AbortSignal.timeout(lookupTimeoutMs);
         const signal = cancellation
             ? AbortSignal.any([cancellation, deadline])
             : deadline;
