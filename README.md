@@ -14,6 +14,8 @@ A Workbench is a versioned, executable expert environment: the instructions, ski
 
 Start with `wb eval init .#core` to scaffold a spec 2 eval set in a local source package, then run `wb validate`. Preview with `wb eval <saved-alias> --dry-run`, then use `--yes` to prove cases, run setups and grade their finished work to a verdict. `--trials`, `--parallel`, and `--max-cost` override eval defaults; the cap counts agent and judge API spend, not subscription estimates. Results checkpoint after each attempt. Use `wb eval show [id]` to inspect answers, `wb eval open <id> --case <name> --setup <name>` to restore work, and `wb eval rm <id> --yes` to remove it. `--calibrate` proves examples without agents; judge checks still call the judge. `--json` emits one result document. Spec 1 behavior and statistics remain unchanged. See [EVALS.md](EVALS.md) for both eval formats.
 
+For a pushed version, `wb eval org/name@version --cloud --max-cost 20 --yes` plans and follows an eval on workbenches.dev using `wb login`. Ctrl-C stops watching, not the eval. Use `wb eval show wbe_...`, `wb eval show wbe_... --failures`, `wb eval open wbe_... --case <name> --setup <name>` and `wb eval cancel wbe_...` to inspect, restore work or stop it. Local and cloud history remain separate.
+
 ## Install the skills
 
 The first step is to give your coding agent the Workbench skills. Your agent then installs and drives `wb` for you.

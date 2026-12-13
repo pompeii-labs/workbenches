@@ -4,6 +4,24 @@
 
 ## Spec 2 execution
 
+### Run on workbenches.dev
+
+`wb eval org/name[@version] --cloud` plans and runs a pushed version on workbenches.dev using the organization key from `wb login`. A bare reference selects the latest release. The CLI always requests and displays the service's dry-run plan before asking for confirmation. Use `--yes` without a terminal or with `--json`. Starting requires a cap in the plan or `--max-cost <USD>`; `--dry-run` only prints the plan. `--case`, `--setup`, `--trials`, `--parallel` and `--max-cost` are sent to the service. Local paths, aliases and Git references are refused with a `wb push` command. `--runtime`, `--env`, `--env-file`, `--calibrate`, `--split`, `--vs` and comparison switches are refused rather than ignored.
+
+```sh
+wb eval example/expert@1.0.0 --cloud --max-cost 20 --yes
+wb eval show wbe_abcdefghijklmnopqrstuvwx
+wb eval show wbe_abcdefghijklmnopqrstuvwx --failures
+wb eval open wbe_abcdefghijklmnopqrstuvwx --case example --setup next
+wb eval cancel wbe_abcdefghijklmnopqrstuvwx
+```
+
+The CLI is an observer, not an executor or grader. It polls no faster than every three seconds, backs off over longer watches, prints changed attempt counts and cost to stderr, and labels incomplete cost. Temporary connection failures retry quietly, then report the unchanged request error and a `wb eval show <id>` command. Neither a lost connection nor Ctrl-C cancels the eval. Ctrl-C exits 130 and prints `Stopped watching. Evaluation <id> is still running.`, followed by `wb eval show <id>` and `wb eval cancel <id>`. The final report uses the local report renderer and records stopped or incomplete evaluation state without changing the service's verdicts. Measurement exit codes match local spec 2. `--json` prints one final server eval object, including extra server fields, with plan and progress on stderr.
+
+`show`, `open` and `cancel` route `wbe_` IDs to workbenches.dev without a `--cloud` flag. `show` on a running eval prints progress and finished attempts without waiting; omitting the ID stays local. `show --failures` works with local and cloud results and lists required no or unclear answers, plus ungraded, broken and not-run attempts, with reasons and copyable open commands. Spec 1 failures remain readable, but their finished files were not retained. `rm` only removes local results; `cancel` only stops cloud evals.
+
+Cloud `open` selects case and setup as local `open` does, defaults to the first trial, refuses ambiguous attempts, and requires a new or empty destination. It downloads the signed work link privately to a temporary file, then calls the same `EvalV2Archive.unpack` as local `open`. A failed download or unsafe archive leaves no restored files or temporary download. Omitted-file metadata is not supplied by the service, so the output says `Left out: not reported by workbenches.dev`. Cloud results are not copied into local history and local results are not uploaded; only explicit `open` restores cloud files.
+
 `wb validate` reads `evals/eval.yml` with `spec: 2` without resolving releases or repositories. `wb eval` freezes the package, resolves every selected starting, solution and mistake commit, resolves setups into complete packages, checks them, and prints a plan to stderr before confirmation. It proves the selected cases with scripts, runs the attempts, grades their steps and prints the verdict report. With `--calibrate`, script and judge checks together prove the selected examples without measurement attempts. `wb eval init` scaffolds spec 2. Unknown eval spec numbers require upgrading `wb`.
 
 `wb eval <alias> --dry-run` prints the checked plan and exits without confirmation, case proving or sessions, including on non-interactive input. `--json` prints one plan document on stdout. Normal measurement writes one result document under `evals/<id>/result.json` in the Workbench home. It checkpoints after every ended attempt, so a crash loses only running attempts. Ctrl+C cancels active sessions, cleans up temporary runtimes and folders, saves a `cancelled` document and prints its id. Measurement exits 0 regardless of the verdict, 1 for broken execution, or 130 for cancellation.

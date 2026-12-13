@@ -1,11 +1,13 @@
 import { YAML } from 'bun';
 import { defineCommand, runCommand } from 'citty';
+import { CloudClient } from '../cloud/client.js';
 import { WorkbenchError } from '../evals/core/error.js';
 import { EvalReader } from '../evals/core/reader.js';
 import { DiskEvalFiles } from '../evals/files.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { workbenchHome } from '../storage.js';
 import { WorkbenchResolver } from '../workbench/resolver.js';
+import { EvalCloudCommand } from './evalcloud.js';
 import { evalHistoryCommand } from './evalhistory.js';
 import { evalInitCommand } from './evalinit.js';
 import { rejectUnknownOptions, repeated } from './evaloptions.js';
@@ -35,7 +37,25 @@ export const evalCommand = defineCommand({
         workbench: {
             type: 'positional',
             required: true,
-            description: 'Saved Workbench alias, or init to scaffold a local package',
+            description:
+                'Saved alias, org/name[@version] with --cloud, or init/show/open/rm/cancel',
+        },
+        cloud: {
+            type: 'boolean',
+            default: false,
+            description: 'Plan and run on workbenches.dev using wb login',
+        },
+        failures: {
+            type: 'boolean',
+            description: 'With show: only attempts that did not pass, with reasons',
+        },
+        trial: {
+            type: 'string',
+            description: 'With open: trial number (default first matching trial)',
+        },
+        to: {
+            type: 'string',
+            description: 'With open: new or empty destination folder',
         },
         case: { type: 'string', description: 'Case name (repeatable)' },
         setup: {
@@ -99,13 +119,13 @@ export const evalCommand = defineCommand({
             description: 'Print the plan without proving cases or starting sessions',
         },
     },
-    async run({ args, rawArgs }) {
+    async run({ args, rawArgs, data }) {
         if (args.workbench === 'init') {
             await runCommand(evalInitCommand, { rawArgs: rawArgs.slice(1) });
             return;
         }
         if (
-            ['show', 'open', 'rm'].includes(args.workbench) &&
+            ['show', 'open', 'rm', 'cancel'].includes(args.workbench) &&
             !rawArgs.some((value) =>
                 [
                     '--dry-run',
@@ -119,11 +139,17 @@ export const evalCommand = defineCommand({
                 args.yes &&
                 !rawArgs.some(
                     (value) =>
-                        value.startsWith('eval_') || value.startsWith('--older-than')
+                        value.startsWith('eval_') ||
+                        value.startsWith('wbe_') ||
+                        value.startsWith('--older-than')
                 )
             )
         ) {
-            await runCommand(evalHistoryCommand, { rawArgs });
+            await runCommand(evalHistoryCommand, { rawArgs, data });
+            return;
+        }
+        if (args.cloud) {
+            await new EvalCloudCommand(CloudClient.from(data)).run(args, rawArgs);
             return;
         }
         rejectUnknownOptions(rawArgs);
@@ -131,7 +157,7 @@ export const evalCommand = defineCommand({
         if (
             !args.yes &&
             !args['dry-run'] &&
-            (!process.stdin.isTTY || !process.stderr.isTTY)
+            (args.json || !process.stdin.isTTY || !process.stderr.isTTY)
         )
             throw new WorkbenchError(
                 'EVAL_CONFIRMATION_REQUIRED',

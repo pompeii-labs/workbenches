@@ -1,14 +1,17 @@
 import { confirm, isCancel } from '@clack/prompts';
 import { defineCommand } from 'citty';
+import { CloudClient } from '../cloud/client.js';
 import { WorkbenchError } from '../evals/core/error.js';
 import { EvalV2History } from '../evals/v2/history.js';
 import { workbenchHome } from '../storage.js';
+import { EvalCloudCommand } from './evalcloud.js';
 import { CliPresenter } from './presenter.js';
 
 export const evalHistoryCommand = defineCommand({
     meta: {
         name: 'eval history',
-        description: 'Show, open or remove a saved evaluation',
+        description:
+            'Show, open or remove local results; show, open or cancel wbe_ IDs on workbenches.dev',
     },
     args: {
         operation: { type: 'positional', required: true },
@@ -20,8 +23,26 @@ export const evalHistoryCommand = defineCommand({
         'older-than': { type: 'string' },
         yes: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
+        failures: {
+            type: 'boolean',
+            default: false,
+            description:
+                'Only attempts that did not pass, with reasons and open commands',
+        },
     },
-    async run({ args }) {
+    async run({ args, data }) {
+        if (args.id?.startsWith('wbe_')) {
+            await new EvalCloudCommand(CloudClient.from(data)).history(
+                args.operation,
+                args.id,
+                args
+            );
+            return;
+        }
+        if (args.operation === 'cancel')
+            throw new Error(
+                'wb eval cancel requires a cloud eval ID (wbe_...); local evaluations run in the foreground and stop with Ctrl-C'
+            );
         const history = new EvalV2History(workbenchHome());
         const output = new CliPresenter({ color: false });
         const filters = {
@@ -31,7 +52,9 @@ export const evalHistoryCommand = defineCommand({
         if (args.operation === 'show') {
             const document = await history.read(args.id);
             output.text(
-                args.json ? JSON.stringify(document) : history.report(document, filters)
+                args.json
+                    ? JSON.stringify(document)
+                    : history.report(document, { ...filters, failures: args.failures })
             );
         } else if (args.operation === 'open') {
             if (!args.id)

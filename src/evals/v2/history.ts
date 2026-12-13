@@ -57,14 +57,16 @@ export class EvalV2History {
 
     report(
         document: EvalV2ResultDocument | EvalReportDocument,
-        filters: { case?: string; setup?: string } = {}
+        filters: { case?: string; setup?: string; failures?: boolean } = {}
     ): string {
         if ('spec' in document) {
             const report = new EvalV2Report(document);
+            if (filters.failures) return report.failures(filters);
             return filters.case || filters.setup
                 ? report.details(filters)
                 : report.text();
         }
+        if (filters.failures) return new EvalRender(document).failures(filters);
         const text = new EvalRender(document).text();
         if (!filters.case && !filters.setup)
             return `${text}\nSpec 1 did not keep finished-work archives or full replies.`;
