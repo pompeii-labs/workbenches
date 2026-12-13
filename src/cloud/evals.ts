@@ -31,6 +31,9 @@ export interface CloudEval extends Record<string, unknown> {
     result: EvalV2ReportDocument | null;
 }
 
+/** Planning checks every image and commit the eval names, and a start plans again. */
+const planningTimeout = 60_000;
+
 /** Owns eval requests and replaceable, read-only observation on workbenches.dev. */
 export class CloudEvals {
     constructor(private readonly client: Pick<CloudClient, 'request'>) {}
@@ -39,6 +42,7 @@ export class CloudEvals {
         const value = await this.client.request('/v1/evals', {
             method: 'POST',
             body: { ...body, dry_run: true },
+            timeout: planningTimeout,
         });
         if (!RegistryClient.isRecord(value))
             throw new Error('The cloud API returned a malformed eval plan');
@@ -56,6 +60,7 @@ export class CloudEvals {
                     await this.client.request('/v1/evals', {
                         method: 'POST',
                         body: request,
+                        timeout: planningTimeout,
                         ...(signal ? { signal } : {}),
                     })
                 );
