@@ -11,6 +11,7 @@ import {
     evaluation,
     failedLocalResult,
     failingCloudResult,
+    listedAttempt,
     localResult,
     plan,
 } from './cloudeval.fixture.js';
@@ -46,21 +47,7 @@ beforeEach(async () => {
     readTimes = [];
     apiError = false;
     download = '';
-    attempts = [
-        {
-            id: attemptId,
-            case: 'example',
-            setup: 'next',
-            trial: 1,
-            status: 'graded',
-            retry_of: null,
-            reason: null,
-            agent_cost_usd: 0.1,
-            judge_cost_usd: 0,
-            result: cloudResult().attempts[0],
-            files: ['work'],
-        },
-    ];
+    attempts = [listedAttempt()];
     server = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
@@ -276,7 +263,7 @@ test('unchanged polls stay quiet and reads are at least three seconds apart', as
     expect(result.stderr.match(/attempts done/g)).toHaveLength(1);
 }, 15_000);
 test('no cap, including JSON mode, starts nothing', async () => {
-    planned.max_cost = null;
+    planned.max_cost_usd = null;
     const result = await cli(['example/expert', '--cloud', '--yes', '--json']);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('--max-cost <USD>');
@@ -466,7 +453,7 @@ test('a hostile check reason cannot control terminal output', async () => {
     expect(result.stdout).not.toContain('\u0007');
 });
 test('an unsafe server case name cannot choose a restoration path', async () => {
-    response.plan = { ...plan(), cases: ['../../outside'] };
+    response.plan = { ...plan(), cases: [{ name: '../../outside' }] };
     const result = await cli(['open', evalId]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('malformed eval plan');
@@ -515,15 +502,35 @@ test('open restores an archive written by the existing writer', async () => {
     expect(await readFile(join(target, 'output', 'artifact.txt'), 'utf8')).toBe(
         'artifact'
     );
-    expect(result.stdout).toBe(
-        `${target}\nLeft out: not reported by workbenches.dev\n`
-    );
+    expect(result.stdout).toBe(`${target}\nLeft out: work/outside\n`);
     expect(result.stderr).not.toContain('signature');
     expect(
         (await readdir(home)).some((name) => name.startsWith('.workbench-eval-'))
     ).toBeFalse();
     expect((await cli(['open', evalId, '--to', target])).stderr).toContain(
         'new or empty folder'
+    );
+});
+test('a retry stands in for the attempt it replaces', async () => {
+    brokenDownload = true;
+    response = evaluation('running');
+    const retry = '22222222-2222-4222-8222-222222222222';
+    attempts = [
+        { ...listedAttempt(), id: retry, retry_of: attemptId },
+        {
+            ...listedAttempt(),
+            status: 'broken',
+            reason: 'Could not start.',
+            result: null,
+            files: [],
+        },
+    ];
+    const shown = await cli(['show', evalId]);
+    expect(shown.stdout.match(/example \/ next #1/g)).toHaveLength(1);
+    expect(shown.stdout).not.toContain('Could not start.');
+    await cli(['open', evalId, '--to', join(home, 'restored')]);
+    expect(requests.at(-1)?.path).toBe(
+        `/v1/evals/${evalId}/attempts/${retry}/files/work`
     );
 });
 test('open refuses ambiguous attempts and invalid trials without downloading', async () => {
@@ -595,9 +602,7 @@ for (const status of ['ungraded', 'broken', 'not_run'] as const)
             expect(result.code).toBe(0);
             expect(result.stdout).toContain(`example / next #1: ${status}`);
             expect(result.stdout).toContain('Did not finish.');
-            expect(result.stdout).toContain(
-                `wb eval open ${id} --case example --setup next --trial 1`
-            );
+            expect(result.stdout).not.toContain('wb eval open');
         }
     });
 test('failures lists required no and unclear answers, never optional no or passed attempts', async () => {
@@ -606,6 +611,9 @@ test('failures lists required no and unclear answers, never optional no or passe
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('no-check: no: No reason');
     expect(result.stdout).toContain('unclear-check: unclear: Unclear reason');
+    expect(result.stdout).toContain(
+        `  wb eval open ${evalId} --case example --setup next --trial 1`
+    );
     expect(result.stdout).not.toContain('optional-check');
     expect(result.stdout).not.toContain('#2');
 });

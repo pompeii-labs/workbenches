@@ -14,17 +14,16 @@ interface CloudEvalSetup {
 
 export interface CloudEvalPlan {
     spec: 2;
-    cases: string[];
+    cases: { name: string }[];
     setups: CloudEvalSetup[];
     baseline: string | null;
+    comparison_reason: string | null;
     trials: number;
     parallel: number;
-    max_cost: number | null;
-    runtime: string;
-    agent_sessions: number;
-    judge_sessions: number;
-    judge: { model: string; route: { provider: string }; image?: string | null } | null;
-    reason?: string | null;
+    max_cost_usd: number | null;
+    counts: { agent_sessions: number; judge_sessions: number };
+    sandbox_hours: number;
+    judge: { model: string; route: { provider: string } } | null;
 }
 
 /** The service's plan, in the same terminal layout as the local eval plan. */
@@ -44,8 +43,9 @@ export class CloudEvalPlanning {
         const width = Math.max(...plan.setups.map(({ name }) => name.length)) + 2;
         const lines = [
             `Eval plan: ${count(plan.cases.length, 'case')}, ${count(plan.setups.length, 'setup')}, ${count(plan.trials, 'attempt')} each`,
-            `  ${count(plan.agent_sessions, 'agent run')}, ${count(plan.judge_sessions, 'judge session')}${plan.judge ? ` with ${plan.judge.model} through ${plan.judge.route.provider}` : ''}`,
-            `  ${plan.runtime}, ${plan.parallel} at a time, ${plan.max_cost === null ? 'no cost cap' : `stops starting work at $${plan.max_cost}`}`,
+            `  ${count(plan.counts.agent_sessions, 'agent run')}, ${count(plan.counts.judge_sessions, 'judge session')}${plan.judge ? ` with ${plan.judge.model} through ${plan.judge.route.provider}` : ''}`,
+            `  workbenches.dev, ${plan.parallel} at a time, ${plan.max_cost_usd === null ? 'no cost cap' : `stops starting work at $${plan.max_cost_usd}`}`,
+            `  At most ${plan.sandbox_hours.toFixed(1)} sandbox hours, if every session runs to its time limit`,
             '',
             'Setups',
             ...plan.setups.flatMap((setup) => {
@@ -66,19 +66,15 @@ export class CloudEvalPlanning {
                     `  ${''.padEnd(width)}${setup.runner}, ${setup.model} through ${setup.route.provider}`,
                 ];
             }),
-            ...(plan.reason ? ['', plan.reason] : []),
+            ...(plan.comparison_reason ? ['', plan.comparison_reason] : []),
             ...(plan.baseline
                 ? []
                 : ['', 'No baseline, so no setup is called better or worse.']),
             '',
-            `Cases: ${plan.cases.join(', ')}`,
-            ...(plan.judge
-                ? [
-                      `Judge: ${plan.judge.model} through ${plan.judge.route.provider}, image ${plan.judge.image ?? 'local'}`,
-                      ...(plan.setups.some((setup) => setup.model === plan.judge?.model)
-                          ? ['The judge model is also a compared setup model.']
-                          : []),
-                  ]
+            `Cases: ${plan.cases.map(({ name }) => name).join(', ')}`,
+            ...(plan.judge &&
+            plan.setups.some((setup) => setup.model === plan.judge?.model)
+                ? ['The judge model is also a compared setup model.']
                 : []),
         ];
         return lines.map((line) => CloudEvalPlanning.clean(line)).join('\n');
@@ -101,58 +97,46 @@ export class CloudEvalPlanning {
 
     private static valid(value: unknown): value is CloudEvalPlan {
         const record = RegistryClient.isRecord;
+        const text = (entry: unknown) => typeof entry === 'string';
+        const amount = (entry: unknown) =>
+            typeof entry === 'number' && Number.isFinite(entry) && entry >= 0;
+        const whole = (entry: unknown) => amount(entry) && Number.isSafeInteger(entry);
+        const routed = (entry: unknown) =>
+            record(entry) &&
+            text(entry.model) &&
+            record(entry.route) &&
+            text(entry.route.provider);
         return (
             record(value) &&
             value.spec === 2 &&
             Array.isArray(value.cases) &&
             value.cases.length > 0 &&
-            value.cases.every((name: unknown) => CloudEvalPlanning.name(name)) &&
+            value.cases.every(
+                (entry: unknown) => record(entry) && CloudEvalPlanning.name(entry.name)
+            ) &&
             Array.isArray(value.setups) &&
             value.setups.length > 0 &&
             value.setups.every(
                 (setup: unknown) =>
+                    routed(setup) &&
                     record(setup) &&
-                    ['name', 'runner', 'model', 'kind', 'reference'].every(
-                        (key) => typeof setup[key] === 'string'
-                    ) &&
                     CloudEvalPlanning.name(setup.name) &&
-                    ['self', 'release', 'candidate', 'plain'].includes(
-                        String(setup.kind)
-                    ) &&
-                    record(setup.route) &&
-                    typeof setup.route.provider === 'string' &&
+                    text(setup.runner) &&
+                    text(setup.kind) &&
+                    text(setup.reference) &&
                     record(setup.swaps) &&
-                    (setup.version === null || typeof setup.version === 'string')
+                    (setup.version === null || text(setup.version))
             ) &&
-            (value.baseline === null || typeof value.baseline === 'string') &&
-            typeof value.trials === 'number' &&
-            Number.isSafeInteger(value.trials) &&
-            value.trials > 0 &&
-            typeof value.parallel === 'number' &&
-            Number.isSafeInteger(value.parallel) &&
-            value.parallel > 0 &&
-            (value.max_cost === null ||
-                (typeof value.max_cost === 'number' &&
-                    Number.isFinite(value.max_cost) &&
-                    value.max_cost >= 0)) &&
-            typeof value.runtime === 'string' &&
-            typeof value.agent_sessions === 'number' &&
-            Number.isSafeInteger(value.agent_sessions) &&
-            value.agent_sessions >= 0 &&
-            typeof value.judge_sessions === 'number' &&
-            Number.isSafeInteger(value.judge_sessions) &&
-            value.judge_sessions >= 0 &&
-            (value.judge === null ||
-                (record(value.judge) &&
-                    typeof value.judge.model === 'string' &&
-                    record(value.judge.route) &&
-                    typeof value.judge.route.provider === 'string' &&
-                    (value.judge.image === undefined ||
-                        value.judge.image === null ||
-                        typeof value.judge.image === 'string'))) &&
-            (value.reason === undefined ||
-                value.reason === null ||
-                typeof value.reason === 'string')
+            (value.baseline === null || text(value.baseline)) &&
+            (value.comparison_reason === null || text(value.comparison_reason)) &&
+            whole(value.trials) &&
+            whole(value.parallel) &&
+            (value.max_cost_usd === null || amount(value.max_cost_usd)) &&
+            record(value.counts) &&
+            whole(value.counts.agent_sessions) &&
+            whole(value.counts.judge_sessions) &&
+            amount(value.sandbox_hours) &&
+            (value.judge === null || routed(value.judge))
         );
     }
 

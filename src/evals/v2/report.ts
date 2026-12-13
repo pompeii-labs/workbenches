@@ -1,27 +1,38 @@
 import { stripVTControlCharacters } from 'node:util';
 import type {
+    EvalV2ResultAttempt,
     EvalV2ResultDocument,
     EvalV2ResultStep,
     EvalV2SetupSummary,
     EvalV2Sum,
 } from '../core/v2/resulttypes.js';
 
+type EvalV2KeptFiles = Pick<
+    EvalV2ResultStep,
+    | 'work'
+    | 'final_reply'
+    | 'transcript'
+    | 'tool_output'
+    | 'judge_records'
+    | 'judge_transcripts'
+    | 'judge_tool_output'
+    | 'judge_evidence'
+>;
+
+/** What an attempt's details need: its answers, and which files were kept. */
+export interface EvalV2ReportAttempt
+    extends Pick<EvalV2ResultAttempt, 'case' | 'setup' | 'number' | 'reason'> {
+    status: string;
+    steps: (Pick<EvalV2ResultStep, 'answers' | 'ended'> &
+        Partial<EvalV2KeptFiles> & { files?: string[]; omitted?: string[] })[];
+}
+
 export interface EvalV2ReportDocument
     extends Omit<EvalV2ResultDocument, 'attempts' | 'cases'> {
     cases: { name: string; steps: unknown[] }[];
-    attempts: (Omit<EvalV2ResultDocument['attempts'][number], 'steps'> & {
-        steps: (Omit<
-            EvalV2ResultStep,
-            'work' | 'final_reply' | 'transcript' | 'tool_output'
-        > &
-            Partial<
-                Pick<
-                    EvalV2ResultStep,
-                    'work' | 'final_reply' | 'transcript' | 'tool_output'
-                >
-            > & {
-                files?: string[];
-            })[];
+    attempts: (Omit<EvalV2ResultAttempt, 'steps'> & {
+        steps: (Omit<EvalV2ResultStep, keyof EvalV2KeptFiles> &
+            Partial<EvalV2KeptFiles> & { files?: string[] })[];
     })[];
 }
 
@@ -162,7 +173,7 @@ export class EvalV2Report {
     }
 
     static failures(
-        document: Pick<EvalV2ReportDocument, 'id' | 'attempts'>,
+        document: { id: string; attempts: EvalV2ReportAttempt[] },
         selection: { case?: string; setup?: string } = {}
     ): string {
         const lines: string[] = [];
@@ -175,7 +186,7 @@ export class EvalV2Report {
                     .filter((answer) => !answer.optional && answer.pass !== true)
                     .map(
                         (answer) =>
-                            `  step ${index + 1} / ${answer.id}: ${answer.pass === null ? 'unclear' : 'no'}: ${answer.reason ?? answer.note ?? row.reason ?? 'No reason recorded.'}`
+                            `step ${index + 1} / ${answer.id}: ${answer.pass === null ? 'unclear' : 'no'}: ${answer.reason ?? answer.note ?? row.reason ?? 'No reason recorded.'}`
                     )
             );
             if (row.status === 'graded' && !checks.length) continue;
@@ -187,15 +198,14 @@ export class EvalV2Report {
             lines.push(
                 ...(checks.length
                     ? checks
-                    : [`  ${row.status}: ${row.reason ?? 'No reason recorded.'}`]
-                ).map((line) => plain.oneLine(line))
+                    : [`${row.status}: ${row.reason ?? 'No reason recorded.'}`]
+                ).map((line) => `  ${plain.oneLine(line)}`)
             );
-            lines.push(
-                plain.oneLine(
-                    `  wb eval open ${document.id} --case ${row.case} --setup ${row.setup} --trial ${row.number}`
-                ),
-                ''
-            );
+            if (row.steps.some((step) => step.work || step.files?.includes('work')))
+                lines.push(
+                    `  ${plain.oneLine(`wb eval open ${document.id} --case ${row.case} --setup ${row.setup} --trial ${row.number}`)}`
+                );
+            lines.push('');
         }
         return lines.join('\n').trimEnd() || 'No failing attempts.';
     }
@@ -205,7 +215,7 @@ export class EvalV2Report {
     }
 
     static details(
-        document: Pick<EvalV2ReportDocument, 'attempts'>,
+        document: { attempts: EvalV2ReportAttempt[] },
         selection: { case?: string; setup?: string }
     ): string {
         const lines: string[] = [];
@@ -243,7 +253,7 @@ export class EvalV2Report {
                 ])
                     if (key)
                         lines.push(...text.wrap(`    ${name}: ${text.oneLine(key)}`));
-                for (const folder of step.work?.omitted ?? [])
+                for (const folder of step.work?.omitted ?? step.omitted ?? [])
                     lines.push(...text.wrap(`    Left out: ${text.oneLine(folder)}`));
                 for (const key of [
                     ...(step.judge_records ?? []),

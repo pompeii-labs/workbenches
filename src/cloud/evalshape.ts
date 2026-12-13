@@ -1,5 +1,5 @@
 import schema from '../../schemas/eval/v2/result.schema.json' with { type: 'json' };
-import type { EvalV2ReportDocument } from '../evals/v2/report.js';
+import type { EvalV2ReportAttempt, EvalV2ReportDocument } from '../evals/v2/report.js';
 
 interface Shape {
     $ref?: string;
@@ -26,8 +26,39 @@ export class CloudEvalShape {
         return true;
     }
 
-    readAttempt(value: unknown): value is EvalV2ReportDocument['attempts'][number] {
-        this.check({ $ref: '#/$defs/attempt' }, value, '$.attempt.result');
+    /** A listed attempt carries only its steps: what was answered and left out. */
+    steps(value: unknown): EvalV2ReportAttempt['steps'] {
+        if (!this.attempt(value)) this.fail('$.attempt.result');
+        return value.steps;
+    }
+
+    private attempt(value: unknown): value is Pick<EvalV2ReportAttempt, 'steps'> {
+        const strings = { type: 'array', items: { type: 'string' } };
+        this.check(
+            {
+                type: 'object',
+                required: ['steps'],
+                properties: {
+                    steps: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['answers', 'ended'],
+                            properties: {
+                                answers: {
+                                    type: 'array',
+                                    items: { $ref: '#/$defs/answer' },
+                                },
+                                ended: { type: 'string' },
+                                omitted: strings,
+                            },
+                        },
+                    },
+                },
+            },
+            value,
+            '$.attempt.result'
+        );
         return true;
     }
 
@@ -72,12 +103,7 @@ export class CloudEvalShape {
                         ],
                         properties: {
                             ...target.properties,
-                            files: {
-                                type: 'array',
-                                items: {
-                                    enum: ['work', 'reply', 'transcript', 'records'],
-                                },
-                            },
+                            files: { type: 'array', items: { type: 'string' } },
                         },
                     },
                     value,

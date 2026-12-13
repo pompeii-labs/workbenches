@@ -5,7 +5,7 @@ import { CloudEvalFiles } from '../cloud/evalfiles.js';
 import { CloudEvalPlanning } from '../cloud/evalplan.js';
 import { CloudEvalRequest } from '../cloud/evalrequest.js';
 import { type CloudEval, CloudEvals } from '../cloud/evals.js';
-import { EvalV2Report, type EvalV2ReportDocument } from '../evals/v2/report.js';
+import { EvalV2Report, type EvalV2ReportAttempt } from '../evals/v2/report.js';
 import type { EvalCommandArguments } from './eval.js';
 import { rejectUnknownOptions } from './evaloptions.js';
 import { CliPresenter } from './presenter.js';
@@ -31,7 +31,7 @@ export class EvalCloudCommand {
             args['dry-run'] ? 'stdout' : 'stderr'
         );
         if (args['dry-run']) return;
-        if (plan.max_cost === null && body.max_cost_usd === undefined)
+        if (plan.max_cost_usd === null && body.max_cost_usd === undefined)
             throw new Error(
                 'Cloud evals require a cost cap; set max_cost in evals/eval.yml or pass --max-cost <USD>'
             );
@@ -120,7 +120,7 @@ export class EvalCloudCommand {
                 }
             );
             this.output.text(
-                `${CloudEvalPlanning.clean(restored.path)}\nLeft out: ${restored.omitted?.map((path) => CloudEvalPlanning.clean(path)).join(', ') ?? 'not reported by workbenches.dev'}`
+                `${CloudEvalPlanning.clean(restored.path)}\nLeft out: ${restored.omitted.map((path) => CloudEvalPlanning.clean(path)).join(', ') || 'nothing'}`
             );
         } else if (operation === 'show' || operation === 'cancel') {
             const evaluation =
@@ -157,26 +157,24 @@ export class EvalCloudCommand {
                 const rows = await new CloudEvalAttempts(this.client, this.evals).list(
                     evaluation.id
                 );
-                const attempts = rows.flatMap<EvalV2ReportDocument['attempts'][number]>(
-                    (row) =>
-                        row.result
-                            ? [row.result]
-                            : row.status === 'broken' ||
-                                row.status === 'ungraded' ||
-                                row.status === 'not_run'
-                              ? [
-                                    {
-                                        case: row.case,
-                                        setup: row.setup,
-                                        number: row.trial,
-                                        tries: 0,
-                                        status: row.status,
-                                        reason: row.reason,
-                                        steps: [],
-                                    },
-                                ]
-                              : []
-                );
+                const attempts = rows
+                    .filter(({ status }) =>
+                        ['graded', 'ungraded', 'broken', 'not_run'].includes(status)
+                    )
+                    .map(
+                        (row): EvalV2ReportAttempt => ({
+                            case: row.case,
+                            setup: row.setup,
+                            number: row.trial,
+                            status: row.status,
+                            reason: row.reason,
+                            steps: row.steps.map((step, index) =>
+                                index === row.steps.length - 1
+                                    ? { ...step, files: row.files }
+                                    : step
+                            ),
+                        })
+                    );
                 const selection = {
                     ...(args.case ? { case: args.case } : {}),
                     ...(args.setup ? { setup: args.setup } : {}),

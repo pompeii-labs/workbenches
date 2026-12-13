@@ -18,11 +18,13 @@ export class CloudEvalFiles {
     async open(
         id: string,
         options: { case?: string; setup?: string; trial?: number; to?: string }
-    ): Promise<{ path: string; omitted: string[] | null }> {
+    ): Promise<{ path: string; omitted: string[] }> {
         const evaluation = await this.evals.read(id);
         const entry =
             options.case ??
-            (evaluation.plan.cases.length === 1 ? evaluation.plan.cases[0] : undefined);
+            (evaluation.plan.cases.length === 1
+                ? evaluation.plan.cases[0]?.name
+                : undefined);
         const setup =
             options.setup ??
             (evaluation.plan.setups.length === 1
@@ -89,7 +91,7 @@ export class CloudEvalFiles {
             const archive = join(temporary, 'work.gz');
             try {
                 const response = await fetch(url, {
-                    signal: AbortSignal.timeout(60_000),
+                    signal: AbortSignal.timeout(10 * 60_000),
                     redirect: 'error',
                 });
                 if (!response.ok || !response.body) throw new Error('Download failed');
@@ -123,7 +125,7 @@ export class CloudEvalFiles {
             }
             if (existing) await rmdir(target);
             await rename(restored, target);
-            return { path: target, omitted: null };
+            return { path: target, omitted: attempt.steps.at(-1)?.omitted ?? [] };
         } finally {
             await new EvalFolder(temporary).remove();
         }

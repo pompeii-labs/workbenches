@@ -108,7 +108,7 @@ export function cloudResult() {
                     transcript: _transcript,
                     tool_output: _output,
                     ...step
-                }) => ({ ...step, files: ['work'] })
+                }) => ({ ...step, files: ['work', 'judge_records'] })
             ),
         })),
     };
@@ -116,17 +116,69 @@ export function cloudResult() {
 export function plan() {
     return {
         spec: 2,
-        cases: ['example'],
+        workbench: { name: 'example/expert', version: '1.0.0' },
+        runtime: 'daytona',
+        cases: [
+            {
+                name: 'example',
+                digest,
+                start: { kind: 'empty' },
+                steps: [{ timeout_minutes: 30, judge: false }],
+            },
+        ],
         setups: [setup],
         baseline: null,
-        reason: null,
+        comparison_reason: null,
+        order: [{ case: 'example', setup: 'next', trial: 1 }],
         trials: 1,
         parallel: 1,
-        max_cost: 20,
-        runtime: 'docker',
-        agent_sessions: 1,
-        judge_sessions: 0,
+        max_cost_usd: 20,
+        counts: { attempts_per_setup: 1, agent_sessions: 1, judge_sessions: 0 },
+        sandbox_hours: 1,
         judge: null,
+    };
+}
+/** A listed attempt: its steps carry answers, its files are listed beside them. */
+export function listedAttempt() {
+    return {
+        id: attemptId,
+        case: 'example',
+        setup: 'next',
+        trial: 1,
+        status: 'graded',
+        retry_of: null,
+        reason: null,
+        agent_cost_usd: 0.1,
+        judge_cost_usd: 0,
+        result: {
+            steps: [
+                {
+                    answers: [
+                        {
+                            id: 'works',
+                            source: 'script',
+                            optional: false,
+                            pass: true,
+                            evidence: [],
+                        },
+                    ],
+                    problems: [],
+                    ended: 'completed',
+                    time_ms: 1000,
+                    tokens: {
+                        input: 1,
+                        output: 1,
+                        cache_read: 0,
+                        cache_write: 0,
+                        reasoning: 0,
+                        cost: 0.1,
+                    },
+                    rejected_permissions: 0,
+                    omitted: ['work/outside'],
+                },
+            ],
+        },
+        files: ['work', 'reply', 'judge_records', 'judge_records.1.2'],
     };
 }
 export function evaluation(status = 'completed') {
