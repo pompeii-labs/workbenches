@@ -4,6 +4,7 @@ import { YAML } from 'bun';
 import packageMetadata from '../../package.json' with { type: 'json' };
 import { EvalJudgeConnection } from '../evals/connection.js';
 import type { EvalDefinition } from '../evals/core/contracts.js';
+import { EvalCostGuard } from '../evals/core/costguard.js';
 import { WorkbenchError } from '../evals/core/error.js';
 import { EvalJudge } from '../evals/core/judge.js';
 import { EvalPlan } from '../evals/core/plan.js';
@@ -119,11 +120,12 @@ export class EvalV1Command {
                 }),
             };
             const judgeConnection = new EvalJudgeConnection(packages, dependencies);
+            const costGuard = new EvalCostGuard(selection.maxCost);
             const judge = definition.judge
-                ? new EvalJudge(judgeConnection, definition.judge.model)
+                ? new EvalJudge(judgeConnection, definition.judge.model, costGuard)
                 : undefined;
-            const host = new EvalHost(packages, dependencies, judge);
-            const suite = new EvalSuite(definition, host);
+            const host = new EvalHost(packages, dependencies, judge, costGuard);
+            const suite = new EvalSuite(definition, host, costGuard);
             const cases = suite.select(selection);
             if (args.calibrate && cases.some((entry) => !entry.reference))
                 throw new WorkbenchError(
@@ -243,7 +245,15 @@ export class EvalV1Command {
             };
             if (args.calibrate) {
                 const calibration = await suite.calibrate(selection);
-                const document = { id, pin, plan, calibration };
+                const document = {
+                    id,
+                    pin,
+                    plan,
+                    calibration,
+                    ...(costGuard.stopped
+                        ? { stopped_cost_unknown: true as const }
+                        : {}),
+                };
                 await store.write(id, document);
                 output.text(
                     args.json
@@ -258,6 +268,9 @@ export class EvalV1Command {
                     pin,
                     plan,
                     cap_reached: result.capReached,
+                    ...(result.stopped_cost_unknown
+                        ? { stopped_cost_unknown: true as const }
+                        : {}),
                     trials: result.trials,
                     summary: new EvalReport(result.trials, models).summarize(),
                 };

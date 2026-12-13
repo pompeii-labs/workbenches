@@ -1,10 +1,11 @@
-import { chmod, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { PreparedRuntime } from '../runtimes/contracts.js';
 import { TransferRules } from '../runtimes/staging/rules.js';
 import type { TarEntry } from '../runtimes/staging/tar.js';
 import { WorkbenchError } from './core/error.js';
+import { EvalFolder } from './folder.js';
 
 /** Owns the host copy handed from the stopped agent to a fresh grading workspace. */
 export class EvalFinishedWorkspace {
@@ -74,12 +75,6 @@ export class EvalFinishedWorkspace {
     }
 
     async cleanup(): Promise<void> {
-        if (this.directory)
-            await rm(this.directory, {
-                recursive: true,
-                force: true,
-                maxRetries: 4,
-                retryDelay: 200,
-            });
+        await new EvalFolder(this.directory).remove();
     }
 }

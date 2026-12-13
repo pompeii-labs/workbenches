@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { YAML } from 'bun';
@@ -13,6 +13,7 @@ import type { EvalArm, EvalCase } from './core/contracts.js';
 import { WorkbenchError } from './core/error.js';
 import { prepareJudge, preparePlain } from './core/package.js';
 import { EvalPlainImage } from './core/plainimage.js';
+import { EvalFolder } from './folder.js';
 import { EvalFormat } from './format.js';
 
 /** Freezes one package before a comparison; both arms derive from those bytes. */
@@ -328,7 +329,7 @@ export class EvalPackage {
     }
 
     async cleanup(): Promise<void> {
-        if (this.root) await rm(this.root, { recursive: true, force: true });
+        await new EvalFolder(this.root).remove();
     }
 
     private remap(destination: string): ResolvedWorkbench {

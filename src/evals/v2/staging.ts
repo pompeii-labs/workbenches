@@ -1,7 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { YAML } from 'bun';
 import { WorkbenchPackage } from '../../catalog/package.js';
 import { RunnerRegistry } from '../../runners/registry.js';
@@ -13,6 +12,7 @@ import { Workbench } from '../../workbench/workbench.js';
 import { WorkbenchError } from '../core/error.js';
 import type { EvalV2Package } from '../core/v2/packages.js';
 import { DiskEvalFiles } from '../files.js';
+import { EvalFolder } from '../folder.js';
 
 /** Owns every temporary package used by one plan, including partial failures. */
 export class EvalV2Staging {
@@ -86,23 +86,8 @@ export class EvalV2Staging {
         return Workbench.load(directory, this.runners);
     }
 
-    /** Removal can briefly fail with ENOTEMPTY after containers used these folders, so it retries. */
     async cleanup(): Promise<void> {
-        if (!this.root) return;
-        const directory = await this.root;
-        for (let attempt = 1; ; attempt++) {
-            try {
-                await rm(directory, { recursive: true, force: true });
-                return;
-            } catch (error) {
-                if (attempt === 5)
-                    throw new WorkbenchError(
-                        'EVAL_CLEANUP_FAILED',
-                        `Could not remove ${directory}: ${error instanceof Error ? error.message : String(error)}`
-                    );
-                await setTimeout(attempt * 200);
-            }
-        }
+        await new EvalFolder(await this.root).remove();
     }
 
     static async digest(source: EvalV2Package): Promise<string> {

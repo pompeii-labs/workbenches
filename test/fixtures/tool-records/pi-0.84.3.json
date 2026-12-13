@@ -1,0 +1,131 @@
+{
+    "versions": ["0.84.3", "1.5.0"],
+    "source": "@earendil-works/pi-coding-agent dist/core/extensions/types.d.ts ToolExecutionStartEvent, ToolExecutionEndEvent; dist/core/tools/truncate.d.ts",
+    "events": [
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "shell",
+            "toolName": "bash",
+            "args": { "command": "printf planted-secret-value" }
+        },
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "read",
+            "toolName": "read",
+            "args": { "path": "example.txt" }
+        },
+        {
+            "type": "tool_execution_update",
+            "toolCallId": "shell",
+            "toolName": "bash",
+            "args": { "command": "printf planted-secret-value" },
+            "partialResult": {
+                "content": [{ "type": "text", "text": "planted-" }],
+                "details": {}
+            }
+        },
+        {
+            "type": "tool_execution_update",
+            "toolCallId": "shell",
+            "toolName": "bash",
+            "args": { "command": "printf planted-secret-value" },
+            "partialResult": {
+                "content": [{ "type": "text", "text": "planted-secret-value" }],
+                "details": {}
+            }
+        },
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "read",
+            "toolName": "read",
+            "result": {
+                "content": [
+                    { "type": "text", "text": "file content: planted-secret-value" }
+                ],
+                "details": {}
+            },
+            "isError": false
+        },
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "shell",
+            "toolName": "bash",
+            "result": {
+                "content": [{ "type": "text", "text": "planted-secret-value" }],
+                "details": {
+                    "truncation": {
+                        "truncated": true,
+                        "truncatedBy": "bytes",
+                        "totalLines": 1,
+                        "totalBytes": 1000000,
+                        "outputLines": 1,
+                        "outputBytes": 50000,
+                        "maxLines": 2000,
+                        "maxBytes": 50000
+                    }
+                }
+            },
+            "isError": false
+        },
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "mcp",
+            "toolName": "mcp__files__read",
+            "args": { "path": "example.txt" }
+        },
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "mcp",
+            "toolName": "mcp__files__read",
+            "result": {
+                "content": [{ "type": "text", "text": "MCP file content" }],
+                "details": {}
+            },
+            "isError": false
+        },
+        {
+            "type": "auto_compaction_end",
+            "result": { "summary": "COMPACTION_NOT_RECORDED" },
+            "aborted": false,
+            "willRetry": false
+        },
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "edit",
+            "toolName": "edit",
+            "args": { "path": "example.txt", "oldText": "old", "newText": "new" }
+        },
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "edit",
+            "toolName": "edit",
+            "result": {
+                "content": [{ "type": "text", "text": "edited" }],
+                "details": {}
+            },
+            "isError": false
+        },
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "failure",
+            "toolName": "read",
+            "args": { "path": "missing.txt" }
+        },
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "failure",
+            "toolName": "read",
+            "result": {
+                "content": [{ "type": "text", "text": "File not found" }],
+                "details": {}
+            },
+            "isError": true
+        },
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "unfinished",
+            "toolName": "bash",
+            "args": { "command": "sleep 60" }
+        }
+    ]
+}

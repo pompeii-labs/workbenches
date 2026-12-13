@@ -20,11 +20,77 @@ import { Workbench } from '../workbench/workbench.js';
 import type { EvalCase } from './core/contracts.js';
 import type { JudgeInput } from './core/judge.js';
 import { EvalReport } from './core/report.js';
+import { EvalExecution } from './execution.js';
 import { EvalHost } from './host.js';
 import { EvalPackage } from './package.js';
 import { EvalRender } from './render.js';
 
 activateModelCatalogFixture();
+
+test('an eval execution keeps tool records only beside its portable transcript in memory', async () => {
+    const value = await fixture();
+    const runners = RunnerRegistry.standard();
+    const workbench = value.packages.arm('workbench');
+    const runner = runners.resolve(workbench.manifest.runner);
+    const prepare = runner.prepare.bind(runner);
+    const record = {
+        id: 'eval-tool',
+        name: 'read',
+        input: '{"path":"example.txt"}',
+        output: 'diagnostic file contents',
+        failed: false,
+    };
+    runner.prepare = async (...args) => {
+        const prepared = await prepare(...args);
+        prepared.startSession = async (_runtime, options) => ({
+            id: 'eval-native',
+            prompt: async () => {
+                await options.host.emit({
+                    type: 'tool.started',
+                    data: { id: record.id, name: record.name },
+                });
+                await options.host.recordTool?.(record);
+                await options.host.emit({
+                    type: 'tool.completed',
+                    data: { id: record.id, name: record.name, status: 'completed' },
+                });
+                return { reason: 'completed' };
+            },
+            cancelTurn: async () => {},
+            close: async () => {},
+        });
+        return prepared;
+    };
+    const workspace = join(value.root, 'record-workspace');
+    const baseline = join(value.root, 'record-baseline');
+    await mkdir(join(workspace, '.git'), { recursive: true });
+    await mkdir(baseline);
+    const execution = new EvalExecution(
+        workbench,
+        workspace,
+        {
+            home: value.root,
+            environment: {},
+            runners,
+            runtimes: { resolve: () => value.provider },
+        },
+        baseline
+    );
+    try {
+        await execution.prepare();
+        const result = await execution.run('read example.txt', 1);
+        expect(result.complete).toBe(true);
+        expect(execution.toolRecords).toEqual([record]);
+        expect(
+            execution.transcriptEvents.some((event) => event.type === 'tool.completed')
+        ).toBe(true);
+        expect(JSON.stringify(execution.transcriptEvents)).not.toContain(record.output);
+        expect(JSON.stringify(result)).not.toContain(record.output);
+    } finally {
+        await execution.cleanup();
+        await value.cleanup();
+    }
+});
 
 const digest = `sha256:${'a'.repeat(64)}`;
 

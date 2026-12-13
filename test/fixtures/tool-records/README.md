@@ -1,0 +1,10 @@
+# Native tool sequence fixtures
+
+These source-shaped replay sequences use synthetic commands, file contents, IDs, and timestamps. They make no model request. They are not captures of a new live run. The fixture metadata names the verified versions and the source of each shape.
+
+- OpenCode 1.18.22 and 1.18.26: `packages/schema/src/v1/session.ts`, `ToolPart`, `ToolStateRunning`, `ToolStateCompleted`, `ToolStateError`, and `Event.PartUpdated`. Shell exit and truncation metadata come from `packages/core/src/tool/bash.ts` and MCP truncation from `packages/opencode/src/session/tools.ts`.
+- OpenCode 2.2.2: `packages/schema/src/session-event.ts`, tool input, called, success, failed, and compaction events; `packages/schema/src/tool.ts`, text and file content; `packages/schema/src/event.ts`, event `created`; `packages/core/src/tool/plugin/shell.ts` and `packages/core/src/shell/result.ts`, shell exit and truncation metadata.
+- Claude Code 2.1.318: the matching `@anthropic-ai/claude-agent-sdk@0.3.318` package's `sdk.d.ts`, `SDKAssistantMessage`, `SDKUserMessage`, `agent_id`, and `timestamp`; `sdk-tools.d.ts`, `BashOutput`, read results, and per-tool durations. Existing stream captures under `test/fixtures/claude-code/` exercise the same assistant and user envelopes. `session_id` can name the parent session; child records use `agent_id`, never an inferred ID.
+- Pi 0.84.3 and 1.5.0: published `@earendil-works/pi-coding-agent` packages, `dist/core/extensions/types.d.ts`, `ToolExecutionStartEvent` and `ToolExecutionEndEvent`; `dist/core/tools/truncate.d.ts`, truncation metadata. Updates are cumulative partial results, so only the complete end result is recorded. Version 1.5.0 also reports optional `durationMs` and nested `parentToolCallId`, not a child-session ID.
+
+Each sequence covers shell and file calls, out-of-order completion, failure, calls after compaction, and an unfinished call. Child activity and permission-denied results appear only where a native interface exposes them. Live provider behavior, native tool execution, and native credential-store rotation still require live sessions and are not established by replay.

@@ -61,6 +61,7 @@ export {
     type RunnerSessionHost,
     type RunnerSessionProgress,
     type RunnerSessionStartOptions,
+    type RunnerToolRecord,
     type RunnerTurnResult,
     type VerifiedRunnerSurface,
 } from './session.js';

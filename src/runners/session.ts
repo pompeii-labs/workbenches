@@ -175,6 +175,8 @@ export function normalizeRunnerInput(input: RunnerInput): NormalizedRunnerInput 
 }
 
 export interface RunnerSessionHost {
+    /** Best-effort diagnostics, separate from portable events and never awaited. */
+    recordTool?(record: RunnerToolRecord): void | Promise<void>;
     emit(event: WorkbenchEventDraft): Promise<void>;
     requestPermission(
         request: RunnerPermissionRequest
@@ -186,6 +188,22 @@ export interface RunnerSessionHost {
      * pending promise settles as a rejection. An unknown or settled id is ignored.
      */
     withdrawRequest?(id: string): Promise<void>;
+}
+
+/** One finished native tool call. Text is redacted before being bounded. */
+export interface RunnerToolRecord {
+    id: string;
+    name: string;
+    input?: string;
+    output?: string;
+    failed: boolean;
+    exit_code?: number;
+    duration_ms?: number;
+    native_session_id?: string;
+    finished_at?: string;
+    runner_truncated?: boolean;
+    input_original_bytes?: number;
+    output_original_bytes?: number;
 }
 
 export interface RunnerSessionContext {

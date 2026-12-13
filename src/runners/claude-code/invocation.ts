@@ -27,6 +27,8 @@ export interface ClaudeCodeInvocationOptions {
     /** The native session to create, or with `resume`, to reopen. */
     session: { id: string; resume: boolean };
     maxTurns?: number | undefined;
+    /** Replies are also streamed as they arrive, which carries what OpenRouter charged. */
+    streamsReplies?: boolean | undefined;
     /** The credential store directory. Empty uses the person's normal Claude Code login. */
     secureStorageDirectory: string;
     /** Claude Code strips credentials from its subprocesses. It needs bubblewrap on Linux. */
@@ -54,6 +56,7 @@ export function buildClaudeCodeInvocation(
         'stream-json',
         '--verbose',
         '--replay-user-messages',
+        ...(options.streamsReplies ? ['--include-partial-messages'] : []),
         '--model',
         options.model,
         '--setting-sources',

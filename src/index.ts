@@ -177,6 +177,7 @@ export {
     type RunnerSessionStartOptions,
     type RunnerSignIn,
     type RunnerSummary,
+    type RunnerToolRecord,
     type RunnerTurnResult,
     type VerifiedRunnerSurface,
 } from './runners/index.js';

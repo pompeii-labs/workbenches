@@ -2,7 +2,11 @@ import { join } from 'node:path';
 import type { ResolvedRunnerConfiguration } from '../models/routing.js';
 import type { RunnerRegistry } from '../runners/registry.js';
 import type { PreparedRunner } from '../runners/runner.js';
-import { type RunnerSession, TRUNCATED_REASON } from '../runners/session.js';
+import {
+    type RunnerSession,
+    type RunnerToolRecord,
+    TRUNCATED_REASON,
+} from '../runners/session.js';
 import { RunEvents, type WorkbenchEvent } from '../runs/events.js';
 import { TRUNCATION_RECOVERY_PROMPT } from '../runs/interactive-run.js';
 import { ExecutionPreparation } from '../runs/preparation.js';
@@ -32,6 +36,7 @@ export class EvalExecution {
     private readonly events: RunEvents;
     private readonly reply = new EvalReply();
     readonly transcriptEvents: WorkbenchEvent[] = [];
+    readonly toolRecords: RunnerToolRecord[] = [];
     didWork = false;
     permissionRejections = 0;
     readonly rejectedPermissions = new Set<string>();
@@ -143,6 +148,9 @@ export class EvalExecution {
                     ? { authentication: this.prepared.authentication }
                     : {}),
                 host: {
+                    recordTool: (record) => {
+                        this.toolRecords.push(record);
+                    },
                     emit: async (event) => {
                         await this.events.emitDraft(event);
                     },

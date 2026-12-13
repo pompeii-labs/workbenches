@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { EvalDefinition } from './core/contracts.js';
+import { EvalCostGuard } from './core/costguard.js';
 import { EvalJudgeFailure } from './core/judgefailure.js';
 import type { EvalTrial } from './core/result.js';
 import { EvalSuite } from './core/suite.js';
@@ -42,6 +43,111 @@ const success: EvalTrial = {
     wall_time_ms: 10,
     final_response_length: 10,
 };
+
+test('unknown spending stops capped work, but uncapped and subscription work continue', async () => {
+    for (const capped of [false, true]) {
+        for (const unknown of [false, true]) {
+            const suite = new EvalSuite(definition, {
+                trial: async () => ({
+                    ...success,
+                    agent_cost: null,
+                    ...(unknown ? { cost_unknown: true as const } : {}),
+                }),
+                calibrate: async () => ({
+                    referencePassed: true,
+                    fixturePassed: false,
+                }),
+            });
+            const result = await suite.run(capped ? { maxCost: 10 } : {});
+            expect(result.trials).toHaveLength(capped && unknown ? 1 : 6);
+            expect(result.capReached).toBe(false);
+            expect(result.stopped_cost_unknown).toBe(
+                capped && unknown ? true : undefined
+            );
+        }
+    }
+});
+
+test('an unread pre-work charge prevents a paid infrastructure retry under a cap', async () => {
+    const result = await new EvalSuite(definition, {
+        trial: async () => ({
+            ...success,
+            agent_cost: null,
+            cost_unknown: true,
+            infra_failure: {
+                phase: 'runner',
+                before_work: true,
+                message: 'Unavailable',
+            },
+        }),
+        calibrate: async () => ({ referencePassed: true, fixturePassed: false }),
+    }).run({ maxCost: 10 });
+    expect(result.trials).toHaveLength(1);
+    expect(result.stopped_cost_unknown).toBe(true);
+});
+
+test('already running attempts finish after an unread cost stops new attempts', async () => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let calls = 0;
+    const result = new EvalSuite(definition, {
+        trial: async () => {
+            if (++calls === 1) {
+                await started.promise;
+                return { ...success, agent_cost: null, cost_unknown: true };
+            }
+            started.resolve();
+            await finish.promise;
+            return success;
+        },
+        calibrate: async () => ({ referencePassed: true, fixturePassed: false }),
+    }).run({ maxCost: 10, parallel: 2 });
+    await started.promise;
+    await Bun.sleep(0);
+    expect(calls).toBe(2);
+    finish.resolve();
+    const completed = await result;
+    expect(completed.trials).toHaveLength(2);
+    expect(completed.stopped_cost_unknown).toBe(true);
+});
+
+test('unknown calibration spending prevents further rubric calls under a cap', async () => {
+    const entry = definition.cases[0];
+    if (!entry) throw new Error('Missing case');
+    const judged = {
+        ...entry,
+        rubric: {
+            criteria: [{ id: 'clarity', weight: 1, description: 'Clear' }],
+            body: 'Reward clarity',
+        },
+    };
+    for (const failed of [false, true]) {
+        let calls = 0;
+        const guard = new EvalCostGuard(10);
+        const results = await new EvalSuite(
+            { ...definition, cases: [judged, { ...judged, name: 'second' }] },
+            {
+                trial: async () => success,
+                calibrate: async () => {
+                    calls++;
+                    if (failed) throw new EvalJudgeFailure(null, 10, 5, true);
+                    return {
+                        referencePassed: true,
+                        fixturePassed: false,
+                        referenceJudgeScore: 1,
+                        judgeCost: null,
+                        cost_unknown: true,
+                    };
+                },
+            },
+            guard
+        ).calibrate({ maxCost: 10 });
+        expect(calls).toBe(1);
+        expect(results[0]?.cost_unknown).toBe(true);
+        expect(results[1]?.infra_failure?.message).toContain('cost was unknown');
+        expect(guard.stopped).toBe(true);
+    }
+});
 
 test('runs three trials per arm, bounds parallelism, and stops new work at the cap', async () => {
     let active = 0;

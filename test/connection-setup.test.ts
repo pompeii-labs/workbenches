@@ -91,9 +91,22 @@ describe('native credential files', () => {
             new HostCredentialFiles(root).write('auth.json', '{"fixture":true}\n')
         ).rejects.toThrow();
         expect((await readdir(root)).toSorted()).toEqual(['auth.json']);
-        await expect(
-            new HostCredentialFiles(root).write('../auth.json', 'x')
-        ).rejects.toThrow('Invalid credential path');
+    });
+
+    test('accepts a hidden credential file but never a path out of the store', async () => {
+        const files = new HostCredentialFiles(
+            await temporary('workbench-native-path-')
+        );
+        expect(await files.read('claude/.credentials.json')).toBeUndefined();
+        for (const path of [
+            '../auth.json',
+            'claude/../../auth.json',
+            './auth.json',
+            '..',
+        ])
+            await expect(files.write(path, 'x')).rejects.toThrow(
+                'Invalid credential path'
+            );
     });
 
     test('leaves a credential file it cannot parse unchanged', async () => {
