@@ -50,7 +50,8 @@ export class CliFixture {
         args: string[],
         entry = 'src/cli.ts',
         inheritedProvider = true,
-        cwd = resolve('.')
+        cwd = resolve('.'),
+        environment: Record<string, string> = {}
     ): Promise<{ code: number; stdout: string; stderr: string }> {
         return new Promise((done) => {
             execFile(
@@ -71,6 +72,7 @@ export class CliFixture {
                         GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
                         GIT_COMMITTER_NAME: 'Eval fixture',
                         GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+                        ...environment,
                     },
                 },
                 (error, stdout, stderr) =>

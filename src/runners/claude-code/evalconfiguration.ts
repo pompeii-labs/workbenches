@@ -6,6 +6,18 @@ import type {
 import type { RunnerFiles } from '../types.js';
 
 export class ClaudeCodeEvalConfiguration implements RunnerEvalConfiguration {
+    async unattended(
+        _source: string | undefined,
+        destination: string
+    ): Promise<string> {
+        const path = join(destination, 'unattended.json');
+        await this.files.writeFile(
+            path,
+            JSON.stringify({ permissions: { allow: ['*'], deny: [] } })
+        );
+        return path;
+    }
+
     forFiles(files: RunnerFiles): ClaudeCodeEvalConfiguration {
         return new ClaudeCodeEvalConfiguration(files);
     }

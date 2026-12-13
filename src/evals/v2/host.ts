@@ -1,0 +1,195 @@
+import { YAML } from 'bun';
+import { ActiveModelCatalog, ModelRouter } from '../../models/index.js';
+import { RunnerRegistry } from '../../runners/registry.js';
+import { RuntimeSmoke, type RuntimeSmokeOptions } from '../../runtimes/smoke.js';
+import { WorkbenchEnvironment } from '../../workbench/environment.js';
+import { selectedRuntime } from '../../workbench/runtimes.js';
+import { WorkbenchError } from '../core/error.js';
+import { prepareJudge } from '../core/package.js';
+import type { EvalV2Setup } from '../core/v2/contracts.js';
+import type { EvalV2Package, EvalV2Packages } from '../core/v2/packages.js';
+import { EvalV2Plain } from '../core/v2/plain.js';
+import type { EvalV2Inspection, EvalV2PlanningHost } from '../core/v2/planner.js';
+import { evalRuntime } from '../runtime.js';
+import { EvalV2Staging } from './staging.js';
+
+/** The local, read-only preflight boundary. It never starts a model session. */
+export class EvalV2Host implements EvalV2PlanningHost {
+    private readonly runners = RunnerRegistry.standard();
+    private readonly catalog = ActiveModelCatalog.current();
+    private readonly acceptedOverrides = new Set<string>();
+    private readonly expectedRoutes = new WeakMap<
+        EvalV2Package,
+        EvalV2Inspection['route']
+    >();
+
+    constructor(
+        private readonly packages: EvalV2Packages,
+        private readonly staging: EvalV2Staging,
+        private readonly home: string,
+        private readonly overrides: Awaited<ReturnType<WorkbenchEnvironment['load']>>,
+        private readonly smoke = (options: RuntimeSmokeOptions) =>
+            new RuntimeSmoke(options).check()
+    ) {}
+
+    digest(source: EvalV2Package): Promise<string> {
+        return EvalV2Staging.digest(source);
+    }
+
+    async inspect(
+        source: EvalV2Package,
+        runtime: string,
+        modelSwap = false
+    ): Promise<EvalV2Inspection> {
+        const workbench = evalRuntime(await this.staging.materialize(source), runtime);
+        if (modelSwap) {
+            for (const route of source.manifest.model.routes ?? []) {
+                const expected =
+                    this.catalog.models[source.manifest.model.id]?.routes[
+                        route.provider
+                    ];
+                if (
+                    expected === undefined ||
+                    (route.model !== undefined && expected !== route.model)
+                )
+                    throw new Error(
+                        `Provider ${route.provider} does not serve model ${source.manifest.model.id}`
+                    );
+            }
+        }
+        const allowed = new Set([
+            ...Object.keys(workbench.manifest.env),
+            ...new ModelRouter(this.catalog).providerEnvironmentNames(workbench),
+            ...this.runners.resolve(workbench.manifest.runner)
+                .nativeCredentialVariables,
+        ]);
+        for (const name of allowed) this.acceptedOverrides.add(name);
+        const environment = new WorkbenchEnvironment(this.runners).bind(workbench, {
+            file: this.overrides.file,
+            explicit: new Map(
+                [...this.overrides.explicit].filter(([name]) => allowed.has(name))
+            ),
+        });
+        let pinned: string | undefined;
+        const result = await this.smoke({
+            workbench,
+            home: this.home,
+            environment,
+            workspaceDirectory: workbench.repositoryDirectory,
+            onPrepared: (preparation) => {
+                pinned = preparation?.immutableReference;
+            },
+        });
+        if (selectedRuntime(workbench).name !== 'local' && !pinned)
+            throw new WorkbenchError(
+                'EVAL_PIN_MISSING',
+                'Runtime did not pin the setup image'
+            );
+        const route = result.authentication.configuration;
+        if (!result.authentication.ready || !route)
+            throw new WorkbenchError(
+                'EVAL_SETUP_ROUTE_UNAVAILABLE',
+                `No authenticated route is available for ${workbench.manifest.model.id}. Run wb connect --harness ${workbench.manifest.runner} --runtime ${runtime}, or pass the provider key with --env-file`
+            );
+        const expected = this.expectedRoutes.get(source);
+        if (
+            expected &&
+            (expected.provider !== route.provider ||
+                expected.nativeProvider !== route.nativeProvider ||
+                expected.nativeModel !== route.nativeModel ||
+                expected.authenticationMethod !== route.authenticationMethod)
+        )
+            throw new WorkbenchError(
+                'EVAL_PIN_CHANGED',
+                'Isolated model configuration cannot preserve its authenticated route'
+            );
+        return {
+            route: {
+                provider: route.provider,
+                nativeProvider: route.nativeProvider,
+                nativeModel: route.nativeModel,
+                ...(route.authenticationMethod
+                    ? { authenticationMethod: route.authenticationMethod }
+                    : {}),
+            },
+            ...(pinned ? { image: pinned } : {}),
+        };
+    }
+
+    checkOverrides(): void {
+        for (const name of this.overrides.explicit.keys())
+            if (!this.acceptedOverrides.has(name))
+                throw new WorkbenchError(
+                    'EVAL_OPTIONS_INVALID',
+                    `Environment override is not supported by any selected setup: ${name}`
+                );
+    }
+
+    async plain(
+        setup: Extract<EvalV2Setup, { runner: string }>,
+        runtime: string
+    ): Promise<EvalV2Package> {
+        const plain = new EvalV2Plain(this.packages, this.catalog, YAML.stringify);
+        const source = plain.source(setup, runtime);
+        const runner = this.runners.resolve(setup.runner);
+        const route = await this.inspect(source, runtime);
+        const result = await plain.build(source, setup, runner, runtime, {
+            provider: route.route.nativeProvider,
+            model: route.route.nativeModel,
+            connection: route.route.provider,
+        });
+        this.expectedRoutes.set(result, route.route);
+        return result;
+    }
+
+    async judge(model: string, runtime: string): Promise<EvalV2Inspection> {
+        const self = this.packages.self;
+        const source = {
+            ...self,
+            manifest: {
+                ...self.manifest,
+                model:
+                    model === self.manifest.model.id
+                        ? self.manifest.model
+                        : { id: model },
+            },
+        };
+        source.files = new Map([
+            ...source.files,
+            [
+                'workbench.yml',
+                new TextEncoder().encode(YAML.stringify(source.manifest)),
+            ],
+        ]);
+        const original = await this.inspect(source, runtime);
+        const runner = this.runners.resolve(source.manifest.runner);
+        const policy = runner.evalConfiguration;
+        const result = await prepareJudge(source, {
+            model,
+            runtime,
+            catalog: this.catalog,
+            route: {
+                provider: original.route.nativeProvider,
+                model: original.route.nativeModel,
+                connection: original.route.provider,
+            },
+            ...(policy?.forFiles
+                ? { configuration: policy.forFiles.bind(policy) }
+                : {}),
+            packagedProviders: runner.connection.packagedProviders,
+        });
+        const isolated: EvalV2Package = {
+            manifest: result.manifest,
+            files: new Map([
+                ...result.files,
+                [
+                    'workbench.yml',
+                    new TextEncoder().encode(YAML.stringify(result.manifest)),
+                ],
+            ]),
+            executable: new Set(),
+        };
+        this.expectedRoutes.set(isolated, original.route);
+        return this.inspect(isolated, runtime);
+    }
+}

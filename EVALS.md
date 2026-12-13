@@ -2,9 +2,9 @@
 
 `wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol.
 
-## Spec 2 validation
+## Spec 2 planning
 
-`wb validate` also reads `evals/eval.yml` with `spec: 2`. This is a read-only authoring format: the engine checks package files but does not resolve releases, fetch repositories, build packages, run teams or attempts, or produce results. `wb eval` refuses it with `EVAL_VERSION_UNSUPPORTED`: this engine can validate spec 2 evals but not run them yet. `wb eval init` still scaffolds spec 1. Unknown eval spec numbers require upgrading `wb`.
+`wb validate` reads `evals/eval.yml` with `spec: 2` without resolving releases. `wb eval` freezes the package, resolves setups into complete packages, checks them, and prints a plan to stderr before confirmation. It then stops with `EVAL_VERSION_UNSUPPORTED`: this engine can plan spec 2 evals but not run them yet. No agent or judge session starts, case starting files are not prepared, and no results are written. With `--json`, stdout stays empty. `wb eval init` still scaffolds spec 1. Unknown eval spec numbers require upgrading `wb`.
 
 Spec 2 requires `eval.yml` and at least one `cases/<name>/case.yml`. Case and setup names are lowercase with hyphens. Shared starting folders live in `fixtures/<name>/`, hidden check files in the case folder or `shared/`, alternative instructions, skills and runner configuration in `variants/`, and whole alternative packages in `candidates/<name>/`. The old `train/`, `holdout/`, and `check-files/` layouts are refused. Eval files and folders cannot be symlinks or special files.
 
@@ -21,11 +21,31 @@ max_cost: 20
 judge: { model: openai/example }
 ```
 
-`setups` is optional and, when present, is a nonempty mapping. Omitting it leaves setup selection undecided, rather than inventing setups. `baseline` must name a declared setup. Trials and parallelism are positive integers, defaulting to 3 and 1; the optional cost cap is finite and nonnegative. `judge.model` is required if any check uses `judge`.
+`setups` is optional and, when present, is a nonempty mapping. `baseline` must name a declared setup and defaults to the first declared setup. Trials and parallelism are positive integers, defaulting to 3 and 1; the optional cost cap is finite and nonnegative. `judge.model` is required if any check uses `judge`.
 
 A Workbench setup uses `workbench: self`, `self@<full-semver>`, `org/name`, `org/name@<full-semver>`, or `./candidates/<name>`. Candidate manifests must parse. Optional swaps are `model: provider/model`, `instructions` (a `.md` or `.markdown` file), `skills` (the complete list, including an empty list), and `runner_config` (a file or folder). Paths are relative to `evals/`, must exist, and must be inside `variants/` or `candidates/`, because a swap becomes part of what the agent sees. Skill values containing `/` identify folders containing `SKILL.md`; other values name package skills. Skill names are checked for unversioned `self` and candidates, and deferred for remote or versioned packages. To change a package's runner or image, copy it into `candidates/` instead of overriding those keys.
 
 A plain setup requires a known `runner` and `model: provider/model`, with optional `runner_config` and a versioned platform base `image` matching that runner, using the same image rule as spec 1. Plain setups cannot have instructions or skills. Either setup kind may declare a nonempty `team` of Workbench members with the same swaps. Members cannot declare a nested team. Optional member names follow the lowercase-hyphen rule; otherwise the last component of the Workbench reference, excluding its version, supplies the name (`self` stays `self`). Names must be unique.
+
+### Setup resolution and preflight
+
+`self` uses the bytes frozen at the start, never later disk edits. `self@<version>` uses the saved alias's registry identity, or the default connected organization and manifest name for a local package. Without either identity, use `org/name@<version>`. Registry setups use the existing registry client and sign-ins. An unversioned reference selects the latest accessible release and records its exact version; a missing or inaccessible version is refused without disclosing private package visibility. Candidates use normal Workbench validation.
+
+Swaps replace only their named manifest field and promote their files from `evals/` into the runnable package. Other package files and manifest fields remain unchanged. `skills` replaces the complete list: a name keeps a declared source skill, and a path adds a folder. Missing names, duplicate resulting skill names, invalid packages, and unreachable model swaps fail before confirmation. Model swaps retain the package's locked routes rather than silently choosing other providers.
+
+When `setups` is omitted, compare `next` (`self`) with `last` (the latest release of the same registry Workbench), baseline `last`. When their package digests match, use the previous non-withdrawn release instead. The digest includes the manifest, including its version, but excludes `evals/`. If no differing release is available, or the registry identity is unknown, compare `next` with the same runner and model as `plain`, baseline `plain`. Registry lookup failures are errors, not evidence that no release exists. The plan explains its choice.
+
+Plain packages have empty instructions and no Workbench skills, tools, MCP servers, environment declarations or workspace requirements. Only machine memory and runtime machine class carry over. On the same runner, the existing `evalConfiguration` isolation retains model connectivity and permission rules, using the setup's own `runner_config` when supplied. Another runner requires its own configuration on local; full machine permissions are never implied. In Docker, another runner gets native unattended tool permissions. Its image is the setup's image or that runner's bare platform base image. Image overrides on local are refused.
+
+Before confirmation, every selected setup must declare the eval runtime, validate as a normal package, resolve an authenticated model route, satisfy required environment bindings, and have an available image. These checks use normal smoke preflight and may prepare Docker infrastructure, but never start a model session. All failing setups are reported together with their names and fixes. A judge route is checked only when selected cases contain judge checks. Teams are refused with `EVAL_TEAMS_UNSUPPORTED` and the setup name.
+
+Every built package excludes all `evals/` paths, including hidden case files, unselected candidates and variants. Leak lint checks instructions, skills and runner configuration for complete case prompt sentences of at least eight words, across all cases and steps. Spec 2 has no holdout split, so case names are not checked.
+
+`--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env`, `--env-file` and `--yes` work for spec 2. Repeat `--setup <name>` to select setups; the baseline is always included. `--vs`, `--no-compare` and `--split` are spec 1 only: use the setup mapping and `--setup` instead. `--calibrate` is spec 1 only for now. Temporary packages are removed on success and failure.
+
+The plan lists cases, each setup's origin and exact released version, swaps, runner, model, resolved route, image and digest, the baseline, attempts per setup, total agent runs, judge sessions, parallelism and cost cap. One judge session is planned per judged case or step per attempt, combining that step's judge checks. A built setup carries its package bytes and the same identity metadata for future result recording; no spec 2 results are emitted yet.
+
+### Cases
 
 ```yaml
 prompt: Add a speaker filter.
@@ -186,6 +206,8 @@ Schemas: [eval.yml](schemas/eval/v1/eval.schema.json), [case.yml](schemas/eval/v
 ## Embedding
 
 `@pompeii-labs/workbench/evals` exports the host-neutral eval core. It imports neither Node nor Bun. `EvalSet` accepts an `EvalFiles` read-only source (immediate child names, file kinds and modes, and bytes) and a YAML parser. It validates the definition, fixture selection, support bundles, and leak lint. `EvalFormat` exposes metadata validation alone, as used by package validation. Source paths use POSIX separators; the source must not follow symlinks when reporting file kinds.
+
+For spec 2, `EvalV2Files` reads a frozen file map, `EvalV2Packages` freezes and swaps package maps, `EvalV2Resolution` resolves references through an injected `EvalV2Registry`, and `EvalV2Plain` applies runner-declared configuration isolation. `EvalV2Planner` selects cases and setups and asks an injected `EvalV2PlanningHost` to check packages, routes and images and compute digests. Its returned setups carry frozen package maps and credential-free provenance records. The local implementation under `src/evals/v2/` owns registry access, temporary materialization and normal smoke preflight.
 
 `EvalPlan` resolves overrides, selects cases, exposes the lazy interleaved `jobs()` order and `jobCount`, and builds the recorded plan. Its `pin` contains the format and model identity; `EvalHostPin` describes the remaining fields the host must capture from its package, engine, runtime, and authenticated routes. `EvalSuite` schedules an injected trial host with the same cost cap and retry policy as the CLI.
 

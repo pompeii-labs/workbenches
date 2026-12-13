@@ -7,6 +7,19 @@ import type { RunnerFiles } from '../types.js';
 import { OpenCodeGlobalConfiguration } from './globalconfiguration.js';
 
 export class OpenCodeEvalConfiguration implements RunnerEvalConfiguration {
+    async unattended(source: string | undefined, destination: string): Promise<string> {
+        const value: unknown = source
+            ? JSON.parse(new TextDecoder().decode(await this.files.readFile(source)))
+            : {};
+        if (!record(value)) throw new Error('Invalid isolated runner configuration');
+        const path = join(destination, 'unattended.json');
+        await this.files.writeFile(
+            path,
+            JSON.stringify({ ...value, permission: 'allow' })
+        );
+        return path;
+    }
+
     forFiles(files: RunnerFiles): OpenCodeEvalConfiguration {
         return new OpenCodeEvalConfiguration(files);
     }

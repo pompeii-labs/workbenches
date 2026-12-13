@@ -41,6 +41,8 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 
 ## Author
 
+`wb eval <ALIAS> --yes` runs spec 1 evaluations. For spec 2 it resolves frozen setup packages, checks routes, environment and images, prints the plan to stderr, and stops with `EVAL_VERSION_UNSUPPORTED` without starting agent or judge sessions. Repeat `--setup NAME` to select spec 2 setups; the baseline remains included. Shared overrides are `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env` and `--env-file`. Spec 2 refuses spec 1's `--vs`, `--no-compare`, `--split` and `--calibrate`. With `--json`, an unsupported spec 2 eval writes nothing to stdout.
+
 | Command | What it does |
 | --- | --- |
 | `wb init <NAME> [--dir] [--runner] [--model] [--runtimes local,docker,e2b,daytona] [--image]` | Scaffold `.workbenches/<NAME>` as spec 1. |

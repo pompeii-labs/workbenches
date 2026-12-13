@@ -186,6 +186,11 @@ export type RunnerEvalConfigurationResult =
       };
 
 export interface RunnerEvalConfiguration {
+    /** Grants native tool access for a plain comparison on an isolated machine. */
+    unattended?(
+        source: string | undefined,
+        destination: string
+    ): Promise<string | undefined>;
     /** Binds the same isolation policy to another host's file source. */
     forFiles?(files: import('./types.js').RunnerFiles): RunnerEvalConfiguration;
     /** Whether this native release also loads the person's global config locally. */

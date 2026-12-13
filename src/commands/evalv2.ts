@@ -1,0 +1,119 @@
+import { confirm, isCancel } from '@clack/prompts';
+import { YAML } from 'bun';
+import { WorkbenchError } from '../evals/core/error.js';
+import { EvalV2Files } from '../evals/core/v2/files.js';
+import { EvalV2Format } from '../evals/core/v2/format.js';
+import { EvalV2Packages } from '../evals/core/v2/packages.js';
+import { EvalV2Planner } from '../evals/core/v2/planner.js';
+import { EvalV2Resolution } from '../evals/core/v2/resolution.js';
+import { evalRuntime } from '../evals/runtime.js';
+import { EvalV2Host } from '../evals/v2/host.js';
+import { EvalV2RegistryClient } from '../evals/v2/registry.js';
+import { EvalV2Render } from '../evals/v2/render.js';
+import { EvalV2Staging } from '../evals/v2/staging.js';
+import { RegistryAccountStore } from '../registry/account-store.js';
+import { RunnerRegistry } from '../runners/registry.js';
+import { WorkbenchEnvironment } from '../workbench/environment.js';
+import type { ResolvedWorkbenchReference } from '../workbench/resolver.js';
+import { selectedRuntime } from '../workbench/runtimes.js';
+import type { EvalCommandArguments } from './eval.js';
+import { repeated } from './evaloptions.js';
+import { CliPresenter } from './presenter.js';
+
+/** Owns spec 2 consent and the deliberate stop after the plan. */
+export class EvalV2Command {
+    async run(
+        args: EvalCommandArguments,
+        raw: string[],
+        home: string,
+        resolved: ResolvedWorkbenchReference
+    ): Promise<never> {
+        for (const flag of ['vs', 'no-compare', 'split', 'calibrate'])
+            if (
+                raw.some(
+                    (value) => value === `--${flag}` || value.startsWith(`--${flag}=`)
+                )
+            )
+                throw new WorkbenchError(
+                    'EVAL_OPTIONS_INVALID',
+                    flag === 'calibrate'
+                        ? '--calibrate is spec 1 only for now'
+                        : `--${flag} is spec 1 only; use setups in evals/eval.yml and --setup for spec 2`
+                );
+        const staging = new EvalV2Staging();
+        try {
+            const frozen = await staging.freeze(resolved.workbench);
+            const definition = await new EvalV2Format(
+                new EvalV2Files(frozen),
+                YAML.parse,
+                RunnerRegistry.standard()
+            ).load('');
+            if (!definition)
+                throw new WorkbenchError(
+                    'EVAL_CONFIG_MISSING',
+                    'This package has no evals/'
+                );
+            const packages = new EvalV2Packages(frozen, YAML.stringify, YAML.parse);
+            const registryName = resolved.registry
+                ? `${resolved.registry.publisher}/${resolved.registry.workbench}`
+                : resolved.source === 'local'
+                  ? await new RegistryAccountStore({ home })
+                        .current()
+                        .then((account) =>
+                            account
+                                ? `${account.slug}/${packages.self.manifest.name}`
+                                : undefined
+                        )
+                  : undefined;
+            const overrides = await new WorkbenchEnvironment().load({
+                rawArgs: raw,
+                ...(args['env-file'] ? { envFile: args['env-file'] } : {}),
+            });
+            const host = new EvalV2Host(packages, staging, home, overrides);
+            const runtime = selectedRuntime(
+                evalRuntime(
+                    { ...resolved.workbench, manifest: packages.self.manifest },
+                    args.runtime
+                )
+            ).name;
+            const plan = await new EvalV2Planner(
+                definition,
+                new EvalV2Resolution(
+                    packages,
+                    new EvalV2RegistryClient(home),
+                    EvalV2Staging.digest,
+                    registryName
+                ),
+                host
+            ).build(runtime, {
+                cases: repeated(raw, 'case'),
+                setups: repeated(raw, 'setup'),
+                ...(args.trials !== undefined ? { trials: Number(args.trials) } : {}),
+                ...(args.parallel !== undefined
+                    ? { parallel: Number(args.parallel) }
+                    : {}),
+                ...(args['max-cost'] !== undefined
+                    ? { maxCost: Number(args['max-cost']) }
+                    : {}),
+            });
+            new CliPresenter(args.json ? { color: false } : {}).message(
+                new EvalV2Render(plan).text(),
+                'info',
+                'stderr'
+            );
+            if (!args.yes) {
+                const accepted = await confirm({
+                    message: 'Confirm this evaluation plan?',
+                });
+                if (isCancel(accepted) || !accepted)
+                    throw new WorkbenchError('EVAL_CANCELLED', 'Evaluation cancelled');
+            }
+            throw new WorkbenchError(
+                'EVAL_VERSION_UNSUPPORTED',
+                'evals/eval.yml: spec: this engine can plan spec 2 evals but not run them yet'
+            );
+        } finally {
+            await staging.cleanup();
+        }
+    }
+}

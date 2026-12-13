@@ -6,6 +6,10 @@ import type {
 import type { RunnerFiles } from '../types.js';
 
 export class PiEvalConfiguration implements RunnerEvalConfiguration {
+    async unattended(source: string | undefined): Promise<string | undefined> {
+        return source;
+    }
+
     forFiles(files: RunnerFiles): PiEvalConfiguration {
         return new PiEvalConfiguration(files);
     }

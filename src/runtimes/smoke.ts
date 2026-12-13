@@ -14,7 +14,7 @@ import {
     withRuntime,
 } from '../workbench/runtimes.js';
 import { WorkbenchWorkspaces } from '../workbench/workspaces.js';
-import type { PreparedRuntime } from './contracts.js';
+import type { PreparedRuntime, RuntimePreparation } from './contracts.js';
 import { RuntimeRegistry } from './registry.js';
 
 export interface WorkbenchSmokeResult extends PreflightResult {
@@ -22,6 +22,8 @@ export interface WorkbenchSmokeResult extends PreflightResult {
 }
 
 export interface RuntimeSmokeOptions {
+    /** Observes checked infrastructure without starting a runner session. */
+    onPrepared?: (preparation: RuntimePreparation | undefined) => void;
     signal?: AbortSignal;
     run?: { id: string; scope: string };
     workbench: ResolvedWorkbench;
@@ -113,6 +115,7 @@ export class RuntimeSmoke {
             });
             this.options.signal?.throwIfAborted();
             const preflight = await runtime.preflight();
+            this.options.onPrepared?.(runtime.preparation);
             const authentication = await new ConnectionInspector({
                 workbench,
                 runtime,
