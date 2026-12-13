@@ -135,10 +135,10 @@ export class CloudEvals {
     }
 
     progress(value: CloudEval): string {
-        const progress = value.progress;
+        const { progress, plan } = value;
         const done =
             progress.graded + progress.ungraded + progress.broken + progress.not_run;
-        const total = done + progress.pending + progress.running + progress.grading;
+        const total = plan.cases.length * plan.setups.length * plan.trials;
         return `${done} of ${total} attempts done, ${value.cost_usd === null ? 'unknown cost' : `$${value.cost_usd.toFixed(4)}`}${value.cost_unknown ? ' (cost incomplete)' : ''}`;
     }
 
