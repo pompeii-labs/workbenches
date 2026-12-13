@@ -1,3 +1,4 @@
+import type { RuntimeCredentialFiles } from '../../runtimes/contracts.js';
 import type { RuntimeProcessHandle } from '../../types.js';
 import type { RunnerContext } from '../context/files.js';
 import type {
@@ -77,6 +78,7 @@ export interface PiSessionDependencies {
 }
 
 export interface PreparedPiSession {
+    credentials?: RuntimeCredentialFiles;
     context?: RunnerContext;
     configDirectory: string;
     spawn: NonNullable<PiSessionDependencies['spawn']>;

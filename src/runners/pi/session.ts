@@ -1,6 +1,7 @@
 import type { RunnerContext } from '../context/files.js';
 import { runtimeContext } from '../context/runtime.js';
 import { RunnerProcessExit } from '../exit.js';
+import { ToolRecords } from '../records.js';
 import type {
     RunnerInput,
     RunnerInputDelivery,
@@ -10,7 +11,7 @@ import type {
 } from '../session.js';
 import { normalizeRunnerInput } from '../session.js';
 import { StdinReplay } from '../stdin/progress.js';
-import type { PiSessionDependencies, SpawnedPi } from './adapter.js';
+import type { PiSessionDependencies, PreparedPiSession, SpawnedPi } from './adapter.js';
 import { PiEventAdapter } from './events.js';
 import { buildPiRpcInvocation } from './invocation.js';
 import type { PiProgress } from './progress.js';
@@ -37,8 +38,10 @@ interface ActiveTurn {
 
 export class PiRpcSession implements RunnerSession {
     private readonly replay: StdinReplay;
+    private readonly records: ToolRecords | undefined;
     private readonly saved: PiProgress | undefined;
     private readonly options: RunnerSessionStartOptions &
+        Pick<PreparedPiSession, 'credentials'> &
         Required<Omit<PiSessionDependencies, 'config'>> & {
             configuration: RunnerSessionStartOptions['configuration'];
             configDirectory: string;
@@ -61,6 +64,7 @@ export class PiRpcSession implements RunnerSession {
 
     constructor(
         options: RunnerSessionStartOptions &
+            Pick<PreparedPiSession, 'credentials'> &
             Required<Omit<PiSessionDependencies, 'config'>> & {
                 configuration: RunnerSessionStartOptions['configuration'];
                 configDirectory: string;
@@ -69,12 +73,16 @@ export class PiRpcSession implements RunnerSession {
             }
     ) {
         this.options = options;
+        this.records = ToolRecords.create(
+            options.host,
+            options.host.recordTool ? Object.values(options.environment) : []
+        );
         const saved = options.progress;
         if (saved && saved.runner !== 'pi') throw new Error('Expected Pi progress');
         const progress = saved as PiProgress | undefined;
         this.saved = progress;
         this.replay = new StdinReplay(options.host, progress, (command) => {
-            this.active = createActiveTurn(command);
+            this.active = createActiveTurn(command, this.records);
         });
         this.nativeSessionId = progress?.sessionId;
         this.sequence = progress?.sequence ?? 0;
@@ -119,6 +127,9 @@ export class PiRpcSession implements RunnerSession {
     }
 
     async start(): Promise<void> {
+        const credentials = this.options.credentials;
+        if (credentials)
+            await this.records?.loadSecrets(() => credentials.read('auth.json'));
         const invocation = buildPiRpcInvocation(
             this.options.workbench,
             this.options.environment,
@@ -194,7 +205,7 @@ export class PiRpcSession implements RunnerSession {
         if (this.failure) throw this.failure;
         if (this.active) throw new Error('runner session is already processing a turn');
         // The turn is named by the id of the prompt command that starts it.
-        const turn = createActiveTurn(this.nextCommandId());
+        const turn = createActiveTurn(this.nextCommandId(), this.records);
         this.replay.startTurn(turn.command);
         this.active = turn;
         try {
@@ -279,6 +290,7 @@ export class PiRpcSession implements RunnerSession {
     async close(): Promise<void> {
         if (this.closed) return;
         this.closed = true;
+        this.records?.clear();
         await this.requests.close();
         this.finishActive('cancelled');
         this.responses.rejectAll(new Error('runner session is closed'));
@@ -352,7 +364,10 @@ export class PiRpcSession implements RunnerSession {
         }
         const active = this.active;
         if (!active || active.settled) return;
-        const result = active.adapter.consume(event);
+        const result = active.adapter.consume(
+            event,
+            !this.replay.silent && !active.cancellationRequested
+        );
         for (const draft of result.events) {
             if (draft.type !== 'turn.completed') await this.replay.host.emit(draft);
         }
@@ -400,6 +415,7 @@ export class PiRpcSession implements RunnerSession {
         const active = this.active;
         if (!active || active.settled) return;
         active.settled = true;
+        this.records?.clear();
         this.replay.endTurn(active.command);
         active.resolve({ reason });
     }
@@ -408,6 +424,7 @@ export class PiRpcSession implements RunnerSession {
         const active = this.active;
         if (!active || active.settled) return;
         active.settled = true;
+        this.records?.clear();
         if (completed) this.replay.endTurn(active.command);
         active.reject(error);
     }
@@ -421,7 +438,7 @@ export class PiRpcSession implements RunnerSession {
     }
 }
 
-function createActiveTurn(command: string): ActiveTurn {
+function createActiveTurn(command: string, records?: ToolRecords): ActiveTurn {
     let resolve!: (result: RunnerTurnResult) => void;
     let reject!: (error: Error) => void;
     const promise = new Promise<RunnerTurnResult>((accepted, rejected) => {
@@ -431,7 +448,7 @@ function createActiveTurn(command: string): ActiveTurn {
     void promise.catch(() => {});
     return {
         command,
-        adapter: new PiEventAdapter(),
+        adapter: new PiEventAdapter(records),
         promise,
         resolve,
         reject,

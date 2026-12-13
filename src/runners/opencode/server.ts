@@ -55,6 +55,7 @@ export interface OpenCodeServerOptions {
     fetch: OpenCodeFetch;
     password: () => string;
     startupTimeoutMs: number;
+    toolDiagnostics?: boolean;
     /** Aborted when the server closes. A host or test may keep it to observe the server. */
     abort?: AbortController;
 }
@@ -88,13 +89,14 @@ export class OpenCodeServer {
     private streamActivity = 0;
     private v2 = false;
     private release: string | undefined;
-    private readonly v2Events = new OpenCodeV2Events();
+    private readonly v2Events: OpenCodeV2Events;
     private mcpStatus = Promise.withResolvers<void>();
     private readonly oauthMethods = new Map<string, string[]>();
     private readonly oauthAttempts = new Map<string, string>();
 
     constructor(options: OpenCodeServerOptions) {
         this.options = options;
+        this.v2Events = new OpenCodeV2Events(options.toolDiagnostics);
         this.abort = options.abort ?? new AbortController();
     }
 

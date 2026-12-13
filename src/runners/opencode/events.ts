@@ -1,4 +1,5 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
+import type { ToolRecords } from '../records.js';
 import { completionReason } from '../session.js';
 import { describeTool, planFromTodos } from '../tool.js';
 import { record, string } from './json.js';
@@ -24,6 +25,11 @@ export class OpenCodeEventAdapter {
     private sessionId: string | undefined;
     private completionReason: string | undefined;
     private failureMessage: string | undefined;
+
+    constructor(
+        private readonly records?: ToolRecords,
+        private readonly nativeSessionId?: string
+    ) {}
 
     /** The tool calls and usage steps reported so far, by native id. */
     progress(): OpenCodeAdapterProgress {
@@ -52,7 +58,7 @@ export class OpenCodeEventAdapter {
         this.failureMessage = undefined;
     }
 
-    consume(value: unknown): OpenCodeAdapterResult {
+    consume(value: unknown, recordTools = true): OpenCodeAdapterResult {
         const event = record(value);
         if (!event) return this.native('malformed');
         const sessionId = string(event.sessionID);
@@ -62,7 +68,7 @@ export class OpenCodeEventAdapter {
 
         if (type === 'step_start') return this.result([]);
         if (type === 'text') return this.text(event);
-        if (type === 'tool_use') return this.tool(event);
+        if (type === 'tool_use') return this.tool(event, recordTools);
         if (type === 'step_finish') return this.stepFinish(event);
         if (type === 'error') {
             this.failureMessage ??= safeRunnerError(event);
@@ -100,7 +106,10 @@ export class OpenCodeEventAdapter {
         );
     }
 
-    private tool(event: Record<string, unknown>): OpenCodeAdapterResult {
+    private tool(
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): OpenCodeAdapterResult {
         const part = record(event.part);
         const state = record(part?.state);
         const id = string(part?.callID) ?? string(part?.id) ?? 'unknown';
@@ -128,6 +137,52 @@ export class OpenCodeEventAdapter {
         ) {
             this.completedTools.add(id);
             const failure = status === 'completed' ? undefined : safeToolFailure(state);
+            if (recordTools && this.records) {
+                const diagnostic = record(part?.diagnostic);
+                const metadata =
+                    record(diagnostic?.metadata) ?? record(state?.metadata);
+                const time = record(diagnostic?.time) ?? record(state?.time);
+                const end = number(time?.end);
+                const start = number(time?.start);
+                const exit = number(metadata?.exit);
+                const output =
+                    state?.output !== undefined && state?.error !== undefined
+                        ? { content: state.output, error: state.error }
+                        : (state?.output ?? state?.error);
+                if (
+                    metadata?.interrupted !== true &&
+                    record(state?.error)?.type !== 'aborted'
+                )
+                    this.records.complete({
+                        id: this.nativeSessionId ? `${this.nativeSessionId}:${id}` : id,
+                        name,
+                        failed: status !== 'completed',
+                        input: state?.input,
+                        ...(output !== undefined
+                            ? {
+                                  output: state?.attachments
+                                      ? {
+                                            content: output,
+                                            attachments: state.attachments,
+                                        }
+                                      : output,
+                              }
+                            : {}),
+                        ...(exit !== undefined ? { exit_code: exit } : {}),
+                        ...(start !== undefined && end !== undefined && end >= start
+                            ? { duration_ms: end - start }
+                            : {}),
+                        ...(end !== undefined
+                            ? { finished_at: new Date(end).toISOString() }
+                            : {}),
+                        ...(this.nativeSessionId
+                            ? { native_session_id: this.nativeSessionId }
+                            : {}),
+                        ...(metadata?.truncated === true
+                            ? { runner_truncated: true }
+                            : {}),
+                    });
+            }
             events.push({
                 type: 'tool.completed',
                 data: {

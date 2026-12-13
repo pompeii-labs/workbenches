@@ -108,7 +108,12 @@ export class OpenCodeEventRouter {
                 state.active &&
                 (await this.children.owns(sessionId))
             ) {
-                const drafts = this.children.consume(type, properties, sessionId);
+                const drafts = this.children.consume(
+                    type,
+                    properties,
+                    sessionId,
+                    !state.active.cancelRequested
+                );
                 for (const draft of drafts) await this.host.emit(draft);
             }
             return;
@@ -186,7 +191,12 @@ export class OpenCodeEventRouter {
             });
             return;
         }
-        await this.emitted.part(active, record(properties.part), sessionId);
+        await this.emitted.part(
+            active,
+            record(properties.part),
+            sessionId,
+            !active.cancelRequested
+        );
     }
 
     /** Emits what the transcript holds of a turn's answers past what was already emitted. */

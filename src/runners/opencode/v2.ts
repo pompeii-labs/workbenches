@@ -56,6 +56,8 @@ export class OpenCodeV2Events {
     readonly permissions = new Map<string, string>();
     readonly forms = new Map<string, Record<string, unknown>>();
 
+    constructor(private readonly toolDiagnostics = false) {}
+
     seed(messages: Record<string, unknown>[], sessionID: string) {
         for (const message of messages) {
             if (message.type === 'user') this.inputs.set(sessionID, String(message.id));
@@ -207,6 +209,22 @@ export class OpenCodeV2Events {
             );
             if (!tool) return [];
             const previous = record(tool.state);
+            if (this.toolDiagnostics) {
+                const previousDiagnostic = record(tool.diagnostic);
+                const previousTime = record(previousDiagnostic?.time);
+                tool.diagnostic = {
+                    metadata: data.metadata,
+                    time: {
+                        start:
+                            type === 'session.tool.called'
+                                ? event?.created
+                                : previousTime?.start,
+                        ...(type !== 'session.tool.called'
+                            ? { end: event?.created }
+                            : {}),
+                    },
+                };
+            }
             tool.state = {
                 ...previous,
                 status:

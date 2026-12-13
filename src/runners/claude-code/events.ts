@@ -1,4 +1,5 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
+import type { ToolRecords } from '../records.js';
 import type { RunnerEventNormalizer, RunnerSummary } from '../runner.js';
 import { completionReason } from '../session.js';
 import { describeTool, type ToolDescription } from '../tool.js';
@@ -63,7 +64,9 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
     private failure: string | undefined;
 
     /** `cost` turns the session's cumulative total into per-turn costs. */
-    constructor(options: { cost?: ClaudeCodeCost } = {}) {
+    constructor(
+        private readonly options: { cost?: ClaudeCodeCost; records?: ToolRecords } = {}
+    ) {
         this.cost = options.cost ?? ClaudeCodeCost.fresh();
     }
 
@@ -74,14 +77,14 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         this.failure = undefined;
     }
 
-    consume(value: unknown, reply = true): ClaudeCodeEventResult {
+    consume(value: unknown, reply = true, recordTools = true): ClaudeCodeEventResult {
         const event = record(value);
         if (!event) return marker('malformed');
         const type = string(event.type);
         if (!type) return marker('unknown');
         if (QUIET_TYPES.has(type)) return { events: [] };
-        if (type === 'assistant') return this.assistant(event, reply);
-        if (type === 'user') return this.user(event);
+        if (type === 'assistant') return this.assistant(event, reply, recordTools);
+        if (type === 'user') return this.user(event, recordTools);
         if (type === 'result') return this.result(event, reply);
         if (type === 'system') {
             const subtype = string(event.subtype) ?? 'unknown';
@@ -119,7 +122,8 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
 
     private assistant(
         event: Record<string, unknown>,
-        reply: boolean
+        reply: boolean,
+        recordTools: boolean
     ): ClaudeCodeEventResult {
         const message = record(event.message);
         const main = !string(event.parent_tool_use_id);
@@ -142,41 +146,92 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
                 this.finalText += text;
                 events.push({ type: 'output.text', data: { id: this.outputId, text } });
             } else if (kind === 'tool_use') {
-                events.push(...this.toolStarted(block));
+                events.push(...this.toolStarted(block, recordTools));
             }
         }
         return { events };
     }
 
-    private user(event: Record<string, unknown>): ClaudeCodeEventResult {
+    private user(
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): ClaudeCodeEventResult {
         const events: WorkbenchEventDraft[] = [];
         for (const block of blocks(record(event.message)?.content)) {
             if (string(block.type) === 'tool_result') {
-                events.push(...this.toolCompleted(block));
+                events.push(...this.toolCompleted(block, event, recordTools));
             }
         }
         return { events };
     }
 
-    private toolStarted(block: Record<string, unknown>): WorkbenchEventDraft[] {
+    private toolStarted(
+        block: Record<string, unknown>,
+        recordTools: boolean
+    ): WorkbenchEventDraft[] {
         const id = string(block.id);
         if (!id || this.tools.has(id)) return [];
         const name = string(block.name) ?? 'tool';
         const input = toolInput(record(block.input));
         const description = describeTool(name, input, undefined);
         this.tools.set(id, { name, description, target: string(input?.filePath) });
+        if (recordTools) this.options.records?.start(id, block.input);
         return [{ type: 'tool.started', data: { id, name, ...description } }];
     }
 
-    private toolCompleted(block: Record<string, unknown>): WorkbenchEventDraft[] {
+    private toolCompleted(
+        block: Record<string, unknown>,
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): WorkbenchEventDraft[] {
         const id = string(block.tool_use_id);
-        if (!id || this.completedTools.has(id)) return [];
-        this.completedTools.add(id);
+        if (!id) return [];
         const tool = this.tools.get(id);
         const name = tool?.name ?? 'tool';
         const description =
             tool?.description ?? describeTool(name, undefined, undefined);
         const failed = block.is_error === true;
+        const result = record(event.tool_use_result);
+        if (
+            recordTools &&
+            this.options.records &&
+            tool &&
+            result?.detachedToolCall !== true
+        ) {
+            const child = string(event.agent_id);
+            const finished = string(event.timestamp);
+            const seconds = number(result?.durationSeconds);
+            const duration =
+                number(result?.durationMs) ??
+                number(result?.totalDurationMs) ??
+                (seconds !== undefined ? seconds * 1000 : undefined);
+            this.options.records.complete({
+                id,
+                name,
+                failed,
+                ...(block.content !== undefined || event.tool_use_result !== undefined
+                    ? {
+                          output:
+                              event.tool_use_result !== undefined
+                                  ? {
+                                        content: block.content,
+                                        result: event.tool_use_result,
+                                    }
+                                  : block.content,
+                      }
+                    : {}),
+                ...(child ? { native_session_id: child } : {}),
+                ...(finished ? { finished_at: finished } : {}),
+                ...(duration !== undefined ? { duration_ms: duration } : {}),
+                ...(result?.truncated === true ||
+                result?.truncatedByTokenCap === true ||
+                number(result?.persistedOutputSize) !== undefined
+                    ? { runner_truncated: true }
+                    : {}),
+            });
+        }
+        if (this.completedTools.has(id)) return [];
+        this.completedTools.add(id);
         const events: WorkbenchEventDraft[] = [];
         if (!tool) {
             events.push({ type: 'tool.started', data: { id, name, ...description } });

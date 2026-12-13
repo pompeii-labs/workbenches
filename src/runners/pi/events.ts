@@ -1,4 +1,5 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
+import type { ToolRecords } from '../records.js';
 import { completionReason } from '../session.js';
 import { describeTool, type ToolDescription } from '../tool.js';
 
@@ -21,7 +22,9 @@ export class PiEventAdapter {
     private failureMessage: string | undefined;
     private outputId: string | undefined;
 
-    consume(value: unknown): PiAdapterResult {
+    constructor(private readonly records?: ToolRecords) {}
+
+    consume(value: unknown, recordTools = true): PiAdapterResult {
         const event = record(value);
         if (!event) return this.native('malformed');
         const type = string(event.type);
@@ -34,9 +37,9 @@ export class PiEventAdapter {
         if (type === 'message_start') return this.messageStart(event);
         if (type === 'message_update') return this.messageUpdate(event);
         if (type === 'message_end') return this.messageEnd(event);
-        if (type === 'tool_execution_start') return this.toolStart(event);
+        if (type === 'tool_execution_start') return this.toolStart(event, recordTools);
         if (type === 'tool_execution_update') return this.result([]);
-        if (type === 'tool_execution_end') return this.toolEnd(event);
+        if (type === 'tool_execution_end') return this.toolEnd(event, recordTools);
         if (type === 'turn_end') {
             this.turnCompleted = true;
             this.completionReason = messageReason(record(event.message)) ?? 'completed';
@@ -119,13 +122,17 @@ export class PiEventAdapter {
         return result;
     }
 
-    private toolStart(event: Record<string, unknown>): PiAdapterResult {
+    private toolStart(
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): PiAdapterResult {
         const id = string(event.toolCallId) ?? 'unknown';
         if (this.startedTools.has(id)) return this.result([]);
         this.startedTools.add(id);
         const name = string(event.toolName) ?? 'tool';
         const description = describeTool(name, record(event.args), undefined);
         this.tools.set(id, { name, description });
+        if (recordTools) this.records?.start(id, event.args);
         return this.result([
             {
                 type: 'tool.started',
@@ -134,7 +141,10 @@ export class PiEventAdapter {
         ]);
     }
 
-    private toolEnd(event: Record<string, unknown>): PiAdapterResult {
+    private toolEnd(
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): PiAdapterResult {
         const id = string(event.toolCallId) ?? 'unknown';
         const started = this.tools.get(id);
         const name = string(event.toolName) ?? started?.name ?? 'tool';
@@ -154,6 +164,21 @@ export class PiEventAdapter {
         if (!this.completedTools.has(id)) {
             this.completedTools.add(id);
             const failed = event.isError === true;
+            if (recordTools && this.records) {
+                const result = record(event.result);
+                const truncation = record(record(result?.details)?.truncation);
+                const duration = number(event.durationMs);
+                this.records.complete({
+                    id,
+                    name,
+                    failed,
+                    ...(event.result !== undefined ? { output: event.result } : {}),
+                    ...(truncation?.truncated === true
+                        ? { runner_truncated: true }
+                        : {}),
+                    ...(duration !== undefined ? { duration_ms: duration } : {}),
+                });
+            }
             events.push({
                 type: 'tool.completed',
                 data: {

@@ -1,0 +1,219 @@
+{
+    "versions": ["1.18.22", "1.18.26"],
+    "source": "packages/schema/src/v1/session.ts: ToolPart and Event.PartUpdated",
+    "events": [
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 100,
+                "part": {
+                    "id": "prt_shell",
+                    "messageID": "msg_1",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "shell",
+                    "tool": "bash",
+                    "state": {
+                        "status": "running",
+                        "input": { "command": "printf planted-secret-value" },
+                        "time": { "start": 100 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 101,
+                "part": {
+                    "id": "prt_read",
+                    "messageID": "msg_1",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "read",
+                    "tool": "read",
+                    "state": {
+                        "status": "running",
+                        "input": { "filePath": "example.txt" },
+                        "time": { "start": 101 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 110,
+                "part": {
+                    "id": "prt_read",
+                    "messageID": "msg_1",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "read",
+                    "tool": "read",
+                    "state": {
+                        "status": "completed",
+                        "input": { "filePath": "example.txt" },
+                        "output": "file content: planted-secret-value",
+                        "title": "example.txt",
+                        "metadata": {},
+                        "time": { "start": 101, "end": 110 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 120,
+                "part": {
+                    "id": "prt_shell",
+                    "messageID": "msg_1",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "shell",
+                    "tool": "bash",
+                    "state": {
+                        "status": "completed",
+                        "input": { "command": "printf planted-secret-value" },
+                        "output": "planted-secret-value",
+                        "title": "shell",
+                        "metadata": { "exit": 0, "truncated": true },
+                        "time": { "start": 100, "end": 120 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 130,
+                "part": {
+                    "id": "prt_denied",
+                    "messageID": "msg_1",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "denied",
+                    "tool": "bash",
+                    "state": {
+                        "status": "error",
+                        "input": { "command": "exit 1" },
+                        "error": "Permission rejected",
+                        "time": { "start": 125, "end": 130 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_child",
+                "time": 140,
+                "part": {
+                    "id": "prt_mcp",
+                    "messageID": "msg_child",
+                    "sessionID": "ses_child",
+                    "type": "tool",
+                    "callID": "mcp",
+                    "tool": "mcp__files__read",
+                    "state": {
+                        "status": "completed",
+                        "input": { "path": "example.txt" },
+                        "output": "child file content",
+                        "title": "read",
+                        "metadata": {},
+                        "time": { "start": 135, "end": 140 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 141,
+                "part": {
+                    "id": "prt_compaction",
+                    "messageID": "msg_compaction",
+                    "sessionID": "ses_root",
+                    "type": "compaction",
+                    "auto": true
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 150,
+                "part": {
+                    "id": "prt_edit",
+                    "messageID": "msg_2",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "edit",
+                    "tool": "edit",
+                    "state": {
+                        "status": "completed",
+                        "input": {
+                            "filePath": "example.txt",
+                            "oldString": "old",
+                            "newString": "new"
+                        },
+                        "output": "edited",
+                        "title": "edit",
+                        "metadata": {},
+                        "time": { "start": 145, "end": 150 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 155,
+                "part": {
+                    "id": "prt_failure",
+                    "messageID": "msg_2",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "failure",
+                    "tool": "read",
+                    "state": {
+                        "status": "error",
+                        "input": { "filePath": "missing.txt" },
+                        "error": "File not found",
+                        "time": { "start": 151, "end": 155 }
+                    }
+                }
+            }
+        },
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "ses_root",
+                "time": 160,
+                "part": {
+                    "id": "prt_unfinished",
+                    "messageID": "msg_2",
+                    "sessionID": "ses_root",
+                    "type": "tool",
+                    "callID": "unfinished",
+                    "tool": "bash",
+                    "state": {
+                        "status": "running",
+                        "input": { "command": "sleep 60" },
+                        "time": { "start": 160 }
+                    }
+                }
+            }
+        },
+        { "type": "session.interrupted", "properties": { "sessionID": "ses_root" } }
+    ]
+}

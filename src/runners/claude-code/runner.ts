@@ -357,6 +357,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             settings: access.settings,
             additionalDirectories: access.directories,
             routeEnvironment: route.environment,
+            credentials: target.credentials,
             openRouterKey: route.openRouterKey,
             secureStorageDirectory: route.secureStorageDirectory,
             scrubSubprocessEnvironment: this.#scrubs(target),

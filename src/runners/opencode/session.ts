@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { RuntimeCredentialFiles } from '../../runtimes/contracts.js';
 import type { RunnerContext } from '../context/files.js';
 import { runtimeContext } from '../context/runtime.js';
+import { ToolRecords } from '../records.js';
 import type {
     RunnerInput,
     RunnerInputDelivery,
@@ -56,10 +57,15 @@ export class OpenCodeServerSession implements RunnerSession {
     private readonly recovery: TurnRecovery;
     private readonly watchdog: StreamWatchdog;
     private credentials: OpenCodeV2Credentials | undefined;
+    private readonly records: ToolRecords | undefined;
 
     constructor(options: OpenCodeServerSessionOptions) {
         this.options = options;
-        this.emitted = new TurnProgress(options.host);
+        this.records = ToolRecords.create(
+            options.host,
+            options.host.recordTool ? Object.values(options.environment) : []
+        );
+        this.emitted = new TurnProgress(options.host, this.records);
         // Put refreshed attempt facts beside the first resumed user input.
         this.runtimeReminder =
             options.context && options.session?.nativeSessionId
@@ -75,8 +81,13 @@ export class OpenCodeServerSession implements RunnerSession {
             fetch: options.fetch,
             password: options.password,
             startupTimeoutMs: options.startupTimeoutMs,
+            toolDiagnostics: Boolean(this.records),
         });
-        const children = new OpenCodeChildren(this.server, () => this.state.sessionId);
+        const children = new OpenCodeChildren(
+            this.server,
+            () => this.state.sessionId,
+            this.records
+        );
         this.router = new OpenCodeEventRouter(
             this.server,
             options.host,
@@ -107,9 +118,15 @@ export class OpenCodeServerSession implements RunnerSession {
     }
 
     async start(): Promise<void> {
+        const credentials = this.options.credentials;
+        if (credentials)
+            await this.records?.loadSecrets(() =>
+                credentials.read('opencode/auth.json')
+            );
         await this.server.start(
-            (password, binding) =>
-                buildOpenCodeServerInvocation(
+            (password, binding) => {
+                this.records?.addSecrets(password);
+                return buildOpenCodeServerInvocation(
                     this.options.workbench,
                     password,
                     this.options.environment,
@@ -123,7 +140,8 @@ export class OpenCodeServerSession implements RunnerSession {
                     binding,
                     this.options.context,
                     this.options.nativeDatabase ?? true
-                ),
+                );
+            },
             (error) => this.state.fail(error)
         );
 

@@ -1,5 +1,6 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
 import { RunnerProcessExit } from '../exit.js';
+import { ToolRecords } from '../records.js';
 import type {
     RunnerInput,
     RunnerInputDelivery,
@@ -33,6 +34,8 @@ export class ClaudeCodeSession implements RunnerSession {
     private readonly saved: ClaudeCodeProgress | undefined;
     private readonly process: ClaudeCodeProcess;
     private readonly events: ClaudeCodeEventAdapter;
+    private readonly records: ToolRecords | undefined;
+    private readonly credentialFiles: PreparedClaudeCodeSession['credentials'];
     private readonly cost: ClaudeCodeCost;
     private readonly costBaseline: number;
     private readonly charges: OpenRouterCharges | undefined;
@@ -108,7 +111,21 @@ export class ClaudeCodeSession implements RunnerSession {
                   options.host.emit(event)
               )
             : undefined;
-        this.events = new ClaudeCodeEventAdapter({ cost: this.cost });
+        this.records = ToolRecords.create(
+            options.host,
+            options.host.recordTool
+                ? [
+                      ...Object.values(options.environment),
+                      ...Object.values(prepared.routeEnvironment),
+                      prepared.openRouterKey,
+                  ]
+                : []
+        );
+        this.credentialFiles = prepared.credentials;
+        this.events = new ClaudeCodeEventAdapter({
+            cost: this.cost,
+            ...(this.records ? { records: this.records } : {}),
+        });
         this.requests = new ClaudeCodeInputRequests(
             this.replay.host,
             async (response) => {
@@ -135,6 +152,11 @@ export class ClaudeCodeSession implements RunnerSession {
     }
 
     async start(): Promise<void> {
+        const credentials = this.credentialFiles;
+        if (credentials)
+            await this.records?.loadSecrets(() =>
+                credentials.read('claude/.credentials.json')
+            );
         this.replay.start();
         void this.process
             .start((line, bytes) =>
@@ -259,6 +281,7 @@ export class ClaudeCodeSession implements RunnerSession {
     async close(): Promise<void> {
         if (this.closed) return;
         this.closed = true;
+        this.records?.clear();
         if (this.active) this.endTurn(this.active, 'cancelled');
         this.rejectPending(new Error('runner session is closed'));
         try {
@@ -310,7 +333,9 @@ export class ClaudeCodeSession implements RunnerSession {
             return;
         }
         this.trackTools(event);
-        await this.emit(this.events.consume(event, this.owned()).events);
+        await this.emit(
+            this.events.consume(event, this.owned(), !this.replay.silent).events
+        );
         // Written once the line is counted, so progress saved during the write
         // never holds this line's events without its offset.
         this.replay.commit(
@@ -429,6 +454,7 @@ export class ClaudeCodeSession implements RunnerSession {
     }
 
     private endTurn(turn: ClaudeCodeTurn, outcome: string | Error): void {
+        if (outcome === 'cancelled') this.records?.clear();
         this.replay.endTurn(turn.command);
         this.steering.turnEnded(turn);
         if (outcome instanceof Error) turn.fail(outcome);
