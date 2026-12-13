@@ -91,7 +91,8 @@ export class EvalJudgeConnection implements JudgeConnection {
             throw new EvalJudgeFailure(
                 reply.usage.cost,
                 reply.usage.input,
-                reply.usage.output
+                reply.usage.output,
+                reply.usage.cost_unknown
             );
         let value: unknown;
         try {
@@ -103,6 +104,7 @@ export class EvalJudgeConnection implements JudgeConnection {
             value,
             complete: !expired && !truncated && !reply.failed,
             cost: reply.usage.cost,
+            ...(reply.usage.cost_unknown ? { cost_unknown: true } : {}),
             inputTokens: reply.usage.input,
             outputTokens: reply.usage.output,
         };

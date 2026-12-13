@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 test('eval core has no Node or Bun imports and bundles for a non-Node host', async () => {
     const directory = join(import.meta.dir, '../../src/evals/core');
-    for (const name of await readdir(directory)) {
+    for (const name of await readdir(directory, { recursive: true })) {
         if (!name.endsWith('.ts')) continue;
         const source = await readFile(join(directory, name), 'utf8');
         expect(source, name).not.toMatch(/['"]node:[^'"]+['"]/);

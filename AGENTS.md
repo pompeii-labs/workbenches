@@ -116,7 +116,21 @@ Do not parse the human renderer when `--json` provides a stable machine-facing s
 
 ## Evaluate a Workbench
 
-`wb eval <alias> --yes` compares a saved Workbench with plain models using `evals/eval.yml` (`spec: 1`), three trials per arm by default. It runs locally or in Docker, never E2B or Daytona. Repeat `--vs provider/model` to replace comparison models, or use `--no-compare` for Workbench-only trials. `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, and `--split train|holdout|all` override eval run defaults. Repeat `--case` to select cases. `--calibrate` checks references and fixtures without agent calls; rubrics still call the judge. `--json` returns one final document with the plan on stderr. Reports use Wilson intervals and paired permutation tests with Holm adjustment. Read [EVALS.md](EVALS.md) for format, grading, isolation, and statistics.
+An eval is a set of cases packaged with a Workbench, with yes or no checks answered by scripts or by a judge model that uses the finished work. `wb eval <alias>` runs every case on every setup and says which setup is better, worse, or too close to tell. Without `setups` it compares this version with the last release.
+
+```sh
+wb eval init .#core                                  # evals/eval.yml and one example case
+wb validate .#core
+wb eval project-core --calibrate --yes               # prove the checks on starting files and answers
+wb eval project-core --dry-run                       # print the plan, spend nothing
+wb eval project-core --trials 1 --max-cost 5 --yes
+wb eval show --failures
+wb eval open eval_... --case example --setup next    # restore an attempt's files
+```
+
+Evals cost money: agree on a cap with the person first. `--max-cost` counts API spend by agents and the judge, and sign-ins count as zero. Repeat `--case` and `--setup` to run part of the grid. It runs locally or in Docker, never E2B or Daytona. `--json` prints one final document with the plan on stderr. `wb eval org/name@version --cloud` runs a pushed version on workbenches.dev instead.
+
+Packages with `spec: 1` evals keep working unchanged, including `--vs`, `--no-compare` and `--split`, which `spec: 2` replaces with `setups`. Read [EVALS.md](EVALS.md) for both formats, grading, isolation, and statistics.
 
 ## Run in the background
 

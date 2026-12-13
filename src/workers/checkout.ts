@@ -1,10 +1,13 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { EvalV2Tree } from '../evals/core/v2/starting.js';
+import { EvalV2RepositoryTree } from '../evals/v2/repositorytree.js';
 import { ProcessTree } from '../processes/tree.js';
 
 import { WorkerRejection } from './contracts.js';
 import type { WorkerLog } from './log.js';
 import type { RunWorkspace } from './protocol.js';
+import { WorkerPartRedaction } from './redaction.js';
 
 /** Who a commit made in the checkout is by, and the address that does not receive mail. */
 const COMMIT_AUTHOR = {
@@ -81,6 +84,76 @@ export class WorkerCheckout {
             address.password = credential;
         }
         return address.toString();
+    }
+
+    /** A read-only seed fetch whose objects and configuration never reach the session. */
+    async snapshot(
+        source: { url: string; ref: string; credential: string | null },
+        directory: string,
+        environment: Record<string, string | undefined>,
+        signal?: AbortSignal
+    ): Promise<EvalV2Tree> {
+        const addresses = [source.url];
+        try {
+            const address = new URL(source.url);
+            addresses.push(...address.searchParams.values());
+            if (
+                !this.#origins.includes(address.origin) ||
+                address.username ||
+                address.password ||
+                source.ref.startsWith('-')
+            )
+                throw new Error('The repository address or ref is not allowed');
+            const env = {
+                ...this.#environment(environment),
+                HOME: directory,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_TERMINAL_PROMPT: '0',
+            };
+            await this.#git(directory, env, ['init', '--quiet', '--template='], signal);
+            await this.#git(
+                directory,
+                {
+                    ...env,
+                    ...(source.credential
+                        ? {
+                              GIT_CONFIG_COUNT: '1',
+                              GIT_CONFIG_KEY_0: 'http.extraHeader',
+                              GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${source.credential}`).toString('base64')}`,
+                          }
+                        : {}),
+                },
+                ['fetch', '--quiet', '--depth', '1', source.url, source.ref],
+                signal
+            );
+            const listing = await this.#git(
+                directory,
+                env,
+                ['ls-tree', '-r', '-z', '-l', 'FETCH_HEAD'],
+                signal
+            );
+            return await new EvalV2RepositoryTree(env).read(
+                directory,
+                listing,
+                'Repository',
+                signal
+            );
+        } catch (error) {
+            throw new WorkerRejection(
+                `The repository could not be fetched: ${new WorkerPartRedaction(
+                    addresses
+                ).text(
+                    WorkerCheckout.scrub(
+                        error instanceof Error ? error.message : String(error),
+                        source.credential,
+                        source.credential ?? undefined
+                    )
+                )}`
+            );
+        } finally {
+            await rm(join(directory, '.git'), { recursive: true, force: true });
+        }
     }
 
     /** Clones into `directory` and returns the commit it is on. */

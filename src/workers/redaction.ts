@@ -1,3 +1,5 @@
+import { redactCredentials } from '../runners/redaction.js';
+
 /**
  * Values shorter than this are never redacted. A short value such as `true`
  * or `1234` appears in ordinary text. workbenches.dev applies the same rule.
@@ -63,5 +65,12 @@ export class WorkerOutcomeRedaction {
             offset += match.length;
         }
         return output;
+    }
+}
+
+/** Private records and events apply recognizable patterns as well as supplied values. */
+export class WorkerPartRedaction extends WorkerOutcomeRedaction {
+    override text(source: string): string {
+        return redactCredentials(super.text(source));
     }
 }

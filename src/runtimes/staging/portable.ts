@@ -6,7 +6,12 @@ import { TransferRules } from './rules.js';
 export class PortableWorkspace {
     private readonly rules = new TransferRules('Workspace hand-off');
 
-    async copy(source: string, destination: string): Promise<undefined> {
+    /** A link that leaves the workspace fails the copy, unless the caller takes its path and goes on without it. */
+    async copy(
+        source: string,
+        destination: string,
+        onOmitted?: (path: string) => void
+    ): Promise<undefined> {
         if (!(await lstat(source)).isDirectory())
             throw new Error(
                 `Workspace hand-off requires a regular directory: ${source}`
@@ -20,12 +25,17 @@ export class PortableWorkspace {
                 if (name.split(/[\\/]/).includes('.git')) return false;
                 const details = await lstat(path);
                 if (details.isSymbolicLink()) {
-                    this.rules.validateSymlink({
+                    const link = {
                         parent: dirname(path),
                         link: await readlink(path),
                         displayPath: name,
                         root: source,
-                    });
+                    };
+                    if (onOmitted && this.rules.leaves(link)) {
+                        onOmitted(name);
+                        return false;
+                    }
+                    this.rules.validateSymlink(link);
                 } else if (!details.isDirectory() && !details.isFile()) {
                     throw new Error(`Unsupported workspace hand-off file: ${name}`);
                 }

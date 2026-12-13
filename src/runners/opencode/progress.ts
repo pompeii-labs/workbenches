@@ -1,3 +1,4 @@
+import type { ToolRecords } from '../records.js';
 import type { RunnerSessionHost } from '../session.js';
 import { type OpenCodeAdapterProgress, OpenCodeEventAdapter } from './events.js';
 import { string } from './json.js';
@@ -46,13 +47,18 @@ export interface OpenCodeProgress extends OpenCodeAdapterProgress {
  * usage step once. This is the one place that records what has been emitted.
  */
 export class TurnProgress {
-    private readonly adapter = new OpenCodeEventAdapter();
+    private readonly adapter: OpenCodeEventAdapter;
     /** How many characters of each assistant text part have been emitted. */
     private readonly text = new Map<string, number>();
     private readonly textParts = new Set<string>();
     private turn: string | undefined;
 
-    constructor(private readonly host: Pick<RunnerSessionHost, 'emit'>) {}
+    constructor(
+        private readonly host: Pick<RunnerSessionHost, 'emit'>,
+        records?: ToolRecords
+    ) {
+        this.adapter = new OpenCodeEventAdapter(records);
+    }
 
     /** The input message of the turn being tracked. */
     get inputMessageId(): string | undefined {
@@ -145,7 +151,8 @@ export class TurnProgress {
     async part(
         turn: ActiveTurn,
         part: Record<string, unknown> | undefined,
-        sessionId: string
+        sessionId: string,
+        live = false
     ): Promise<void> {
         const partType = string(part?.type);
         if (!part || !partType) return;
@@ -173,11 +180,14 @@ export class TurnProgress {
         }
         const nativeType = partType.replaceAll('-', '_');
         const before = this.adapter.progress();
-        const result = this.adapter.consume({
-            type: nativeType === 'tool' ? 'tool_use' : nativeType,
-            sessionID: sessionId,
-            part,
-        });
+        const result = this.adapter.consume(
+            {
+                type: nativeType === 'tool' ? 'tool_use' : nativeType,
+                sessionID: sessionId,
+                part,
+            },
+            live
+        );
         try {
             for (const draft of result.events) {
                 if (draft.type !== 'turn.completed') await this.host.emit(draft);

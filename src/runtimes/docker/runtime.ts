@@ -43,6 +43,9 @@ import {
 import { DockerContainerEnvironment } from './environment.js';
 import type { DockerMountPlan } from './mounts.js';
 
+/** Longest wait for Docker to force-remove one container. */
+const REMOVAL_TIMEOUT_MS = 30_000;
+
 export interface DockerRuntimeOptions {
     request: RuntimePrepareRequest;
     client: DockerClient;
@@ -350,10 +353,11 @@ export class DockerRuntime implements PreparedRuntime {
         if (failure) throw failure;
     }
 
-    captureWorkspace(directory: string) {
+    captureWorkspace(directory: string, onOmitted: (path: string) => void = () => {}) {
         return new PortableWorkspace().copy(
             this.options.request.workspaceDirectory,
-            directory
+            directory,
+            onOmitted
         );
     }
 
@@ -500,24 +504,21 @@ export class DockerRuntime implements PreparedRuntime {
     }
 
     private async removeContainer(name: string): Promise<void> {
-        const result = await this.options.client.run([
-            this.options.client.executable,
-            'container',
-            'rm',
-            '--force',
-            name,
-        ]);
+        // Its own limit replaces the run's signal: a cancelled run still cleans up.
+        const options = { signal: AbortSignal.timeout(REMOVAL_TIMEOUT_MS) };
+        const result = await this.options.client.run(
+            [this.options.client.executable, 'container', 'rm', '--force', name],
+            options
+        );
         if (
             result.stderr.includes('removal of container') &&
             result.stderr.includes('already in progress')
         ) {
             for (let attempt = 0; attempt < 80; attempt += 1) {
-                const inspected = await this.options.client.run([
-                    this.options.client.executable,
-                    'container',
-                    'inspect',
-                    name,
-                ]);
+                const inspected = await this.options.client.run(
+                    [this.options.client.executable, 'container', 'inspect', name],
+                    options
+                );
                 if (inspected.code !== 0) return;
                 await Bun.sleep(25);
             }

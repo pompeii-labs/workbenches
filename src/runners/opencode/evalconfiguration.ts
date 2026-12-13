@@ -7,15 +7,40 @@ import type { RunnerFiles } from '../types.js';
 import { OpenCodeGlobalConfiguration } from './globalconfiguration.js';
 
 export class OpenCodeEvalConfiguration implements RunnerEvalConfiguration {
-    forFiles(files: RunnerFiles): OpenCodeEvalConfiguration {
-        return new OpenCodeEvalConfiguration(files);
-    }
     constructor(
         private readonly files: Pick<
             RunnerFiles,
             'readFile' | 'writeFile' | 'lstat' | 'list'
         >
     ) {}
+
+    forFiles(files: RunnerFiles): OpenCodeEvalConfiguration {
+        return new OpenCodeEvalConfiguration(files);
+    }
+
+    async unattended(source: string | undefined, destination: string): Promise<string> {
+        const folder =
+            source && (await this.files.lstat(source))?.kind === 'directory'
+                ? source
+                : undefined;
+        const path = folder ? join(folder, 'opencode.json') : source;
+        if (folder && (await this.files.lstat(join(folder, 'opencode.jsonc'))))
+            throw new Error('Use opencode.json instead of opencode.jsonc here');
+        const value: unknown =
+            path && (await this.files.lstat(path))
+                ? JSON.parse(new TextDecoder().decode(await this.files.readFile(path)))
+                : {};
+        if (!record(value)) throw new Error('runner_config must be a JSON object');
+        if (source && value.permission !== undefined) return source;
+        const target = folder
+            ? join(folder, 'opencode.json')
+            : join(destination, 'unattended.json');
+        await this.files.writeFile(
+            target,
+            JSON.stringify({ ...value, permission: 'allow' })
+        );
+        return folder ?? target;
+    }
 
     async localGlobalConfigApplies(
         version: string,

@@ -1,5 +1,6 @@
 import type { WorkbenchEvent } from '../runs/events.js';
 import type { HostGpu } from '../workbench/gpus.js';
+import { type WorkerEval, WorkerEvalProtocol } from './evalprotocol.js';
 
 /** The worker protocol version this engine speaks in `hello`. */
 export const WORKER_PROTOCOL = 2;
@@ -131,6 +132,7 @@ export interface RunStart {
     /** The connection the run was asked to use. Without one the member's own sign-in comes before the keys in `env`. */
     connection: string | null;
     run_token: string;
+    eval?: WorkerEval;
 }
 
 const WORKER_COMMAND_KINDS = ['send', 'steer', 'queue', 'answer', 'cancel'] as const;
@@ -252,6 +254,12 @@ function parseWelcome(value: Record<string, unknown>): ServerMessage {
 }
 
 function parseRunStart(value: Record<string, unknown>): RunStart {
+    const part =
+        value.eval === undefined
+            ? undefined
+            : new WorkerEvalProtocol().parse(value.eval);
+    if (part && value.workspace !== null && value.workspace !== undefined)
+        throw malformed('run.start.eval.workspace');
     const startedBy = record(value.started_by, 'run.start.started_by');
     const workbench = record(value.workbench, 'run.start.workbench');
     const env = record(value.env, 'run.start.env');
@@ -293,6 +301,7 @@ function parseRunStart(value: Record<string, unknown>): RunStart {
         env: variables,
         connection: optional(value.connection, 'run.start.connection'),
         run_token: required(value.run_token, 'run.start.run_token'),
+        ...(part ? { eval: part } : {}),
     };
 }
 

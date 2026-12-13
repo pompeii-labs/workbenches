@@ -13,6 +13,7 @@ export interface EvalReportDocument {
     calibration?: EvalCalibrationResult[];
     trials?: EvalTrial[];
     cap_reached?: boolean;
+    stopped_cost_unknown?: true;
 }
 
 interface ReportColors {
@@ -36,6 +37,34 @@ export class EvalRender {
         private readonly document: EvalReportDocument,
         private readonly options: RenderOptions = {}
     ) {}
+
+    failures(selection: { case?: string; setup?: string } = {}): string {
+        const lines: string[] = [];
+        for (const row of this.document.trials ?? []) {
+            if (selection.case && row.case !== selection.case) continue;
+            if (selection.setup && row.arm !== selection.setup) continue;
+            const failed = row.verdicts.filter(
+                (check) => check.required && check.score !== 1
+            );
+            if (row.passed !== null && !row.infra_failure && !failed.length) continue;
+            lines.push(oneLine(`${row.case} / ${row.arm} #${row.trial}`));
+            for (const check of failed)
+                lines.push(
+                    oneLine(
+                        `  ${check.id}: ${check.score}: ${check.note ?? 'No reason recorded.'}`
+                    )
+                );
+            if (row.infra_failure || row.passed === null)
+                lines.push(
+                    oneLine(
+                        `  ungraded: ${row.infra_failure?.message ?? 'No reason recorded.'}`
+                    )
+                );
+        }
+        return lines.length
+            ? `${lines.join('\n')}\nSpec 1 did not keep finished-work archives.`
+            : 'No failing attempts.';
+    }
 
     text(): string {
         const { pin, plan, summary, calibration } = this.document;
@@ -237,6 +266,10 @@ export class EvalRender {
             if (this.document.cap_reached)
                 lines.push('  Cost cap reached; partial measurement.');
         }
+        if (this.document.stopped_cost_unknown)
+            lines.push(
+                '  Stopped because a cost was unknown; the cost cap cannot be kept.'
+            );
         if (this.options.resultPath) lines.push(`  Report: ${this.options.resultPath}`);
         return lines.join('\n');
     }

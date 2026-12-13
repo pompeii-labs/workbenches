@@ -19,6 +19,6 @@ export function evalRuntime<T extends ResolvedWorkbench>(
 function unsupportedRuntime(): WorkbenchError {
     return new WorkbenchError(
         'EVAL_RUNTIME_UNSUPPORTED',
-        'Evals run locally or in Docker, never in E2B or Daytona. Declare a local or docker runtime, or select one with --runtime.'
+        'Evals run locally or in Docker, never in E2B or Daytona. Declare a local or docker runtime, select one with --runtime, or use --cloud to run on workbenches.dev.'
     );
 }

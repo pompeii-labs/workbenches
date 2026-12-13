@@ -55,14 +55,21 @@ export class TransferRules {
         }
     }
 
+    /** Whether the link is absolute or climbs out of its root. */
+    leaves({ parent, link, root }: SymlinkCheck): boolean {
+        return (
+            isAbsolute(link) || !!(root && !this.contains(root, resolve(parent, link)))
+        );
+    }
+
     validateSymlink(check: SymlinkCheck): void {
-        const { parent, link, displayPath, root } = check;
+        const { link, displayPath } = check;
         if (isAbsolute(link)) {
             throw new Error(
                 `Absolute symlink is not allowed in ${this.provider} transfer: ${displayPath}`
             );
         }
-        if (root && !this.contains(root, resolve(parent, link))) {
+        if (this.leaves(check)) {
             throw new Error(
                 `Escaping symlink is not allowed in ${this.provider} transfer: ${displayPath}`
             );

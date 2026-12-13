@@ -59,6 +59,7 @@ import { RegistryClient } from './registry/index.js';
 import { RegistryKeyring } from './registry/keyring.js';
 import { workbenchHome } from './storage.js';
 import { Services } from './workbench/services.js';
+import { WorkerPartProcess } from './workers/partprocess.js';
 import { WorkerProcess } from './workers/process.js';
 
 let bareInvocation = import.meta.main && process.argv.length === 2;
@@ -75,7 +76,7 @@ export const workbenchCommand = defineCommand({
         list: cloudCommand(listCommand),
         view: viewCommand,
         validate: validateCommand,
-        eval: evalCommand,
+        eval: cloudCommand(evalCommand, true),
         smoke: smokeCommand,
         update: updateCommand,
         upgrade: upgradeCommand,
@@ -117,6 +118,14 @@ export const workbenchCommand = defineCommand({
 if (import.meta.main) {
     exitOnBrokenPipe(process.stdout);
     exitOnBrokenPipe(process.stderr);
+    if (process.argv[2] === '__worker-part') {
+        const home = process.argv[3];
+        const api = process.argv[4];
+        if (!home || !api) process.exit(2);
+        process.exit(
+            await new WorkerPartProcess(home, api).run(await Bun.stdin.text())
+        );
+    }
     if (process.argv[2] === '__worker') {
         const home = process.argv[3];
         const id = process.argv[4];
@@ -242,6 +251,8 @@ function commandUsage(usage: string): string {
 
 function usesModelCatalog(args: string[]): boolean {
     if (args[0] === 'eval' && args[1] === 'init') return false;
+    if (args[0] === 'eval' && args.some((argument) => argument.startsWith('wbe_')))
+        return false;
     if (args.includes('--cloud') || args.includes('--cloud=true')) return false;
     return new Set([
         'build',

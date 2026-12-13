@@ -216,9 +216,12 @@ export interface PreparedRuntime {
      */
     readonly credentialRoot?: string | undefined;
     pathFor(hostPath: string): string;
-    /** Copies finished host workspace files to directory, or returns bounded remote entries. Excludes Git metadata and refuses escaping links and special files. */
+    /** Copies finished host workspace files to directory, or returns bounded remote entries. Excludes Git metadata, refuses special files, and leaves out links that leave the workspace, reporting each path. */
     readonly captureWorkspace?:
-        | ((directory: string) => Promise<TarEntry[] | undefined>)
+        | ((
+              directory: string,
+              onOmitted?: (path: string) => void
+          ) => Promise<TarEntry[] | undefined>)
         | undefined;
     /** Stages engine-owned grading files under the workspace's .git directory after the runner has stopped. */
     readonly stageFiles?:

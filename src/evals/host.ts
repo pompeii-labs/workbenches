@@ -4,6 +4,7 @@ import { selectedRuntime } from '../workbench/runtimes.js';
 import { EvalCheck } from './check.js';
 import { EvalAssessment, type EvalAssessmentResult } from './core/assessment.js';
 import type { EvalArm, EvalCase } from './core/contracts.js';
+import type { EvalCostGuard } from './core/costguard.js';
 import { EvalDiff } from './core/diff.js';
 import { WorkbenchError } from './core/error.js';
 import type { EvalJudge, JudgeResult } from './core/judge.js';
@@ -33,7 +34,8 @@ export class EvalHost implements EvalTrialHost {
             | 'pinPlainImage'
         >,
         private readonly dependencies: EvalExecutionDependencies,
-        private readonly judge?: Pick<EvalJudge, 'grade'>
+        private readonly judge?: Pick<EvalJudge, 'grade'>,
+        private readonly costGuard?: EvalCostGuard
     ) {}
 
     async inspectPlain(cases: EvalCase[]): Promise<void> {
@@ -188,6 +190,7 @@ export class EvalHost implements EvalTrialHost {
             phase = 'check';
             const reference = await finished.capture(execution.runtime);
             await execution.cleanup();
+            this.costGuard?.record(execution.usage.cost_unknown);
             const graded = await this.checkWorkspace(entry, reference, {
                 finalResponse: run.finalResponse,
                 checking: () => {
@@ -202,6 +205,7 @@ export class EvalHost implements EvalTrialHost {
             });
             const grade = graded.grade;
             result.judge_cost = graded.judgeCost === undefined ? 0 : graded.judgeCost;
+            if (graded.cost_unknown) result.cost_unknown = true;
             result.tokens.judge_input = graded.judgeInputTokens ?? 0;
             result.tokens.judge_output = graded.judgeOutputTokens ?? 0;
             result.passed = grade.passed;
@@ -210,6 +214,7 @@ export class EvalHost implements EvalTrialHost {
         } catch (error) {
             if (error instanceof EvalJudgeFailure) {
                 result.judge_cost = error.cost;
+                if (error.cost_unknown) result.cost_unknown = true;
                 result.tokens.judge_input = error.inputTokens;
                 result.tokens.judge_output = error.outputTokens;
             }
@@ -237,6 +242,9 @@ export class EvalHost implements EvalTrialHost {
                         : this.pin?.authentication_method;
                 const usage = execution.usage;
                 result.agent_cost = authentication === 'oauth' ? null : usage.cost;
+                if (authentication !== 'oauth' && usage.cost_unknown)
+                    result.cost_unknown = true;
+                this.costGuard?.record(result.cost_unknown);
                 result.tokens.input = usage.input;
                 result.tokens.cache_read = usage.cache_read;
                 result.tokens.cache_write = usage.cache_write;
@@ -271,7 +279,7 @@ export class EvalHost implements EvalTrialHost {
         return result;
     }
 
-    async calibrate(entry: EvalCase) {
+    async calibrate(entry: EvalCase): ReturnType<EvalTrialHost['calibrate']> {
         if (!entry.reference)
             throw new WorkbenchError(
                 'EVAL_REFERENCE_MISSING',
@@ -283,6 +291,7 @@ export class EvalHost implements EvalTrialHost {
             referencePassed: reference.grade.passed,
             fixturePassed: fixture.grade.passed,
             judgeCost: reference.judgeCost === undefined ? 0 : reference.judgeCost,
+            ...(reference.cost_unknown ? { cost_unknown: true } : {}),
             judgeInputTokens: reference.judgeInputTokens ?? 0,
             judgeOutputTokens: reference.judgeOutputTokens ?? 0,
             ...(reference.judgeScore !== undefined
@@ -305,7 +314,10 @@ export class EvalHost implements EvalTrialHost {
         let execution: EvalGradingRuntime | undefined;
         let value: GradedWorkspace | undefined;
         let usage:
-            | Pick<JudgeResult, 'cost' | 'inputTokens' | 'outputTokens'>
+            | Pick<
+                  JudgeResult,
+                  'cost' | 'inputTokens' | 'outputTokens' | 'cost_unknown'
+              >
             | undefined;
         let failure: unknown;
         let failed = false;
@@ -344,6 +356,7 @@ export class EvalHost implements EvalTrialHost {
                 this.judge
                     ? {
                           grade: async (input) => {
+                              this.costGuard?.check();
                               const judged = await this.judge?.grade(input);
                               if (!judged)
                                   throw new WorkbenchError(
@@ -377,7 +390,8 @@ export class EvalHost implements EvalTrialHost {
                 throw new EvalJudgeFailure(
                     usage.cost,
                     usage.inputTokens,
-                    usage.outputTokens
+                    usage.outputTokens,
+                    usage.cost_unknown
                 );
             if (failure instanceof WorkbenchError) throw failure;
             throw new WorkbenchError(

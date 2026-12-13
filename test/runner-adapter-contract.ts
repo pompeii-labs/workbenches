@@ -9,6 +9,7 @@ import {
     type RunnerQuestionRequest,
     type RunnerSession,
     type RunnerSessionAdapter,
+    type RunnerToolRecord,
 } from '../src/runners/session.js';
 import type { WorkbenchEventDraft } from '../src/runs/index.js';
 import type { ResolvedWorkbench } from '../src/types.js';
@@ -56,6 +57,53 @@ export function runnerAdapterContract(options: {
     createHarness: () => RunnerAdapterConformanceHarness;
 }) {
     describe(`${options.name} runner adapter contract`, () => {
+        for (const behavior of ['collect', 'throw', 'pending']) {
+            test(`records live tools with a ${behavior} recorder without blocking the turn`, async () => {
+                const harness = options.createHarness();
+                harness.arrange('tool_events');
+                const calls: RunnerToolRecord[] = [];
+                const events: WorkbenchEventDraft[] = [];
+                const session = await harness.adapter.start({
+                    workbench: harness.workbench,
+                    workspaceDirectory: '/workspace',
+                    environment: { API_TOKEN: RUNNER_CONFORMANCE_UNSAFE_VALUES[2] },
+                    configuration: new ModelRouter(modelCatalogFixture).resolve({
+                        workbench: harness.workbench,
+                    }),
+                    host: {
+                        emit: async (event) => void events.push(event),
+                        requestPermission: async () => 'reject',
+                        requestQuestion: async () => ({ outcome: 'rejected' }),
+                        recordTool: (call) => {
+                            calls.push(call);
+                            if (behavior === 'throw')
+                                throw new Error('Host recorder failed');
+                            if (behavior === 'pending')
+                                return new Promise<void>(() => {});
+                        },
+                    },
+                });
+                try {
+                    await session.prompt('use tools');
+                    expect(calls.length).toBeGreaterThanOrEqual(2);
+                    for (const call of calls) {
+                        expect(
+                            events.some(
+                                (event) =>
+                                    event.type === 'tool.completed' &&
+                                    event.data.id === call.id
+                            )
+                        ).toBe(true);
+                    }
+                    expect(JSON.stringify(calls)).not.toContain(
+                        RUNNER_CONFORMANCE_UNSAFE_VALUES[2]
+                    );
+                } finally {
+                    await session.close();
+                }
+            });
+        }
+
         test('declares every capability and its verified native surface', () => {
             const declaration = options.createHarness().adapter.declaration;
 

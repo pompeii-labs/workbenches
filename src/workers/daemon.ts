@@ -18,6 +18,7 @@ import type { WorkerJanitor } from './janitor.js';
 import { duration, excerpt, type WorkerLog } from './log.js';
 import type { WorkerMachineProbe } from './machine.js';
 import {
+    isRecord,
     parseServerMessage,
     type ServerMessage,
     WORKER_CLOSE_CODES,
@@ -246,7 +247,35 @@ export class WorkerDaemon {
     }
 
     async #receive(text: string): Promise<void> {
-        const message = parseServerMessage(text);
+        let message: ServerMessage | undefined;
+        try {
+            message = parseServerMessage(text);
+        } catch (error) {
+            let value: unknown;
+            try {
+                value = JSON.parse(text);
+            } catch {
+                throw error;
+            }
+            if (
+                isRecord(value) &&
+                value.type === 'run.start' &&
+                'eval' in value &&
+                typeof value.run_id === 'string' &&
+                value.run_id
+            ) {
+                this.#send({
+                    type: 'run.rejected',
+                    run_id: value.run_id,
+                    reason:
+                        error instanceof Error
+                            ? error.message
+                            : 'Malformed execution assignment',
+                });
+                return;
+            }
+            throw error;
+        }
         if (!message) return;
         await this.#handle(message);
     }

@@ -1,4 +1,5 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
+import type { ToolRecords } from '../records.js';
 import type { RunnerEventNormalizer, RunnerSummary } from '../runner.js';
 import { completionReason } from '../session.js';
 import { describeTool, type ToolDescription } from '../tool.js';
@@ -20,6 +21,7 @@ const QUIET_TYPES = new Set([
 
 const QUIET_SYSTEM_SUBTYPES = new Set([
     'init',
+    'status',
     'thinking_tokens',
     'hook_started',
     'hook_response',
@@ -57,13 +59,18 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
     /** The model calls of the running native turn, and every one already counted. */
     private readonly turnGenerations = new Set<string>();
     private readonly countedGenerations = new Set<string>();
+    /** The model call now streaming, and what the turn's streamed calls were charged. */
+    private streamingGeneration: string | undefined;
+    private streamedCharge: number | undefined;
     private finalText = '';
     private turnCompleted = false;
     private reason: string | undefined;
     private failure: string | undefined;
 
     /** `cost` turns the session's cumulative total into per-turn costs. */
-    constructor(options: { cost?: ClaudeCodeCost } = {}) {
+    constructor(
+        private readonly options: { cost?: ClaudeCodeCost; records?: ToolRecords } = {}
+    ) {
         this.cost = options.cost ?? ClaudeCodeCost.fresh();
     }
 
@@ -74,14 +81,18 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         this.failure = undefined;
     }
 
-    consume(value: unknown, reply = true): ClaudeCodeEventResult {
+    consume(value: unknown, reply = true, recordTools = true): ClaudeCodeEventResult {
         const event = record(value);
         if (!event) return marker('malformed');
         const type = string(event.type);
         if (!type) return marker('unknown');
         if (QUIET_TYPES.has(type)) return { events: [] };
-        if (type === 'assistant') return this.assistant(event, reply);
-        if (type === 'user') return this.user(event);
+        if (type === 'assistant') return this.assistant(event, reply, recordTools);
+        if (type === 'stream_event') {
+            this.streamed(event);
+            return { events: [] };
+        }
+        if (type === 'user') return this.user(event, recordTools);
         if (type === 'result') return this.result(event, reply);
         if (type === 'system') {
             const subtype = string(event.subtype) ?? 'unknown';
@@ -112,6 +123,16 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         return taken;
     }
 
+    /**
+     * Takes what the gateway's own replies said the running native turn was
+     * charged, or undefined when none did. Those calls need no lookup.
+     */
+    takeCharge(): number | undefined {
+        const charge = this.streamedCharge;
+        this.streamedCharge = undefined;
+        return charge;
+    }
+
     /** What the native result said went wrong in the turn, unredacted. */
     failureDetail(): string | undefined {
         return this.failure;
@@ -119,7 +140,8 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
 
     private assistant(
         event: Record<string, unknown>,
-        reply: boolean
+        reply: boolean,
+        recordTools: boolean
     ): ClaudeCodeEventResult {
         const message = record(event.message);
         const main = !string(event.parent_tool_use_id);
@@ -128,6 +150,7 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
             this.countedGenerations.add(generation);
             this.turnGenerations.add(generation);
         }
+        if (main) this.streamingGeneration = generation;
         const events: WorkbenchEventDraft[] = [];
         for (const block of blocks(message?.content)) {
             const kind = string(block.type);
@@ -142,41 +165,111 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
                 this.finalText += text;
                 events.push({ type: 'output.text', data: { id: this.outputId, text } });
             } else if (kind === 'tool_use') {
-                events.push(...this.toolStarted(block));
+                events.push(...this.toolStarted(block, recordTools));
             }
         }
         return { events };
     }
 
-    private user(event: Record<string, unknown>): ClaudeCodeEventResult {
+    /**
+     * OpenRouter ends each streamed reply with what it charged. The stream does
+     * not name its call, but the call's assistant frames arrive before its end.
+     * Subagent calls are not streamed, and a call on the person's own provider
+     * key reports only the gateway's fee, so both keep their lookup.
+     */
+    private streamed(event: Record<string, unknown>): void {
+        if (string(event.parent_tool_use_id)) return;
+        const native = record(event.event);
+        const type = string(native?.type);
+        if (type === 'message_start') this.streamingGeneration = undefined;
+        if (type !== 'message_delta' || !this.streamingGeneration) return;
+        const usage = record(native?.usage);
+        const cost = number(usage?.cost);
+        if (cost === undefined || cost < 0 || usage?.is_byok === true) return;
+        if (this.turnGenerations.delete(this.streamingGeneration))
+            this.streamedCharge = (this.streamedCharge ?? 0) + cost;
+    }
+
+    private user(
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): ClaudeCodeEventResult {
         const events: WorkbenchEventDraft[] = [];
         for (const block of blocks(record(event.message)?.content)) {
             if (string(block.type) === 'tool_result') {
-                events.push(...this.toolCompleted(block));
+                events.push(...this.toolCompleted(block, event, recordTools));
             }
         }
         return { events };
     }
 
-    private toolStarted(block: Record<string, unknown>): WorkbenchEventDraft[] {
+    private toolStarted(
+        block: Record<string, unknown>,
+        recordTools: boolean
+    ): WorkbenchEventDraft[] {
         const id = string(block.id);
         if (!id || this.tools.has(id)) return [];
         const name = string(block.name) ?? 'tool';
         const input = toolInput(record(block.input));
         const description = describeTool(name, input, undefined);
         this.tools.set(id, { name, description, target: string(input?.filePath) });
+        if (recordTools) this.options.records?.start(id, block.input);
         return [{ type: 'tool.started', data: { id, name, ...description } }];
     }
 
-    private toolCompleted(block: Record<string, unknown>): WorkbenchEventDraft[] {
+    private toolCompleted(
+        block: Record<string, unknown>,
+        event: Record<string, unknown>,
+        recordTools: boolean
+    ): WorkbenchEventDraft[] {
         const id = string(block.tool_use_id);
-        if (!id || this.completedTools.has(id)) return [];
-        this.completedTools.add(id);
+        if (!id) return [];
         const tool = this.tools.get(id);
         const name = tool?.name ?? 'tool';
         const description =
             tool?.description ?? describeTool(name, undefined, undefined);
         const failed = block.is_error === true;
+        const result = record(event.tool_use_result);
+        if (
+            recordTools &&
+            this.options.records &&
+            tool &&
+            result?.detachedToolCall !== true
+        ) {
+            const child = string(event.agent_id);
+            const finished = string(event.timestamp);
+            const seconds = number(result?.durationSeconds);
+            const duration =
+                number(result?.durationMs) ??
+                number(result?.totalDurationMs) ??
+                (seconds !== undefined ? seconds * 1000 : undefined);
+            this.options.records.complete({
+                id,
+                name,
+                failed,
+                ...(block.content !== undefined || event.tool_use_result !== undefined
+                    ? {
+                          output:
+                              event.tool_use_result !== undefined
+                                  ? {
+                                        content: block.content,
+                                        result: event.tool_use_result,
+                                    }
+                                  : block.content,
+                      }
+                    : {}),
+                ...(child ? { native_session_id: child } : {}),
+                ...(finished ? { finished_at: finished } : {}),
+                ...(duration !== undefined ? { duration_ms: duration } : {}),
+                ...(result?.truncated === true ||
+                result?.truncatedByTokenCap === true ||
+                number(result?.persistedOutputSize) !== undefined
+                    ? { runner_truncated: true }
+                    : {}),
+            });
+        }
+        if (this.completedTools.has(id)) return [];
+        this.completedTools.add(id);
         const events: WorkbenchEventDraft[] = [];
         if (!tool) {
             events.push({ type: 'tool.started', data: { id, name, ...description } });
@@ -228,7 +321,8 @@ export class ClaudeCodeEventAdapter implements RunnerEventNormalizer {
         const output = number(usage?.output_tokens);
         const cacheRead = number(usage?.cache_read_input_tokens);
         const cacheWrite = number(usage?.cache_creation_input_tokens);
-        const cost = this.cost.delta(number(event.total_cost_usd));
+        const charge = this.takeCharge();
+        const cost = this.cost.delta(number(event.total_cost_usd)) ?? charge;
         const tokens = [input, output, cacheRead, cacheWrite].filter(
             (value): value is number => value !== undefined
         );

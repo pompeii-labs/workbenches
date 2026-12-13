@@ -378,8 +378,12 @@ export class LocalRuntime implements PreparedRuntime {
         }
     }
 
-    captureWorkspace(directory: string) {
-        return new PortableWorkspace().copy(this.workspaceDirectory, directory);
+    captureWorkspace(directory: string, onOmitted: (path: string) => void = () => {}) {
+        return new PortableWorkspace().copy(
+            this.workspaceDirectory,
+            directory,
+            onOmitted
+        );
     }
 
     async collectOutcome(

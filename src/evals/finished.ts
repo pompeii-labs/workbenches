@@ -1,14 +1,19 @@
-import { chmod, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { PreparedRuntime } from '../runtimes/contracts.js';
 import { TransferRules } from '../runtimes/staging/rules.js';
 import type { TarEntry } from '../runtimes/staging/tar.js';
 import { WorkbenchError } from './core/error.js';
+import { EvalFolder } from './folder.js';
 
 /** Owns the host copy handed from the stopped agent to a fresh grading workspace. */
 export class EvalFinishedWorkspace {
+    /** Links that pointed outside the workspace, so the copy goes on without them. */
+    readonly omitted: string[] = [];
     private directory: string | undefined;
+
+    constructor(private readonly temporaryDirectory = tmpdir()) {}
 
     async capture(runtime: Pick<PreparedRuntime, 'captureWorkspace'>): Promise<string> {
         if (!runtime.captureWorkspace)
@@ -16,10 +21,14 @@ export class EvalFinishedWorkspace {
                 'EVAL_CHECK_INFRA',
                 'Runtime cannot hand off finished workspace files'
             );
-        this.directory = await mkdtemp(join(tmpdir(), 'workbench-eval-finished-'));
+        this.directory = await mkdtemp(
+            join(this.temporaryDirectory, 'workbench-eval-finished-')
+        );
         const rules = new TransferRules('Eval');
         try {
-            const entries = await runtime.captureWorkspace(this.directory);
+            const entries = await runtime.captureWorkspace(this.directory, (path) =>
+                this.omitted.push(path)
+            );
             const links: TarEntry[] = [];
             for (const entry of entries ?? []) {
                 rules.validateRelativePath(entry.name);
@@ -70,6 +79,6 @@ export class EvalFinishedWorkspace {
     }
 
     async cleanup(): Promise<void> {
-        if (this.directory) await rm(this.directory, { recursive: true, force: true });
+        await new EvalFolder(this.directory).remove();
     }
 }

@@ -125,7 +125,8 @@ export class FakeWorkerServer {
                     if (server.upgrade(request, { data })) return undefined;
                     return new Response('upgrade failed', { status: 400 });
                 }
-                const body = await request.text();
+                const bytes = new Uint8Array(await request.arrayBuffer());
+                const body = new TextDecoder().decode(bytes);
                 this.requests.push({
                     method: request.method,
                     path: url.pathname,
@@ -143,7 +144,7 @@ export class FakeWorkerServer {
                     new Request(request.url, {
                         method: request.method,
                         headers: request.headers,
-                        ...(body ? { body } : {}),
+                        ...(bytes.length ? { body: bytes } : {}),
                     })
                 );
             },
@@ -435,7 +436,7 @@ export function runStart(overrides: Partial<RunStart> = {}): Message {
  * GitHub and the API's proxy serve a run's remote, and the commit it holds.
  * `api` is the address a worker belonging to this server would be given.
  */
-export async function bareRepository(): Promise<{
+export async function bareRepository(files: Record<string, string> = {}): Promise<{
     url: string;
     api: string;
     commit: string;
@@ -467,6 +468,8 @@ export async function bareRepository(): Promise<{
     await git(directory, 'init', '--quiet', work);
     await writeFile(join(work, 'README.md'), '# Game\n');
     await writeFile(join(work, 'notes.txt'), 'first\n');
+    for (const [name, text] of Object.entries(files))
+        await writeFile(join(work, name), text);
     await git(work, 'add', '-A');
     await git(
         work,

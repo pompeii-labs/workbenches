@@ -12,7 +12,17 @@ A Workbench is a versioned, executable expert environment: the instructions, ski
 
 ## Evaluate a Workbench
 
-Start with `wb eval init .#core` to scaffold an eval set in a local source package. Run `wb eval <saved-alias> --yes` to compare a Workbench with plain models on packaged cases. Repeat `--vs provider/model` to select models, or use `--no-compare` for Workbench-only trials. `--trials`, `--parallel`, and `--max-cost` override `eval.yml` defaults. Reports show pass rates with Wilson intervals, scores, cost/pass, time, and paired permutation tests with Holm adjustment, with per-trial transcripts beside the result. `--calibrate` checks references and fixtures; rubrics still call the judge. `--json` emits one pinned result document. See [EVALS.md](EVALS.md) for the independent `spec: 1` eval format.
+An eval gives the same real requests to several setups, such as this version, the last one and a plain model, and checks the finished work with scripts and a judge that uses it.
+
+```sh
+wb eval init .#core                  # creates evals/ with one example case
+wb eval core --dry-run               # shows the plan, starts nothing
+wb eval core --max-cost 10           # runs it and says what got better or worse
+wb eval show <id> --failures         # what didn't pass, and why
+wb eval example/core --cloud --max-cost 10   # runs a pushed version on workbenches.dev
+```
+
+[EVALS.md](EVALS.md) explains how to write cases, choose setups and read the result.
 
 ## Install the skills
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { PreparedRuntime } from '../runtimes/contracts.js';
@@ -8,6 +8,7 @@ import type { EvalBundle } from './core/files.js';
 import { EvalGrader } from './core/grader.js';
 import { EvalRuntime } from './core/runtime.js';
 import { DiskEvalFiles } from './files.js';
+import { EvalFolder } from './folder.js';
 
 export class EvalCheck {
     constructor(
@@ -62,7 +63,7 @@ export class EvalCheck {
                         );
                     }
                     try {
-                        await rm(directory, { recursive: true, force: true });
+                        await new EvalFolder(directory).remove();
                     } catch {
                         failure ??= new WorkbenchError(
                             'EVAL_CHECK_INFRA',
@@ -73,7 +74,8 @@ export class EvalCheck {
                 },
             };
         } catch (error) {
-            await rm(directory, { recursive: true, force: true });
+            // The staging error matters more than a folder left behind.
+            await new EvalFolder(directory).remove().catch(() => undefined);
             throw error;
         }
     }

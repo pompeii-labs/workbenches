@@ -38,6 +38,8 @@ import { WorkerSessionExpiry } from './expiry.js';
 import type { WorkerHome } from './home.js';
 import type { WorkerLog } from './log.js';
 import { WorkerOutcomeLayout } from './outcome.js';
+import { WorkerPartFiles } from './partfiles.js';
+import { WorkerParts } from './parts.js';
 import type { RunStart, WorkerCommand } from './protocol.js';
 import { WorkerRunResources } from './resources.js';
 import { WorkerSessionRuns } from './runs.js';
@@ -76,6 +78,7 @@ export interface WorkerEngineOptions {
     versions?: Pick<WorkerRunnerVersions, 'check'>;
     now?: () => Date;
     containers?: Pick<DockerRunContainers, 'exists' | 'remove'>;
+    parts?: WorkerParts;
 }
 
 /**
@@ -89,9 +92,13 @@ export class WorkerEngine implements WorkerRunHost {
     readonly #sessions: WorkerSessionRuns;
     readonly #versions: Pick<WorkerRunnerVersions, 'check'>;
     readonly #resources: WorkerRunResources;
+    readonly #parts: WorkerParts;
 
     constructor(options: WorkerEngineOptions) {
         this.#options = options;
+        this.#parts =
+            options.parts ??
+            new WorkerParts(options.home.root, options.api, options.containers);
         this.#outcomes = new WorkerOutcomeLayout(options.home.root);
         this.#sessions = new WorkerSessionRuns(options.services);
         this.#versions = options.versions ?? new WorkerRunnerVersions();
@@ -102,6 +109,7 @@ export class WorkerEngine implements WorkerRunHost {
     }
 
     async admit(start: RunStart): Promise<WorkerAdmission> {
+        if (start.eval) WorkerPartFiles.check(this.#options.api, start.eval);
         const alias = packageAlias(start.session_id);
         const existed = Boolean(await this.#options.services.catalog.find(alias));
         try {
@@ -150,6 +158,7 @@ export class WorkerEngine implements WorkerRunHost {
 
     async launch(start: RunStart, launch: WorkerLaunch): Promise<string> {
         launch.signal.throwIfAborted();
+        if (start.eval) return this.#launchPart(start, launch);
         const smoke = this.#resources.begin(
             start.run_id,
             this.#options.home.root,
@@ -240,10 +249,12 @@ export class WorkerEngine implements WorkerRunHost {
     }
 
     events(session: string, after: number): Promise<WorkbenchEvent[]> {
+        if (this.#parts.owns(session)) return this.#parts.events(session, after);
         return this.#sessions.events(session, after);
     }
 
     async active(session: string): Promise<boolean> {
+        if (this.#parts.owns(session)) return this.#parts.active(session);
         const latest = await this.#sessions.latest(session);
         if (!latest) return false;
         const run = await this.#options.services.runs.reconcile(latest);
@@ -251,11 +262,13 @@ export class WorkerEngine implements WorkerRunHost {
     }
 
     async containerExists(session: string): Promise<boolean | undefined> {
+        if (this.#parts.owns(session)) return this.#parts.containerExists(session);
         const latest = await this.#sessions.latest(session);
         return latest ? this.#resources.containers.exists(latest.id) : undefined;
     }
 
     async fail(session: string, reason: string): Promise<void> {
+        if (this.#parts.owns(session)) return this.#parts.fail(session, reason);
         const latest = await this.#sessions.latest(session);
         if (latest) await this.#resources.stop(latest.id, 'failed', reason);
     }
@@ -265,6 +278,10 @@ export class WorkerEngine implements WorkerRunHost {
         command: WorkerCommand,
         context: WorkerRunContext
     ): Promise<void> {
+        if (this.#parts.owns(session)) {
+            if (command.kind === 'cancel') return this.#parts.cancel(session);
+            throw new WorkerRejection('This execution accepts cancellation only');
+        }
         const control = this.#options.services.control;
         if (command.kind === 'cancel') {
             await control.cancel(session, this.#resources);
@@ -332,6 +349,7 @@ export class WorkerEngine implements WorkerRunHost {
     }
 
     async outcomes(session: string, uploaded: string[]): Promise<WorkerOutcome[]> {
+        if (this.#parts.owns(session)) return [];
         const outcomes: WorkerOutcome[] = [];
         for (const id of await this.#sessions.ids(session)) {
             if (uploaded.includes(id)) continue;
@@ -349,6 +367,7 @@ export class WorkerEngine implements WorkerRunHost {
     }
 
     async discardOutcomes(session: string): Promise<boolean> {
+        if (this.#parts.owns(session)) return false;
         const runs = [];
         for (const id of await this.#sessions.ids(session)) {
             const run = await this.#options.services.runs.read(id);
@@ -359,6 +378,7 @@ export class WorkerEngine implements WorkerRunHost {
 
     async release(runId: string): Promise<void> {
         try {
+            await this.#parts.release(runId);
             await this.#resources.release(runId);
         } finally {
             await this.#options.environment.release(runId);
@@ -368,9 +388,66 @@ export class WorkerEngine implements WorkerRunHost {
     async recover(
         active: Array<{ run_id: string; runtime: string; session_id: string | null }>
     ): Promise<void> {
+        for (const run of active)
+            if (run.session_id && this.#parts.owns(run.session_id))
+                await this.#parts.active(run.session_id);
         await this.#options.environment.releaseExcept(
             new Set(active.map((run) => run.run_id))
         );
+    }
+
+    async #launchPart(start: RunStart, launch: WorkerLaunch): Promise<string> {
+        const { runner, providers } = await this.#package(
+            packageAlias(start.session_id)
+        );
+        const environment = await this.#options.environment.build(
+            runSpec(start),
+            runner,
+            launch.signal
+        );
+        const keys = Object.fromEntries(
+            Object.entries(start.env).filter(
+                ([name]) => !ReservedEnvironment.isReserved(name)
+            )
+        );
+        const connection = await this.#connection(
+            {
+                connection: start.connection,
+                member_id: start.started_by.member_id,
+                runner,
+                runtime: start.runtime,
+            },
+            async () => providers,
+            environment,
+            keys
+        );
+        const resolved = await new WorkbenchResolver().resolve(
+            packageAlias(start.session_id),
+            {
+                home: this.#options.home.root,
+                savedOnly: true,
+            }
+        );
+        try {
+            const workbench = withRuntime(resolved.workbench, start.runtime);
+            Object.assign(
+                environment,
+                new WorkbenchEnvironment(this.#options.runners).bind(
+                    workbench,
+                    { file: keys, explicit: new Map() },
+                    environment
+                )
+            );
+            return await this.#parts.launch(
+                start,
+                packageAlias(start.session_id),
+                environment,
+                connection,
+                launch
+            );
+        } finally {
+            await resolved.cleanup();
+        }
     }
 
     /**

@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { EvalCheckFiles as CoreCheckFiles } from './core/checkfiles.js';
 import { WorkbenchError } from './core/error.js';
 import { DiskEvalFiles } from './files.js';
+import { EvalFolder } from './folder.js';
 
 /** Materializes a core grading bundle for the runtime's disk file binding. */
 export class EvalCheckFiles {
@@ -39,6 +40,6 @@ export class EvalCheckFiles {
     }
 
     async cleanup(): Promise<void> {
-        if (this.temporary) await rm(this.temporary, { recursive: true, force: true });
+        await new EvalFolder(this.temporary).remove();
     }
 }
