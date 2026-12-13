@@ -18,6 +18,7 @@ import { WorkerPartRedaction } from './redaction.js';
 
 export interface WorkerPartResult {
     did_work: boolean;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null;
     broken: string | null;
     omitted: string[];
     refused_permissions: string[];
@@ -47,6 +48,7 @@ export class WorkerPartExecution {
         this.denyGithub = part.kind === 'agent' && part.start.kind === 'repository';
         const result: WorkerPartResult = {
             did_work: false,
+            ended: null,
             broken: null,
             omitted: [],
             refused_permissions: [],
@@ -168,6 +170,7 @@ export class WorkerPartExecution {
                 throw new Error('Finished work exceeds the archive size limit');
         } finally {
             if (execution) {
+                result.ended = execution.ended;
                 result.agent_ms = execution.agentTimeMs;
                 result.did_work = execution.didWork;
                 result.refused_permissions = [...execution.rejectedPermissions];
@@ -209,6 +212,7 @@ export class WorkerPartExecution {
             result.refused_permissions = [...execution.refusedPermissions];
             result.agent_ms = session.timeMs;
             result.broken = session.problem ?? null;
+            result.ended = execution.ended;
             const records = execution.records();
             result.did_work = records.tools.length > 0 || execution.didWork;
             await this.records(records.tools);
@@ -245,7 +249,17 @@ export class WorkerPartExecution {
                         prepare: async (
                             request: RuntimePrepareRequest
                         ): Promise<PreparedRuntime> => {
-                            const home = await this.directory();
+                            const home =
+                                hidden &&
+                                provider.placement === 'container' &&
+                                !Object.hasOwn(
+                                    this.dependencies.runners
+                                        .resolve(this.workbench.manifest.runner)
+                                        .credentials?.environment('') ?? {},
+                                    'HOME'
+                                )
+                                    ? await this.directory()
+                                    : undefined;
                             const temporary = await this.directory();
                             const environment = this.denyGithub
                                 ? this.withoutGithub(request.environment)
@@ -260,11 +274,8 @@ export class WorkerPartExecution {
                                 outcome: { directory: outbox },
                                 environment: {
                                     ...environment,
-                                    HOME: home,
+                                    ...(home ? { HOME: home } : {}),
                                     TMPDIR: temporary,
-                                    XDG_CONFIG_HOME: join(home, '.config'),
-                                    XDG_DATA_HOME: join(home, '.local/share'),
-                                    XDG_STATE_HOME: join(home, '.local/state'),
                                 },
                                 assets: [
                                     ...request.assets,
@@ -281,7 +292,7 @@ export class WorkerPartExecution {
                                           ]
                                         : []),
                                     ...[
-                                        home,
+                                        ...(home ? [home] : []),
                                         temporary,
                                         ...(hidden ? [hidden] : []),
                                     ].map((path) => ({
@@ -291,11 +302,8 @@ export class WorkerPartExecution {
                                 ],
                             });
                             Object.assign(runtime.environment, {
-                                HOME: runtime.pathFor(home),
+                                ...(home ? { HOME: runtime.pathFor(home) } : {}),
                                 TMPDIR: runtime.pathFor(temporary),
-                                XDG_CONFIG_HOME: `${runtime.pathFor(home)}/.config`,
-                                XDG_DATA_HOME: `${runtime.pathFor(home)}/.local/share`,
-                                XDG_STATE_HOME: `${runtime.pathFor(home)}/.local/state`,
                                 ...(hidden
                                     ? {
                                           CASE: `${runtime.pathFor(hidden)}/case`,

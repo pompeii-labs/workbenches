@@ -2,11 +2,11 @@ import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { EvalFolder } from '../evals/folder.js';
-import { ProcessProbe } from '../processes/probe.js';
 import { ProcessTree } from '../processes/tree.js';
 import { RunEvents, type WorkbenchEvent } from '../runs/events.js';
 import type { DockerRunContainers } from '../runtimes/docker/liveness.js';
 import type { WorkerLaunch } from './contracts.js';
+import { WorkerPartProcesses } from './partprocesses.js';
 import { WorkerPartState } from './partstate.js';
 import type { RunStart } from './protocol.js';
 
@@ -94,7 +94,8 @@ export class WorkerParts {
         const state = new WorkerPartState(this.home, session);
         const status = await state.status();
         if (!status || status.terminal) return false;
-        if (new ProcessProbe().alive(status.pid)) return true;
+        if (new WorkerPartProcesses().part(status.process, this.home, this.api))
+            return true;
         await this.fail(session, 'Execution process stopped before finishing');
         return false;
     }
@@ -103,8 +104,16 @@ export class WorkerParts {
         const state = new WorkerPartState(this.home, session);
         const status = await state.status();
         if (!status || status.terminal) return;
-        if (new ProcessProbe().alive(status.pid)) new ProcessTree().stop(status.pid);
-        for (const group of [status.pid, ...(await state.commandProcesses())]) {
+        const owned = new WorkerPartProcesses().part(
+            status.process,
+            this.home,
+            this.api
+        );
+        if (owned) new ProcessTree().stop(status.pid);
+        for (const group of [
+            ...(owned ? [status.pid] : []),
+            ...(await state.commandProcesses()),
+        ]) {
             if (group <= 0) continue;
             try {
                 process.kill(-group, 'SIGKILL');

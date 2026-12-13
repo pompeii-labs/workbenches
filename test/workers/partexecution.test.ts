@@ -7,6 +7,71 @@ import { EvalV2Grading } from '../../src/evals/v2/grading.js';
 import { WorkerPartFiles } from '../../src/workers/partfiles.js';
 import { PartFixture } from './partfixture.js';
 
+for (const kind of ['agent', 'judge'] as const) {
+    for (const ending of ['completed', 'timeout', 'failed', 'cancelled'] as const) {
+        test(`${kind} metadata records the ${ending} session ending`, async () => {
+            const f = await PartFixture.create();
+            const host = await f.executor();
+            const controller = new AbortController();
+            try {
+                f.action = async (_runtime, runner) => {
+                    await runner.emit({
+                        type: 'output.text',
+                        data: { text: 'Finished work' },
+                    });
+                    if (ending === 'failed') throw new Error('Native failure');
+                    if (ending === 'cancelled') controller.abort();
+                    if (ending === 'timeout' || ending === 'cancelled')
+                        await new Promise(() => {});
+                };
+                const part =
+                    kind === 'agent'
+                        ? { kind, start: { kind: 'empty' as const } }
+                        : {
+                              kind,
+                              start: { kind: 'empty' as const },
+                              work: await f.archive({}),
+                              hidden: await f.hidden(),
+                          };
+                const result = await host.execution.run(
+                    part,
+                    'Work',
+                    0.005,
+                    controller.signal
+                );
+                expect(result).toMatchObject({ ended: ending });
+                expect(
+                    JSON.parse(await readFile(join(host.output, 'part.json'), 'utf8'))
+                ).toMatchObject({ ended: ending });
+                if (kind === 'agent')
+                    expect(await stat(join(host.output, 'work.tar.gz'))).toBeTruthy();
+            } finally {
+                await host.cleanup();
+                await f.clean();
+            }
+        });
+    }
+}
+
+test('part metadata has no ending when no native session started', async () => {
+    const f = await PartFixture.create();
+    const host = await f.executor();
+    try {
+        const result = await host.execution.run(
+            {
+                kind: 'agent',
+                start: { kind: 'archive', url: `${f.server.url}/missing` },
+            },
+            'Work',
+            1
+        );
+        expect(result).toMatchObject({ ended: null });
+    } finally {
+        await host.cleanup();
+        await f.clean();
+    }
+});
+
 test('agent deadline starts at the prompt rather than runtime or session startup', async () => {
     const f = await PartFixture.create();
     const host = await f.executor();
@@ -134,6 +199,7 @@ for (const [name, run, id] of [
                 minutes
             );
             expect(result.broken).toBeNull();
+            expect(result).toMatchObject({ ended: null });
             const actual: unknown = JSON.parse(
                 await readFile(join(host.output, 'scripts.json'), 'utf8')
             );

@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WORKBENCH_EVENT_TYPES, type WorkbenchEvent } from '../runs/events.js';
+import { WorkerPartProcesses } from './partprocesses.js';
 import { isRecord } from './protocol.js';
 
 export interface WorkerPartStatus {
@@ -19,6 +20,7 @@ export interface WorkerPartStatus {
     runtime: string;
     terminal: boolean;
     container?: boolean;
+    process?: { pid: number; recorded: number; identity: string };
 }
 
 /** Non-secret durable observation and cancellation of a detached operation. */
@@ -51,11 +53,13 @@ export class WorkerPartState {
             typeof value.terminal !== 'boolean'
         )
             throw new Error('Invalid execution state');
+        const identity = new WorkerPartProcesses().parse(value.process);
         return {
             pid: value.pid,
             runner: value.runner,
             runtime: value.runtime,
             terminal: value.terminal,
+            ...(identity?.pid === value.pid ? { process: identity } : {}),
             ...(typeof value.container === 'boolean'
                 ? { container: value.container }
                 : {}),
@@ -65,7 +69,15 @@ export class WorkerPartState {
     async save(status: WorkerPartStatus): Promise<void> {
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
         const temporary = join(this.directory, `${crypto.randomUUID()}.tmp`);
-        await writeFile(temporary, JSON.stringify(status), { mode: 0o600 });
+        await writeFile(
+            temporary,
+            JSON.stringify({
+                ...status,
+                process:
+                    status.process ?? new WorkerPartProcesses().capture(status.pid),
+            }),
+            { mode: 0o600 }
+        );
         await rename(temporary, join(this.directory, 'state.json'));
     }
 
@@ -139,9 +151,14 @@ export class WorkerPartState {
     }
 
     commandProcess(pid: number): () => void {
-        appendFileSync(join(this.directory, 'processes.ndjson'), `${pid}\n`, {
-            mode: 0o600,
-        });
+        const identity = new WorkerPartProcesses().capture(pid);
+        appendFileSync(
+            join(this.directory, 'processes.ndjson'),
+            `${JSON.stringify(identity ?? null)}\n`,
+            {
+                mode: 0o600,
+            }
+        );
         return () =>
             appendFileSync(join(this.directory, 'processes.ndjson'), `${-pid}\n`, {
                 mode: 0o600,
@@ -154,10 +171,17 @@ export class WorkerPartState {
             'utf8'
         ).catch(() => '');
         const active = new Set<number>();
-        for (const pid of text.split('\n').map(Number)) {
-            if (!Number.isSafeInteger(pid) || pid === 0) continue;
-            if (pid > 0) active.add(pid);
-            else active.delete(-pid);
+        const processes = new WorkerPartProcesses();
+        for (const line of text.split('\n').filter(Boolean)) {
+            let value: unknown;
+            try {
+                value = JSON.parse(line);
+            } catch {
+                continue;
+            }
+            if (typeof value === 'number' && value < 0) active.delete(-value);
+            const identity = processes.parse(value);
+            if (processes.matches(identity) && identity) active.add(identity.pid);
         }
         return [...active];
     }

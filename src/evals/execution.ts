@@ -44,6 +44,7 @@ export class EvalExecution {
     permissionRejections = 0;
     readonly rejectedPermissions = new Set<string>();
     agentTimeMs = 0;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null = null;
 
     constructor(
         private readonly workbench: ResolvedWorkbench,
@@ -139,6 +140,7 @@ export class EvalExecution {
         });
         void deadline.catch(() => {});
         const abort = () => {
+            if (session) this.ended = 'cancelled';
             try {
                 void session?.cancelTurn().catch(() => {});
             } catch {}
@@ -150,6 +152,7 @@ export class EvalExecution {
         const startDeadline = () => {
             limit = setTimeout(() => {
                 expired = true;
+                if (session) this.ended = 'timeout';
                 try {
                     void session?.cancelTurn().catch(() => {});
                 } catch {}
@@ -184,6 +187,7 @@ export class EvalExecution {
                 })
                 .catch(() => {});
             session = await Promise.race([opening, deadline]);
+            this.ended = 'failed';
             if (expired)
                 throw new WorkbenchError(
                     'EVAL_RUNNER_TIMEOUT',
@@ -214,7 +218,14 @@ export class EvalExecution {
             const complete =
                 !expired &&
                 result.reason !== TRUNCATED_REASON &&
-                result.reason !== 'cancelled';
+                !['cancelled', 'error', 'failed'].includes(result.reason ?? '');
+            this.ended = expired
+                ? 'timeout'
+                : result.reason === 'cancelled'
+                  ? 'cancelled'
+                  : complete
+                    ? 'completed'
+                    : 'failed';
             return {
                 finalResponse: this.reply.finalResponse,
                 complete,

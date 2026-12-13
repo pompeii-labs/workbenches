@@ -37,6 +37,7 @@ test('judge preparation combines its own deadline with the assignment cancellati
         expect(result.broken).toContain('timed out');
         expect(observed?.aborted).toBe(true);
         expect(f.sessions).toBe(0);
+        expect(result).toMatchObject({ ended: null });
     } finally {
         await host.cleanup();
         await f.clean();

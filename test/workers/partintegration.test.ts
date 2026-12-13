@@ -5,6 +5,45 @@ import { WorkerPartState } from '../../src/workers/partstate.js';
 import { runStart } from './fixture.js';
 import { PartDaemonFixture } from './partdaemon.js';
 
+test('ordinary inherited shell and home strings survive reply event and record redaction', async () => {
+    const f = await PartDaemonFixture.create();
+    try {
+        const bin = join(f.fixture.cli.root, 'echo-bin');
+        const { mkdir, readFile } = await import('node:fs/promises');
+        const { resolve } = await import('node:path');
+        await mkdir(bin);
+        const source = await readFile(resolve('test/fixtures/evals/bin/pi'), 'utf8');
+        await writeFile(
+            join(bin, 'pi'),
+            source
+                .replace("'Created the greeting.'", "'/bin/bash ' + process.env.HOME")
+                .replace(
+                    'const text = judging',
+                    "emit({type:'tool_execution_end',toolCallId:'call',toolName:'echo',result:{content:[{type:'text',text:'/bin/bash '+process.env.HOME}]},isError:false});\nconst text = judging"
+                ),
+            { mode: 0o700 }
+        );
+        const dependencies = f.fixture.dependencies.bind(f.fixture);
+        f.fixture.dependencies = () => {
+            const result = dependencies();
+            result.environment.PATH = `${bin}:${result.environment.PATH}`;
+            result.environment.SHELL = '/bin/bash';
+            return result;
+        };
+        await f.start();
+        f.send({ kind: 'agent', start: { kind: 'empty' } });
+        await f.finished();
+        const events = JSON.stringify(f.fixture.server.events('run_1'));
+        expect(events).toContain('/bin/bash');
+        expect(events).toContain(f.home.anonymousDirectory);
+        const records = new TextDecoder().decode(f.uploaded.get('records.ndjson'));
+        expect(records).toContain('/bin/bash');
+        expect(records).toContain(f.home.anonymousDirectory);
+    } finally {
+        await f.clean();
+    }
+}, 20000);
+
 test('a script deadline returns the local ungraded result and removes its hidden and runtime files', async () => {
     const f = await PartDaemonFixture.create();
     try {

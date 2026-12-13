@@ -44,6 +44,8 @@ Repository starting files are read from raw Git blobs, using the local eval tree
 
 Scripts use a disposable finished-work copy with the local grader's `CASE`, `SHARED`, `REPLY`, `OUTPUT`, `RESULT`, `HOME` and `TMPDIR`. They start no native runner session. Judges use the same baseline and intent-to-add index as local judging, so changed, deleted, new and renamed files appear in the diff while ignored files stay available on disk. Judge permissions are allowed once in Docker and rejected on local; questions are rejected. Agent permissions and questions are always rejected.
 
+Agent sessions retain exactly the ordinary assignment's `HOME` and XDG variables. Local judges also retain these variables, including the member home required for the macOS keychain. Container judges may use a temporary `HOME`, but neither placement replaces variables set by the runner's credential contract, including mounted data and database locations. Both session kinds receive a disposable temporary directory. Script checks keep their isolated home because they start no runner.
+
 Inputs, working files, hidden files, temporary home and temporary directories are removed before upload. Container cleanup is part of execution cleanup. Ordinary member sign-ins are not deleted. Local execution has the same lack of filesystem isolation as a local eval; temporary copies are not an operating-system security boundary.
 
 ## Returned files
@@ -56,11 +58,12 @@ The ordinary outcome upload implementation returns these files:
 | Scripts | `scripts.json`, `part.json` |
 | Judge | `records.ndjson`, any admitted files under `evidence/`, `part.json` |
 
-`scripts.json` is an `EvalV2ScriptGrade`, including ungraded infrastructure problems such as exit 127, a timeout or malformed `RESULT`. `records.ndjson` contains every captured `RunnerToolRecord`, one JSON object per line, with exact supplied credentials and recognizable credential patterns redacted. Judge evidence uses the local 20-file and 20-MiB admission policy. No usage summary, transcript, judge reply or agent reply is uploaded again; those already travel as normalized events.
+`scripts.json` is an `EvalV2ScriptGrade`, including ungraded infrastructure problems such as exit 127, a timeout or malformed `RESULT`. `records.ndjson` contains every captured `RunnerToolRecord`, one JSON object per line. Events and records redact the values of `run.start.env`, the run token, the image-pull password, the repository fetch credential and recognizable credential patterns, not ordinary inherited environment values. Judge evidence uses the local 20-file and 20-MiB admission policy. No usage summary, transcript, judge reply or agent reply is uploaded again; those already travel as normalized events.
 
 ```typescript
 interface Part {
     did_work: boolean;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null;
     broken: string | null;
     omitted: string[];
     refused_permissions: string[];
@@ -70,10 +73,12 @@ interface Part {
 }
 ```
 
-`did_work` records native activity before ending, not success. `broken` is a redacted execution or infrastructure reason, or null; script verdicts and script grading problems remain in `scripts.json`. `omitted` lists archived paths left out of finished work. `refused_permissions` contains distinct refused action names. `agent_ms` is native agent prompt time, judge session time, or zero for scripts. `runner_version` is the native version, or null when no runner started or its version could not be read. `notes` records dropped or unavailable judge evidence. Startup or transfer failures may return only diagnostic files, never invented work.
+`did_work` records native activity before ending, not success. `ended` records how the native session ended, or null when none started, including script assignments. A timeout still returns valid finished work for grading. `broken` is a redacted execution or infrastructure reason, or null; script verdicts and script grading problems remain in `scripts.json`. `omitted` lists archived paths left out of finished work. `refused_permissions` contains distinct refused action names. `agent_ms` is native agent prompt time, judge session time, or zero for scripts. `runner_version` is the native version, or null when no runner started or its version could not be read. `notes` records dropped or unavailable judge evidence. Startup or transfer failures may return only diagnostic files, never invented work.
 
 ## Lifetime
 
 Each operation runs in a detached process, using a private input pipe for its assignment and holding its upload token in memory. It survives daemon restarts, including while running and while uploading, without re-executing or re-uploading through the new daemon. Its non-secret journal supplies normal replay cursors and one terminal event. Cancellation is available throughout execution and upload. Uploads retain the ordinary bounded retry and idempotent completion behavior.
 
 Finished operation files are removed as soon as upload is confirmed or given up, even when upload fails. They do not become resumable sessions and are not kept for seven days. A crashed execution is not retried: the worker stops its process groups and scoped containers, removes its working files and records one failure, repairing an incomplete final journal entry if necessary. Only non-secret observation records remain for event replay. Ordinary assignments without `eval` still use the existing detached-session, outcome, continuation and retention path.
+
+Persisted process records carry a process-lifetime fingerprint and recording time. Records from before the current boot, legacy bare command PIDs and records whose live identity no longer matches are never signalled. An execution also has to retain its `__worker-part` command before its PID can keep a slot active or be stopped. Unverifiable records end as failed rather than claiming ownership of another program.

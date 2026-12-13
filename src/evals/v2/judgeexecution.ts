@@ -18,6 +18,7 @@ export class EvalV2JudgeExecution {
     private readonly controller = new AbortController();
     private prepared: Awaited<ReturnType<ExecutionPreparation['prepare']>> | undefined;
     runnerVersion: string | undefined;
+    ended: 'completed' | 'timeout' | 'failed' | 'cancelled' | null = null;
     readonly refusedPermissions = new Set<string>();
     private readonly executable: string;
 
@@ -86,17 +87,22 @@ export class EvalV2JudgeExecution {
         let stopped = false;
         try {
             const deadline = new Promise<never>((_resolve, reject) => {
-                const stop = (message: string) => {
+                const stop = (message: string, ended: 'timeout' | 'cancelled') => {
                     stopped = true;
+                    if (session) this.ended = ended;
                     this.controller.abort(new Error(message));
                     void session?.cancelTurn().catch(() => {});
                     reject(new Error(message));
                 };
                 timer = setTimeout(
-                    () => stop(`Judge timed out after ${this.timeoutMinutes} minutes.`),
+                    () =>
+                        stop(
+                            `Judge timed out after ${this.timeoutMinutes} minutes.`,
+                            'timeout'
+                        ),
                     this.timeoutMinutes * 60000
                 );
-                abort = () => stop('Evaluation cancelled.');
+                abort = () => stop('Evaluation cancelled.', 'cancelled');
                 signal?.addEventListener('abort', abort, { once: true });
                 if (signal?.aborted) abort();
             });
@@ -149,11 +155,13 @@ export class EvalV2JudgeExecution {
                         requestQuestion: async () => ({ outcome: 'rejected' }),
                     },
                 });
+                if (!stopped) this.ended = 'failed';
                 if (this.controller.signal.aborted) {
                     await session.close();
                     this.controller.signal.throwIfAborted();
                 }
                 const ending = await session.prompt(prompt);
+                if (!stopped && ending.reason === 'cancelled') this.ended = 'cancelled';
                 if (
                     this.reply.failed ||
                     (ending.reason &&
@@ -164,6 +172,7 @@ export class EvalV2JudgeExecution {
                     throw new Error(
                         `Judge session ended: ${ending.reason ?? 'failed'}`
                     );
+                if (!stopped) this.ended = 'completed';
             };
             await Promise.race([perform(), deadline]);
         } catch (error) {

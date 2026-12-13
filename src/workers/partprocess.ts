@@ -54,9 +54,6 @@ export class WorkerPartProcess {
             ...Object.values(start.env),
             start.run_token,
             start.image_pull?.password ?? '',
-            ...Object.values(process.env).filter(
-                (value): value is string => typeof value === 'string'
-            ),
             ...('start' in start.eval && start.eval.start.kind === 'repository'
                 ? [start.eval.start.credential ?? '']
                 : []),
