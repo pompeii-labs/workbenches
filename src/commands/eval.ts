@@ -45,6 +45,10 @@ export const evalCommand = defineCommand({
             default: false,
             description: 'Plan and run on workbenches.dev using wb login',
         },
+        worker: {
+            type: 'string',
+            description: 'With --cloud: run on this organization worker, by its slug',
+        },
         failures: {
             type: 'boolean',
             description: 'With show: only attempts that did not pass, with reasons',
@@ -154,6 +158,7 @@ export const evalCommand = defineCommand({
             await new EvalCloudCommand(CloudClient.from(data)).run(args, rawArgs);
             return;
         }
+        if (args.worker !== undefined) throw new Error('--worker requires --cloud');
         rejectUnknownOptions(rawArgs);
         const home = workbenchHome();
         if (

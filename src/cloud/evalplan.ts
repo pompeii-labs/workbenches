@@ -22,7 +22,10 @@ export interface CloudEvalPlan {
     parallel: number;
     max_cost_usd: number | null;
     counts: { agent_sessions: number; judge_sessions: number };
-    sandbox_hours: number;
+    runtime: string;
+    /** A worker runs every session, so the plan has no sandbox hours. */
+    worker?: { slug: string };
+    sandbox_hours?: number;
     judge: { model: string; route: { provider: string } } | null;
 }
 
@@ -44,8 +47,12 @@ export class CloudEvalPlanning {
         const lines = [
             `Eval plan: ${count(plan.cases.length, 'case')}, ${count(plan.setups.length, 'setup')}, ${count(plan.trials, 'attempt')} each`,
             `  ${count(plan.counts.agent_sessions, 'agent run')}, ${count(plan.counts.judge_sessions, 'judge session')}${plan.judge ? ` with ${plan.judge.model} through ${plan.judge.route.provider}` : ''}`,
-            `  workbenches.dev, ${plan.parallel} at a time, ${plan.max_cost_usd === null ? 'no cost cap' : `stops starting work at $${plan.max_cost_usd}`}`,
-            `  At most ${plan.sandbox_hours.toFixed(1)} sandbox hours, if every session runs to its time limit`,
+            `  ${plan.worker ? `Worker ${plan.worker.slug}, ${plan.runtime}` : 'workbenches.dev'}, ${plan.parallel} at a time, ${plan.max_cost_usd === null ? 'no cost cap' : `stops starting work at $${plan.max_cost_usd}`}`,
+            ...(plan.sandbox_hours === undefined
+                ? []
+                : [
+                      `  At most ${plan.sandbox_hours.toFixed(1)} sandbox hours, if every session runs to its time limit`,
+                  ]),
             '',
             'Setups',
             ...plan.setups.flatMap((setup) => {
@@ -135,7 +142,10 @@ export class CloudEvalPlanning {
             record(value.counts) &&
             whole(value.counts.agent_sessions) &&
             whole(value.counts.judge_sessions) &&
-            amount(value.sandbox_hours) &&
+            text(value.runtime) &&
+            (value.worker === undefined
+                ? amount(value.sandbox_hours)
+                : record(value.worker) && text(value.worker.slug)) &&
             (value.judge === null || routed(value.judge))
         );
     }

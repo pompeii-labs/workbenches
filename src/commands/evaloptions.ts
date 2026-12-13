@@ -27,6 +27,7 @@ export function rejectUnknownOptions(raw: string[]): void {
         '--env-file',
         '--env',
         '--runtime',
+        '--worker',
         '--split',
         '--vs',
         '--no-compare',

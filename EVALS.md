@@ -222,7 +222,9 @@ wb eval open <id> --case example --setup next
 wb eval cancel <id>
 ```
 
-It takes `--case`, `--setup`, `--trials`, `--parallel`, `--max-cost`, `--dry-run`, `--yes` and `--json`, and needs a cap here or in `eval.yml`. Push a local package with `wb push` first. Without a version it uses the latest release.
+It takes `--case`, `--setup`, `--trials`, `--parallel`, `--max-cost`, `--worker`, `--dry-run`, `--yes` and `--json`, and needs a cap here or in `eval.yml`. Push a local package with `wb push` first. Without a version it uses the latest release.
+
+With `--worker <name>`, every session runs on one of your organization's own machines instead, without sandbox hours. The worker must be online, run `wb` 1.13.0 or later, and have one runtime, Docker or local, that fits every setup. Agents use your own sign-in on that machine when there is one, and the judge uses the organization's key.
 
 The eval doesn't need your terminal. After Ctrl-C or a lost connection it goes on, and `show` finds it again. `show`, `open` and `cancel` recognize a cloud eval by its `wbe_` id. Results and files stay on workbenches.dev until you `open` them.
 

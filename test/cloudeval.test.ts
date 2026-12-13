@@ -304,6 +304,21 @@ test('all request overrides reach the service and JSON is one unchanged final ev
         max_cost_usd: 20,
     });
 });
+test('a worker plan names the worker, has no sandbox hours and sends the slug', async () => {
+    const { sandbox_hours: _, ...free } = plan();
+    planned = { ...free, runtime: 'docker', worker: { id: 'w', slug: 'build-box' } };
+    const result = await cli([
+        'example/expert',
+        '--cloud',
+        '--yes',
+        '--worker',
+        'build-box',
+    ]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain('Worker build-box, docker, 1 at a time');
+    expect(result.stderr).not.toContain('sandbox hours');
+    expect(requests[1]?.body).toMatchObject({ worker: 'build-box' });
+});
 test('accepted start retries with the same idempotency key', async () => {
     failStart = true;
     const result = await cli(['example/expert', '--cloud', '--yes']);

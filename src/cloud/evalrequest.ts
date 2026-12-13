@@ -40,6 +40,8 @@ export class CloudEvalRequest {
             const values = this.values(raw, flag);
             if (values.length) body[field] = values;
         }
+        const worker = this.values(raw, 'worker').at(-1);
+        if (worker !== undefined) body.worker = worker;
         for (const [flag, field] of [
             ['trials', 'trials'],
             ['parallel', 'parallel'],
