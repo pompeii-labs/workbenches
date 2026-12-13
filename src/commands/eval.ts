@@ -31,14 +31,14 @@ export interface EvalCommandArguments {
 export const evalCommand = defineCommand({
     meta: {
         name: 'eval',
-        description: 'Measure a Workbench using packaged eval cases and setups.',
+        description: 'Compare Workbench versions, models and setups on real cases.',
     },
     args: {
         workbench: {
             type: 'positional',
             required: true,
             description:
-                'Saved alias, org/name[@version] with --cloud, or init/show/open/rm/cancel',
+                'Saved alias, org/name[@version] with --cloud, or init, show, open, rm or cancel',
         },
         cloud: {
             type: 'boolean',
@@ -51,7 +51,7 @@ export const evalCommand = defineCommand({
         },
         trial: {
             type: 'string',
-            description: 'With open: trial number (default first matching trial)',
+            description: 'With open: attempt number (default first match)',
         },
         to: {
             type: 'string',
@@ -60,7 +60,7 @@ export const evalCommand = defineCommand({
         case: { type: 'string', description: 'Case name (repeatable)' },
         setup: {
             type: 'string',
-            description: 'Spec 2 setup name (repeatable, baseline always included)',
+            description: 'Setup name (repeatable, baseline always included)',
         },
         'env-file': {
             type: 'string',
@@ -78,30 +78,32 @@ export const evalCommand = defineCommand({
             description:
                 'Declared runtime to use: local or docker (default first supported)',
         },
-        split: { type: 'string', description: 'train, holdout, or all' },
+        split: { type: 'string', description: 'Spec 1 only: train, holdout, or all' },
         vs: {
             type: 'string',
-            description:
-                'Comparison provider/model (repeatable, replaces configured models)',
+            description: 'Spec 1 only: comparison provider/model (repeatable)',
         },
         compare: {
             type: 'boolean',
-            description: 'Disable comparison with --no-compare',
+            description: 'Spec 1 only: disable comparison with --no-compare',
         },
-        trials: { type: 'string', description: 'Trials per case and arm (default 3)' },
+        trials: {
+            type: 'string',
+            description: 'Attempts per case and setup (default 3)',
+        },
         parallel: {
             type: 'string',
-            description: 'Maximum simultaneous trials (default 1)',
+            description: 'Attempts at the same time (default 1)',
         },
         'max-cost': {
             type: 'string',
-            description: 'Stop starting trials once this USD total is reached',
+            description: 'Stop starting attempts once this USD total is reached',
         },
         calibrate: {
             type: 'boolean',
             default: false,
             description:
-                'Check reference and starting workspaces without agent calls; rubrics still call the judge',
+                'Prove the cases with their checks and the judge, without agents',
         },
         json: {
             type: 'boolean',

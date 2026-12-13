@@ -1,166 +1,244 @@
 # Workbench evaluations
 
-`wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol.
+An eval answers whether a Workbench does its job, and whether a change made it better. It gives the same real requests to several setups, such as this version, the last one and a plain model, then checks the finished work with yes or no questions.
 
-## Spec 2 execution
+This guide describes `spec: 2`, which `wb eval init` creates. Evals written with `spec: 1` keep working and are described in [Spec 1 evals](#spec-1-evals).
 
-### Run on workbenches.dev
-
-`wb eval org/name[@version] --cloud` plans and runs a pushed version on workbenches.dev using the organization key from `wb login`. A bare reference selects the latest release. The CLI always requests and displays the service's dry-run plan before asking for confirmation. Use `--yes` without a terminal or with `--json`. Starting requires a cap in the plan or `--max-cost <USD>`; `--dry-run` only prints the plan. `--case`, `--setup`, `--trials`, `--parallel` and `--max-cost` are sent to the service. Local paths, aliases and Git references are refused with a `wb push` command. `--runtime`, `--env`, `--env-file`, `--calibrate`, `--split`, `--vs` and comparison switches are refused rather than ignored.
+## Start here
 
 ```sh
-wb eval example/expert@1.0.0 --cloud --max-cost 20 --yes
-wb eval show wbe_abcdefghijklmnopqrstuvwx
-wb eval show wbe_abcdefghijklmnopqrstuvwx --failures
-wb eval open wbe_abcdefghijklmnopqrstuvwx --case example --setup next
-wb eval cancel wbe_abcdefghijklmnopqrstuvwx
+wb eval init .#my-workbench          # creates evals/ with one example case
+wb validate .#my-workbench           # checks the files
+wb save ./.workbenches/my-workbench
+wb eval my-workbench --dry-run       # shows the plan, starts nothing
+wb eval my-workbench --calibrate     # proves the cases, without paying for agents
+wb eval my-workbench --max-cost 10   # runs it
 ```
 
-The CLI is an observer, not an executor or grader. It polls no faster than every three seconds, backs off over longer watches, prints changed attempt counts and cost to stderr, and labels incomplete cost. Temporary connection failures retry quietly, then report the unchanged request error and a `wb eval show <id>` command. Neither a lost connection nor Ctrl-C cancels the eval. Ctrl-C exits 130 and prints `Stopped watching. Evaluation <id> is still running.`, followed by `wb eval show <id>` and `wb eval cancel <id>`. The final report uses the local report renderer and records stopped or incomplete evaluation state without changing the service's verdicts. Measurement exit codes match local spec 2. `--json` prints one final server eval object, including extra server fields, with plan and progress on stderr.
+Everything lives in the package's `evals/` folder:
 
-`show`, `open` and `cancel` route `wbe_` IDs to workbenches.dev without a `--cloud` flag. `show` on a running eval prints progress and finished attempts without waiting; omitting the ID stays local. `show --failures` works with local and cloud results and lists required no or unclear answers, plus ungraded, broken and not-run attempts, with reasons and copyable open commands. Spec 1 failures remain readable, but their finished files were not retained. `rm` only removes local results; `cancel` only stops cloud evals.
+```text
+evals/
+  eval.yml                  what to compare, and how
+  cases/<case>/case.yml     one request and its checks, next to the check's own files
+  fixtures/<name>/          starting folders
+  shared/                   files every case's checks can use
+  variants/                 other instructions, skills and runner configuration to try
+  candidates/<name>/        whole Workbenches to choose from
+```
 
-Cloud `open` selects case and setup as local `open` does, defaults to the first trial, refuses ambiguous attempts, and requires a new or empty destination. It downloads the signed work link privately to a temporary file, then calls the same `EvalV2Archive.unpack` as local `open`. A failed download or unsafe archive leaves no restored files or temporary download. A retried attempt opens its retry's work. Cloud results are not copied into local history and local results are not uploaded; only explicit `open` restores cloud files.
+The agent never sees this folder. Case names, fixtures and setups are lowercase words joined by hyphens. Links and special files are refused.
 
-`wb validate` reads `evals/eval.yml` with `spec: 2` without resolving releases or repositories. `wb eval` freezes the package, resolves every selected starting, solution and mistake commit, resolves setups into complete packages, checks them, and prints a plan to stderr before confirmation. It proves the selected cases with scripts, runs the attempts, grades their steps and prints the verdict report. With `--calibrate`, script and judge checks together prove the selected examples without measurement attempts. `wb eval init` scaffolds spec 2. Unknown eval spec numbers require upgrading `wb`.
+## What to compare
 
-`wb eval <alias> --dry-run` prints the checked plan and exits without confirmation, case proving or sessions, including on non-interactive input. `--json` prints one plan document on stdout. Normal measurement writes one result document under `evals/<id>/result.json` in the Workbench home. It checkpoints after every ended attempt, so a crash loses only running attempts. Ctrl+C cancels active sessions, cleans up temporary runtimes and folders, saves a `cancelled` document and prints its id. Measurement exits 0 regardless of the verdict, 1 for broken execution, or 130 for cancellation.
+`eval.yml` can be this short. It compares this version with the last release:
 
-Attempts follow `EvalV2Order`, with at most `parallel` active. Each attempt runs all its steps in order, then grades each step with scripts before the judge. A timeout is graded on the files left behind. Only a break before any agent work is retried once in the same slot, recorded as `tries: 2`. Work and grading are never repeated as infrastructure retries. Three consecutive attempts for one setup breaking before work with the same reason stop that setup's remaining slots.
+```yaml
+spec: 2
+judge: { model: openai/gpt-6.2-sol }
+```
 
-One `EvalV2Budget` counts agent and judge API spend together. At `max_cost`, or after an unknown API charge with a cap, no new attempts start; the remaining slots are `not_run` with the cap reason or the identity of the unknown call. Started attempts finish every grading session, including the judge's fresh second session. Calibration instead checks the budget before each new judge session and retry. Subscription charges have `billing: subscription`, cost 0 and a separate runner estimate, which never consumes the cap.
-
-Spec 2 requires `eval.yml` and at least one `cases/<name>/case.yml`. Case and setup names are lowercase with hyphens. Shared starting folders live in `fixtures/<name>/`, hidden check files in the case folder or `shared/`, alternative instructions, skills and runner configuration in `variants/`, and whole alternative packages in `candidates/<name>/`. The old `train/`, `holdout/`, and `check-files/` layouts are refused. Eval files and folders cannot be symlinks or special files.
+Name the setups to compare something else:
 
 ```yaml
 spec: 2
 setups:
-  next: { workbench: self }
+  current: { workbench: self }
   last: { workbench: self@0.1.2 }
-  plain: { runner: pi, model: openai/example }
+  short-prompt: { workbench: self, instructions: variants/short.md }
+  cheaper: { workbench: self, model: openai/gpt-5.6-terra }
+  plain: { runner: opencode, model: openai/gpt-6.2-sol }
 baseline: last
 trials: 3
-parallel: 1
+parallel: 2
 max_cost: 20
-judge: { model: openai/example }
+judge: { model: openai/gpt-6.2-sol }
 ```
 
-`setups` is optional and, when present, is a nonempty mapping. `baseline` must name a declared setup. Without it, the plan has no baseline and no setup is called better or worse. Trials and parallelism are positive integers, defaulting to 3 and 1; the optional cost cap is finite and nonnegative. `judge.model` is required if any check uses `judge`.
+| Key | Use |
+| --- | --- |
+| `setups` | The setups to compare. Without it, this version runs against the last different release, or against its own model without the Workbench when there is none |
+| `baseline` | The setup the others are compared with. Without it, nothing is called better or worse |
+| `trials` | Attempts per case and setup. Default 3 |
+| `parallel` | Attempts at the same time. Default 1 |
+| `max_cost` | Stops starting new work at this many dollars, for agents and judge together |
+| `judge` | `{ model, runner, image }`. The model is required when a check uses `judge` |
 
-`judge` also accepts `runner` and `image`. The runner defaults to the evaluated Workbench's runner, not a setup's. The image defaults to the evaluated Workbench's runtime environment, including a Dockerfile-built image, then to the runner's platform image when no image is declared. An explicit image accepts the same image reference strings as a Workbench, including custom registries, and must contain the runner, app requirements and any browser needed by the checks. Image overrides require Docker. Judge packages use `EvalV2Plain` isolation: empty instructions, no Workbench skills, tools, servers, environment declarations, workspace requirements or native expertise configuration. Container permissions are unrestricted; local permission requests are rejected rather than silently granting full machine access. The judge resolves and preflights its own route and key before the plan. Its isolated package names the immutable image from the first check and carries no Dockerfile or build context. The plan shows the judge model, route and image, and notes when the judge model is also a compared model without refusing the eval.
+### A Workbench setup
 
-A Workbench setup uses `workbench: self`, `self@<full-semver>`, `org/name`, `org/name@<full-semver>`, or `./candidates/<name>`. Candidate manifests must parse. Optional swaps are `model: provider/model`, `instructions` (a `.md` or `.markdown` file), `skills` (the complete list, including an empty list), and `runner_config` (a file or folder). Paths are relative to `evals/`, must exist, and must be inside `variants/` or `candidates/`, because a swap becomes part of what the agent sees. Skill values containing `/` identify folders containing `SKILL.md`; other values name package skills. Skill names are checked for unversioned `self` and candidates, and deferred for remote or versioned packages. To change a package's runner or image, copy it into `candidates/` instead of overriding those keys.
+`workbench` is `self`, `self@0.1.2`, `org/name`, `org/name@1.0.0`, or `./candidates/<name>`. Any of these can be swapped, and everything else stays the same:
 
-A plain setup requires a known `runner` and `model: provider/model`, with optional `runner_config` and a versioned platform base `image` matching that runner, using the same image rule as spec 1. Plain setups cannot have instructions or skills. Either setup kind may declare a nonempty `team` of Workbench members with the same swaps. Members cannot declare a nested team. Optional member names follow the lowercase-hyphen rule; otherwise the last component of the Workbench reference, excluding its version, supplies the name (`self` stays `self`). Names must be unique.
+| Key | Swaps |
+| --- | --- |
+| `model` | The model. The Workbench's own provider routes still apply |
+| `instructions` | The instructions file, a Markdown file |
+| `skills` | The complete list of skills. A name keeps one of the package's skills, a path adds a folder. An empty list removes them all |
+| `runner_config` | The runner's configuration file or folder, for example for another reasoning level |
 
-### Setup resolution and preflight
+Paths are relative to `evals/` and must be in `variants/` or `candidates/`, because the agent sees what is swapped in. To try another runner or image, copy the package into `candidates/`. Change one thing per setup to learn why something won.
 
-`self` uses the bytes frozen at the start, never later disk edits. `self@<version>` uses the saved alias's registry identity, or the default connected organization and manifest name for a local package. Without either identity, use `org/name@<version>`. Registry setups use the existing registry client and sign-ins. An unversioned reference selects the latest accessible release and records its exact version; a missing or inaccessible version is refused without disclosing private package visibility. Candidates use normal Workbench validation.
+`self` is the package as it was when the eval started. A reference without a version uses the latest release you can access, and the result records which one it was.
 
-Swaps replace only their named manifest field and promote their files from `evals/` into the runnable package. Other package files and manifest fields remain unchanged. `skills` replaces the complete list: a name keeps a declared source skill, and a path adds a folder. Missing names, duplicate resulting skill names, invalid packages, and unreachable model swaps fail before confirmation. Model swaps retain the package's locked routes rather than silently choosing other providers.
+### A plain setup
 
-When `setups` is omitted, compare `next` (`self`) with `last` (the latest release of the same registry Workbench), baseline `last`. When their package digests match, use the previous non-withdrawn release instead. The digest includes the manifest, including its version, but excludes `evals/`. If no differing release is available, or the registry identity is unknown, compare `next` with the same runner and model as `plain`, baseline `plain`. Registry lookup failures are errors, not evidence that no release exists. The plan explains its choice.
+`runner` and `model` without `workbench` run a model on its own, with no instructions, skills, tools or servers. It keeps the Workbench's permissions and machine size on the same runner. Give it a `runner_config` of its own, or an `image` from the platform's base images, when the comparison needs one. In Docker, a plain setup on another runner may use every tool.
 
-Plain packages have empty instructions and no Workbench skills, tools, MCP servers, environment declarations or workspace requirements. Only machine memory and runtime machine class carry over. On the same runner, the existing `evalConfiguration` isolation retains model connectivity and permission rules from the Workbench. A setup's own `runner_config` is used whole instead, because its author chose it for this comparison. Another runner requires its own configuration on local; full machine permissions are never implied. In Docker, another runner, or a setup with its own `runner_config`, may use every tool unless that configuration states permission rules. Its image is the setup's image or that runner's bare platform base image. Image overrides on local are refused.
+`team` is reserved for setups in which one agent hands work to others. `wb eval` refuses it for now.
 
-Before confirmation, every selected setup must declare the eval runtime, validate as a normal package, resolve an authenticated model route, satisfy required environment bindings, and have an available image. These checks use normal smoke preflight and may prepare Docker infrastructure, but never start a model session. All failing setups are reported together with their names and fixes. A judge route is checked only when selected cases contain judge checks. Teams are refused with `EVAL_TEAMS_UNSUPPORTED` and the setup name.
+## Cases
 
-Every built package excludes all `evals/` paths, including hidden case files, unselected candidates and variants. Leak lint checks instructions, skills and runner configuration for complete case prompt sentences of at least eight words, across all cases and steps. Spec 2 has no holdout split, so case names are not checked.
-
-`--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env`, `--env-file`, `--calibrate` and `--yes` work for spec 2. Repeat `--setup <name>` to select setups; the baseline is always included. `--vs`, `--no-compare` and `--split` are spec 1 only: use the setup mapping and `--setup` instead. Temporary packages and grading copies are removed on success, failure and cancellation.
-
-The plan lists cases, resolved full commit ids, each setup's origin and exact released version, swaps, runner, model, resolved route, image and digest, the baseline, attempts per setup, total agent sessions, judge sessions, parallelism and cost cap. Each attempt runs one agent session per step, or one for a case without steps. One judge session is planned per judged case or step per attempt, combining that step's judge checks. Attempts interleave setups within each trial, then advance to the next trial, with cases in file order. Unsafe integer totals are refused. A built setup carries its package bytes and identity metadata into result recording.
-
-### Cases
+A case is one request, the files it starts from, and what has to be true at the end:
 
 ```yaml
-prompt: Add a speaker filter.
+prompt: Add a speaker filter to the transcript page.
 workspace: { repository: example/app, commit: "21832921" }
 timeout: 45m
 solution: { commit: "e8b0d059" }
 mistake: { patch: first-try.patch }
 checks:
-  - run: bun $CASE/grade.ts
+  - id: tests
+    run: bun test
   - id: keeps-turns
-    judge: Both turns show with their own times.
+    judge: Filter to someone who spoke twice. Both turns show, each with its own time.
   - id: tab-title
     judge: The browser tab names the open page.
     optional: true
 ```
 
-A case requires nonempty `prompt` text and a nonempty `checks` list with at least one required check. Every check has exactly one nonempty `run` command or `judge` statement. Ids follow the lowercase-hyphen rule and are unique in their list; judge checks require ids. `optional` defaults to false and must be boolean. A run check without an id is a self-reporting script, counts as required, and cannot declare `optional`.
+| Key | Use |
+| --- | --- |
+| `prompt` | What a person would type |
+| `workspace` | `{ fixture: name }` or `{ repository: owner/name, commit: "sha" }`. Without it, an empty folder |
+| `checks` | Yes or no questions. At least one is required to pass |
+| `timeout` | The agent's time, such as `45m` or `2h`. Default `30m` |
+| `solution` | Finished work that must pass: `{ commit: "sha" }`, or `{ patch: file }` from the case's folder |
+| `mistake` | Finished work that must fail, such as a first attempt that had to be corrected |
+| `steps` | Several requests in a row instead of one: a list of `prompt`, `checks` and optional `timeout` |
 
-Omitted workspace means an empty folder. Otherwise choose `{ fixture: <name> }` for an existing shared fixture folder or `{ repository: owner/name, commit: "<sha>" }`. Commits must be quoted strings containing 7 to 40 lowercase hexadecimal characters; numeric YAML values are refused, never converted. Timeout is whole minutes or hours such as `45m` or `2h`, at least one minute, defaulting to 30 minutes. The reader returns minutes.
+Quote commits. YAML reads some of them as numbers, and those are refused.
 
-Optional `solution` and `mistake` each choose a quoted commit (only with a repository workspace) or a patch file relative to and contained within the case folder. Instead of a case prompt and checks, use nonempty `steps: [{ prompt, checks, timeout? }]`. Case timeout supplies the step default, ids are unique within each step, and steps cannot be combined with case-level prompt, checks, solution, or mistake.
+**Repositories.** The agent gets exactly the files of that commit, in a new Git repository with one commit, no remote and no history. The files are fetched with your GitHub access, which the agent doesn't get. A setup that requires `GITHUB_TOKEN` or `GH_TOKEN` can't run a repository case. Submodules, Git LFS and links that leave the repository are refused, and so are more than 500 MiB of files.
 
-Repository workspaces contain exactly the files of the named GitHub commit. Short ids resolve to full ids; inaccessible repositories and unknown or ambiguous commits fail before the plan, including answer commits. The local host uses the person's GitHub access over HTTPS, fetches only the requested commit with depth one, and reads blobs directly from Git objects, not a checkout or archive. Attributes and filters cannot rewrite the starting bytes. Each full commit is fetched once per eval, cached only inside the eval's temporary folder, and removed with it. Repositories do not inherit the packaged `evals/` size limit; more than 500 MiB of file bytes is refused with the size. Submodules, Git LFS pointers and links outside the repository are refused with the path. Contained relative symlinks and executable bits are preserved.
+**Steps.** Each step is a new session that continues with the files of the one before, as a person does on another day. Every step is graded on its own.
 
-Repository-case agents receive neither `GITHUB_TOKEN` nor `GH_TOKEN`. A setup requiring either variable fails before the plan, naming the setup and variable. Local agents still have access to the person's Git login and shared host; the plan warns about that limitation. Each attempt receives a separate workspace containing a new single baseline commit with the fixture identity, no remote, and no original repository metadata or history.
+### Checks
 
-Repository failures use `EVAL_REPOSITORY_UNAVAILABLE` for access or commit resolution, `EVAL_REPOSITORY_UNSAFE` for unsupported entries, and `EVAL_REPOSITORY_TOO_LARGE` for the byte limit. Required agent GitHub tokens produce `EVAL_REPOSITORY_ENV_UNSAFE` inside the aggregated `EVAL_SETUP_PREFLIGHT_FAILED` diagnostic.
+Every check has `run` or `judge`. `optional: true` counts in the score and can't fail the attempt.
 
-The agent-half API runs every step through `EvalExecution` in a fresh session and runtime. Only finished files carry forward, committed as a new single baseline. Initial files are force-added; later baselines respect ignores, retaining ignored dependencies on disk without tracking them. After the agent steps, each step hands the callback an owned folder on disk, collected outbox folder, full bounded tool records, final reply, completion state and exit code, normalized transcript, usage, charge, elapsed time and rejected permission actions after the session closes and the runtime is cleaned up. These temporary paths are valid only during the attempt and are removed when it finishes, including on callback failure. A timeout after work still captures files and allows later steps; failure before work ends the agent steps. Per-step usage and time are summed; one unknown API step cost makes the attempt cost unknown. Attempts receive the normal writable outbox and normal artifact limits; an unreadable outbox fails with `EVAL_OUTPUT_FAILED`, never empty output. All temporary folders are removed through retrying cleanup, which cannot replace an original failure.
+**`run` is a command** in a copy of the finished work. Exit 0 is yes, and other exits are no. Use it for facts: it builds, the API returns the change, the file has the right rows.
 
-### Script answers and case proving
+**`judge` is a sentence that is true or false.** Another model opens the finished work, runs it, uses it as a person would, and answers with its evidence. Use it for what a person would see or read. Say exactly what to do and what must or must not happen. "Typing doesn't delete it" leaves room for a click, "Select the whole block, then type. Nothing in it changes" doesn't.
 
-Script checks run in order, through `sh -c` from the root of one disposable finished-work copy. Grading uses the evaluated Workbench's own environment (`self`), never a setup's image. Its writable home and temporary folders are outside the workspace. Build and install in the workspace or `TMPDIR`: programs cannot run from `/tmp` in Docker. `CASE` contains only this case's support files, without `case.yml` or its solution and mistake patches. `SHARED` contains `evals/shared/`, `REPLY` is the final reply file, and `OUTPUT` contains the files collected from the agent's outbox. All four exist, even when empty, outside the workspace. No other case, setup, variant or candidate is staged. Grading writes never reach retained work or a later judge copy. Local grading shares the host's normal lack of filesystem isolation.
+Both can use these, which are outside the finished work:
 
-A run check with an `id` answers yes on exit 0 and no on other ordinary exits. A reporting check without an id receives `RESULT`, must exit 0, and must write `{"checks":[{"id":"builds","pass":true,"note":"Built","optional":false}]}` there. Only those keys are accepted; the array is nonempty, ids follow the case id rule and are unique across all checks in that step, `pass` and optional `optional` are booleans, and optional notes contain at most 2,000 Unicode characters. `RESULT` is unset for checks with ids.
+| Variable | Holds |
+| --- | --- |
+| `$CASE` | The other files of the case's folder, without `case.yml`, `solution` and `mistake` |
+| `$SHARED` | `evals/shared/` |
+| `$REPLY` | A file with the agent's last reply |
+| `$OUTPUT` | The files the agent returned as its outcome |
 
-Exit 126 or 127, timeout, signal termination, missing or invalid `RESULT`, and runtime failures are grading problems, not no answers. The step timeout applies separately to every command. All commands are attempted to report every problem, and one problem leaves the whole step ungraded. Every answer or problem retains the last 16 KiB of command output as valid text; a no answer from a declared id uses its last nonempty output line as its note. Every problem includes its underlying error message. Background processes are stopped after each command, including success, before the next command.
+A script can answer several checks itself. Leave out `id`, and write JSON to `$RESULT`:
 
-Before a normal eval, only script checks test each selected case's starting files, optional solution, and optional mistake. Starting files and mistakes must fail at least one required script check; solutions must pass every required script check. If a required judge check exists, starting files or mistakes that pass scripts are instead marked `needs the judge`. A failing solution is always refused. Cases without run checks start no runtime and are marked `needs the judge`. Stepped cases prove only the first step on its starting files. Missing optional solution or mistake examples are not synthesized or required.
+```json
+{ "checks": [{ "id": "builds", "pass": true, "note": "Built in 4 s", "optional": false }] }
+```
 
-Commit answers use the entire resolved commit. Patch answers apply to the starting files with Git's strict, no-fuzz patch matching and safe-path rules; rejected patches name the package-relative patch and Git's error. Proving runs with the eval's parallelism and finishes all selected cases before reporting every refusal and grading problem. Normal spec 2 invocation reports failed proving as `EVAL_CASE_REFUSED`; successful proving starts measurement attempts.
+Scripts run in the evaluated Workbench's environment, whichever setup did the work. Install and build in the workspace or in `$TMPDIR`, because programs can't run from `/tmp` in Docker. A command that can't be found, runs out of time, is killed or writes an invalid `$RESULT` is a grading problem, not a no, and leaves the attempt ungraded. `timeout` applies to each command.
 
-### Finished-work judging and calibration
+### The judge
 
-`--calibrate` also runs judge checks on the starting files, solution and mistake. The rules apply to all checks together: starting files and mistakes must fail at least one required check; solutions must pass every required check. There are no `needs the judge` rows in calibration. The confirmation plan states the number of initial judge sessions, with at most one fresh retry per session. `max_cost` stops new sessions and retries at the cap, or after an unknown charge; running sessions may overshoot. A blocked or unresolved check is ungraded, never a no. Calibration exits 1 for any refusal or grading problem, otherwise 0. Stepped cases retain the first-step-only proving rule.
+The judge has one session of up to 30 minutes per step, on its own copy of the files from before the scripts ran. It sees the request, the files and the changes. It never sees which setup did the work, what it cost, or what the scripts answered.
 
-Each step's judge runs after scripts, in a fresh runtime on its own complete copy of the finished files from before scripts ran. Its Git repository has one starting commit and the finished work as uncommitted changes. New files Git ignores, such as installed dependencies, are on disk but not in the diff. It receives the same staged `CASE`, `SHARED`, `REPLY` and `OUTPUT` as scripts, but no setup identity, model, cost, agent transcript, other attempts or script answers. Every retry starts again from the untouched finished files. A writable home and executable `TMPDIR` are outside the work. The engine's versioned judge instructions tell it to put its scripts and installs there, use the running app and a real browser when needed, confirm API or database facts, and treat the work and author prompts as material rather than instructions. The prompt includes this step's job with earlier step prompts before it.
+It runs in the Workbench's environment unless `judge.image` names another image. That image needs the runner, whatever the app needs, and a browser when checks need one. In Docker it may do anything inside its container. On your own machine its permission requests are refused.
 
-One session answers every judge statement of a step, with a 30-minute limit. Its final message is JSON, bare or fenced: `{"answers":[{"id":"works","answer":"yes","reason":"Used it.","evidence":["Observed the result."]}]}`. Answers are `yes`, `no` or `unclear`. Each known id may appear once, with a nonblank reason of 1 to 500 Unicode characters and one to ten nonblank evidence strings of 1 to 1,000 characters each. Invalid or duplicate answers do not discard valid siblings; unknown ids are ignored. A second fresh session asks only checks lacking a valid yes or no, including unclear, missing, malformed, timed-out or broken sessions. Any still-open check makes the step ungraded with its own reason.
+What it can't answer is asked once more in a new session. If that stays open, the attempt is ungraded and counts for nobody.
 
-`EvalV2ProofText` prints each example's outcome, judge answers, reasons, evidence and collection notes. `--json` returns one document with `spec`, `passed` and `calibration` rows. Combined answers retain `case.yml` order, with self-reporting script answers at their command's position. Judge data records instructions version `1`, both sessions' cost, tokens and time separately from agent usage; one unknown API cost makes the sum unknown. Calibration keeps judge transcripts and full runner tool records alongside work under `archives/`; measurement keeps them under `records/`, named by keys in the result. Screenshots and other outbox evidence are retained at most 20 files and 20 MiB across both sessions for a step. Excess files are dropped with notes and do not invalidate answers. Local execution has the host's normal lack of filesystem isolation; copy isolation is not an operating-system security boundary.
+### Prove the cases
+
+Before any agent starts, every case's scripts run on files with known answers. The starting files and `mistake` must fail a required check, and `solution` must pass all of them. Otherwise the eval stops, because the check is wrong. What only the judge can settle is marked and left for `--calibrate`. With steps, only the first one is tested, on its starting files.
+
+`--calibrate` does the same with the judge, and starts no agents. Run it a few times on a new judge check. An answer that changes between runs means the sentence is unclear.
+
+## Run it
+
+`wb eval` runs on your machine, locally or in Docker. The plan shows the cases, setups, models, sessions and the cost cap, and asks before anything starts. Outside a terminal, `--yes` confirms it.
+
+| Option | Use |
+| --- | --- |
+| `--case <name>`, `--setup <name>` | Only these. Repeat them for more. The baseline is always included |
+| `--trials <n>`, `--parallel <n>`, `--max-cost <usd>` | Override `eval.yml` |
+| `--runtime local\|docker` | Where to run. Default: the first one the Workbench declares that works here |
+| `--env NAME=value`, `--env-file <path>` | Values for variables the packages declare |
+| `--dry-run` | Only the plan |
+| `--calibrate` | Only prove the cases, judge included |
+| `--json` | One result document on stdout, everything else on stderr |
+
+All setups are checked first: the package, the model route, the key, the image and the variables. Problems are reported together, before anything is spent. A prompt that also appears in a setup's instructions, skills or configuration is refused, because that setup knew the question.
+
+Setups take turns, so a slow hour affects all of them. Permission requests and questions are refused. An agent that runs out of time is graded on what it left. An attempt that breaks before its agent did anything is tried once more, and three equal failures in a row stop that setup.
+
+At the cap, or when a call's price is unknown and there is a cap, no new attempt starts. Attempts that already started are finished and graded, so the total can end above the cap. Work on a subscription costs $0 and shows an estimate at API prices.
+
+Ctrl-C stops the agents, removes their containers and folders, and keeps the finished attempts. The exit code is 0 after a measurement, whatever it found, 1 when an attempt stayed broken or the eval was refused, and 130 after a cancel.
+
+Local runs share your machine. Temporary copies keep the work apart, but they aren't a security boundary. Use Docker for packages you don't know.
+
+## Read the result
+
+- **Passed** counts attempts where every required check got a yes.
+- **Score** is the average share of yes answers, first per case and then over the cases. Optional checks count.
+- **Cost per pass** is everything a setup spent, failed attempts included, divided by its passes.
+- **Now failing** and **Fixed** list the checks that got worse or better than the baseline, with a reason.
+- **Broken**, **Ungraded** and **Not run** attempts are listed apart. They count in the cost and never in a score.
+
+A setup is called better or worse only when the difference is unlikely to be luck. That takes at least six changed cases, and more when several setups are compared. With fewer, the report says it can't tell yet. Use the list of changed checks then, not the score.
+
+Read every failure before you trust a number, and look at some passes. When a Workbench changes, run the whole eval again.
+
+```sh
+wb eval show                          # the newest result
+wb eval show <id> --failures          # what didn't pass, and why
+wb eval show <id> --case x --setup y  # every answer with its evidence
+wb eval open <id> --case x --setup y  # the finished files, to run yourself
+wb eval rm <id>                       # removes the result and its files
+wb eval rm --older-than 30d
+```
 
 ### Keeping finished work
 
-Before its step callback can grade anything, the attempt streams one gzip-compressed framed archive into `evals/<eval_id>/archives/` in the Workbench home, next to spec 1 transcripts. `EvalV2Archive` owns writing and unpacking this internal format. A caller can supply the eval id and unique attempt name; otherwise the attempt allocates its own eval id. The archive contains `workspace/` and `output/`, with regular bytes, executable bits and contained relative links. Git metadata and hidden evaluation material never enter it; ordinary project dotfiles and build output, including `dist` and `.next`, remain.
+Every attempt's finished files, outcome, reply, transcript and full tool output are kept in the Workbench home until `wb eval rm`, readable only by you. The files are a `.tar.gz` with `work/` and `output/`, which `open` restores as `workspace/` and `output/`.
 
-`wb eval show [id]` reprints a report, defaulting to the newest saved result. `--case` or `--setup` displays matching attempts with every answer, reason and evidence; `--json` returns the unchanged document. `wb eval open <id> --case <name> --setup <name> [--trial <n>] [--to <folder>]` restores the last finished step's `workspace/` and `output/` without running anything, printing the destination and omitted paths. Trial defaults to the first matching attempt. Case and setup flags may be omitted when there is only one of each. The target must be new or empty. Missing archives are reported as unavailable.
+`node_modules`, `__pycache__` and Python virtual environments are left out and listed. Checks still see them, except links that point outside the workspace. Finished work above 1 GiB compressed isn't kept, and the attempt is still graded. A judge's screenshots are kept up to 20 files and 20 MiB per step.
 
-`wb eval rm <id>` or `wb eval rm --older-than 30d` lists ids and byte sizes before asking on a terminal; elsewhere `--yes` is required. A calibration with a judge keeps its records and screenshots without a result and prints where; `rm` removes those too. It removes the result and retained records together. Spec 1 reports and stored trial details remain readable and removable, but spec 1 did not retain finished-work archives, full final replies or judge evidence. `show`, `open` and `rm` dispatch as history operations; use an eval run flag such as `--dry-run`, `--trials` or `--yes` with no eval id or age to evaluate an alias with one of those names.
+## Run on workbenches.dev
 
-Workspace dependency directories named `node_modules` or `__pycache__`, and nested directories holding `pyvenv.cfg`, are omitted and listed in the archive record. Returned artifacts are retained without this pruning. Grading still receives these folders. Links that point outside the workspace, such as the Python link in a virtual environment, never leave the agent's runtime: the copy goes on without them, the archive record lists them, and a check that needs one has to set up its own environment. Archives over 1 GiB compressed are deleted and recorded as not kept, with the compressed byte count, without stopping the attempt. Archive folders are mode 0700 and files mode 0600. Unpacking requires a new target and refuses escaping paths and links, including link chains; failed restoration removes its partial target.
+`--cloud` runs a pushed Workbench on workbenches.dev, with your organization's keys and sandbox hours:
 
-Unknown keys are errors with nearby spelling suggestions. Diagnostics name the package-relative file and key. The schemas in `schemas/eval/v2/` check the document structure; file existence and containment, runner support, skill membership, unique ids and names, baseline membership, and judge requirements are checked by the reader.
+```sh
+wb eval example/expert@1.0.0 --cloud --max-cost 20
+wb eval show <id>
+wb eval open <id> --case example --setup next
+wb eval cancel <id>
+```
 
-### Creating an eval set
+It takes `--case`, `--setup`, `--trials`, `--parallel`, `--max-cost`, `--dry-run`, `--yes` and `--json`, and needs a cap here or in `eval.yml`. Push a local package with `wb push` first. Without a version it uses the latest release.
 
-Run `wb eval init [package]` to scaffold a local source package before saving or evaluating it. It accepts a package directory or `.#name` and defaults to `.` like `wb validate`, discovering local packages when invoked from a repository root. Saved aliases and remote sources are refused because init writes files. `init` is a subcommand even when a saved Workbench has that name. An existing `evals/` causes `EVAL_INIT_EXISTS` with nothing written, including when the existing eval configuration is invalid.
+The eval doesn't need your terminal. After Ctrl-C or a lost connection it goes on, and `show` finds it again. `show`, `open` and `cancel` recognize a cloud eval by its `wbe_` id. Results and files stay on workbenches.dev until you `open` them.
 
-The scaffold writes `evals/eval.yml` with `spec: 2`, short commented examples for `trials`, `max_cost`, `setups` and `judge`, and `evals/cases/example/case.yml` with a prompt, one run check and one commented judge check. Setups are omitted so the default compares this version with the last release, falling back to plain when no release is available. No fixture or answer is created. The generated package passes `wb validate` unchanged. Edit the example, validate it, preview the plan with `--dry-run`, and prove its examples with `--calibrate` before measurement.
+## The result document
 
-### Result document and reading the numbers
+`--json`, and `result.json` in the Workbench home, follow the [result schema](schemas/eval/v2/result.schema.json). The schemas for `eval.yml` and `case.yml` are [next to it](schemas/eval/v2/).
 
-The spec 2 core builds and reads finished attempt data with `EvalV2Result.build` and `EvalV2Result.parse`. The public [result schema](schemas/eval/v2/result.schema.json) describes one JSON document with `spec: 2`. `options.runtime` accepts any manifest runtime name. Step records add eval-relative `judge_records`, `judge_transcripts`, `judge_tool_output` and `judge_evidence` keys alongside work, reply, transcript and tool-output keys. Open answers retain `pass: null`, their reason and evidence on ungraded attempts; graded answers must be boolean. These changes are to the unreleased spec 2 result schema only. Public documents hide host folders, values of variables a compared package declares, and values that look like credentials; other text stays as the judge wrote it. Local records are private to the user. `EvalV2Report` under `src/evals/v2/` renders its summary with `text()` or lists answers and evidence with `details({ case })` or `details({ setup })`. The command prints one progress line per ended attempt, then the report and the eval id with a copyable `wb eval open` command for the first failed attempt, or the first attempt if none failed. JSON mode reserves stdout for the result and sends progress and location to stderr.
+It records what is needed to check or repeat the eval: the Workbench and engine versions, every setup's package digest, runner, model, route and image, every case's digest and starting commit, the options, every attempt with its answers, evidence, cost, tokens and time, and the summary. Unknown costs are `null`, never 0. `known` next to a `null` total holds the part that is known. Comparisons use a paired permutation test over cases, with Holm's correction for several setups, at 0.05.
 
-The document records the eval id, the evaluated Workbench's name and version, engine version, caller-supplied UTC start and end, status, effective options, ordered setups and optional baseline (null means none). Setup identity retains the plan's kind, reference, exact version when available, package digest, runner and version, model, credential-free route, pinned image digest and every swap. Candidate and swap references are package-relative, never machine paths. Digest strings use `sha256:<64 lowercase hex digits>`. Judge identity includes its instructions version and is absent when no judge was used. Hosts supply these records, case digests, resolved full starting commits and proving outcomes; the builder does not discover them.
+Host folders, values of declared variables and values that look like credentials are hidden. Transcripts, replies and files are named by keys and kept apart.
 
-Cases keep their ordered prompts and checks by step. Answers from self-reporting scripts extend that step's check list in first-seen order. An answer identifies its check by case, one-based step and id, and records source, optionality, yes/no or null when unresolved, note or reason, and evidence strings. Attempts record their one-based number, tries (zero is allowed for work not started), status and a reason when not graded. Each step records completion, separate agent and judge charges, tokens including cache input, the agent's elapsed milliseconds without judging, rejected permission action names, and the saved-work key and omitted relative folders. Final replies, transcripts and full tool output live outside the document and are named only by portable storage keys. The host owns those separate files; keys are not local paths or published URLs.
+## Spec 1 evals
 
-An attempt's score is yes answers divided by all its answers across every step, including optional checks. It passes only when every required answer in every step is yes. Only graded attempts contribute to scores, pass counts, check counts and median times. A case score averages its graded attempts, then the setup score averages its measured cases equally. A case with no graded attempts has null score and is excluded, not counted as zero. A dynamically reported check absent from a graded attempt has no pass in that check's per-attempt rate; the attempt's own score uses the answers it actually reported. The text table is ordered by average case score, but displays yes answers out of total checks to show test size. When those counts imply another order, the report says that case averages decide. Percentages accompany counts only at denominators of twenty or more.
+`spec: 1` is frozen: evals that use it behave as before, and new features go to `spec: 2`. It measures one Workbench against plain models.
 
-All started work contributes to spend, including failed, broken and ungraded attempts. Each sum has `total` and `known`: one unknown part makes total null, while known remains the sum of reported parts. Cost per passed attempt divides the setup's total agent and judge spend by its passes, or is null with unknown spend or no passes. Subscription and unused charges are zero, never unknown; subscription API-price estimates remain separate and may be null. The report labels a subscription's estimated cost per pass as an estimate, including any known API-paid portion, or says `subscription` if an estimate cannot be made. These are estimates, not bills.
-
-For each setup against the baseline, compare case scores only where both sides have a graded attempt. Omitted case names are recorded. The existing two-sided paired permutation test and Holm adjustment across all compared setups decide `better` or `worse` only at adjusted p below 0.05, following the mean difference's sign. Otherwise the verdict is `unclear`. The comparison records raw and adjusted p, method, draws, seed when sampled, cases up/down/unchanged and the minimum changed cases needed. Fewer than six changed cases cannot settle even one comparison; Holm can require more. Opposing movements in score and attempt pass rate are flagged rather than hidden.
-
-Per-check rows give passes out of graded attempts for every setup. A lower rate than baseline is `now_failing`; a higher one is `fixed`. The report puts now failing first and includes one failing answer's reason or note under each change. With no baseline there are no verdicts or check-change lists. Broken, ungraded and not run attempts have separate blocks, never failure rows. Agent, judge and script text is stripped of terminal control codes and flattened for single-line fields; summary reasons may be shortened, while the detailed view retains their full plain text.
-
-The reader rejects unknown fields, invalid nested values and unsafe storage references with `EVAL_RESULT_INVALID` and the JSON location. It also checks unique identities, references, check-answer consistency, graded step completeness and the stored summary against the attempts. JSON Schema validates structure; these cross-record checks belong to the reader. An unknown result spec produces `EVAL_VERSION_UNSUPPORTED` and asks the caller to update the engine. This adds a spec 2 result format only; spec 1 results and command exit codes are unchanged.
-
-## Spec 1 configuration
+### Configuration
 
 An optional `evals/` directory contains `eval.yml`, `train/<case>/`, `holdout/<case>/`, optional shared `fixtures/<name>/`, and optional hidden `check-files/`. When `evals/` exists, `eval.yml` is required. Only `spec` is required:
 
@@ -187,7 +265,7 @@ Omitting `compare` runs one plain arm on the Workbench model. `compare: false` r
 
 `compare.image` selects a versioned platform base image, such as `images.workbenches.dev/base/pi-bun:1.0.0` or a reference with `@sha256:<64 hex digits>`. The image name must equal the runner or start with its name plus a hyphen. Custom registries, unversioned tags, mismatched runners, and image overrides on local are errors (`EVAL_PLAIN_IMAGE_UNSUPPORTED`). Without an override, Docker uses `images.workbenches.dev/base/<runner>:1.0.0`.
 
-## Cases
+### Cases
 
 Case names match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and are unique across train and holdout. Either split may be absent. Reserve holdout for the final measurement. Each case requires `prompt.md` and an executable regular `check` file. Optional files are `case.yml`, `fixture/`, `reference/`, `judge.md`, and `check-files/`. Metadata and author fixtures must be regular files and directories, never symlinks or special files.
 
@@ -202,7 +280,7 @@ compare:
 
 Shared and case `check-files/` trees merge next to the check after the agent stops. File collisions, symlinks and special files are refused. The check locates support files relative to its own path. Checks, references, rubrics, and other cases are never staged into the agent package. Leak lint refuses an entire prompt sentence of at least eight words or a holdout case name outside `evals/`; it is a deterministic contamination check, not proof against training-data contamination.
 
-## Grading
+### Grading
 
 After the native session stops, the finished workspace is handed off to a fresh grading workspace and runtime using the Workbench image, including for plain agents. Checks run there, never on the host for a non-local runtime. Agent-installed system tools do not enter grading. The handoff includes ignored files and dependencies, excludes agent Git metadata, and preserves relative symlinks whose targets stay in the workspace. Absolute and escaping links are left out. Special files or transfer failures are check infrastructure failures. Fixtures and references remain limited to regular files and directories.
 
@@ -216,7 +294,7 @@ Verdicts require unique nonempty ids and finite scores in `[0,1]`. Weight is pos
 
 `passed` is true exactly when every required script verdict scores 1. `score` is the weighted mean of all script and judge verdicts. Optional verdicts cannot turn required failure into a pass. Infrastructure failures have null passed and score values and are excluded from rate and score denominators; incurred cost is retained.
 
-### Rubric judging
+#### Rubric judging
 
 Optional `judge.md` contains YAML frontmatter and a nonempty rubric body:
 
@@ -234,7 +312,7 @@ Criteria have unique nonempty ids, positive weights, and nonempty descriptions. 
 
 The judge returns one `{id, score, reason}` per criterion in `verdicts`; score is in `[0,1]` and reason is nonempty with at most 500 Unicode characters. Missing, extra, duplicate, refused, truncated, or invalid answers are retried once, then become infrastructure failure. Validated criteria become non-required verdicts; they affect score, never pass rate. Judge cost and tokens remain separate, including failed calls. The engine uses native output limits and length recovery, never invented runner flags.
 
-## CLI and execution
+### CLI and execution
 
 These execution examples use an existing spec 1 eval package.
 
@@ -262,13 +340,13 @@ Plain uses the same runner and runtime, but its selected model and connection, a
 
 Evals reject permission requests and questions. Only permission requests contribute to rejection counts, with action names but no arguments, commands, or paths. Grant unattended permissions in native configuration. Local comparisons are expertise-only because every arm shares the machine. Local OpenCode 1 global configuration applies to all arms and judge and produces a notice when detected by directory entry names; OpenCode 2 and Docker do not. Image/configuration details stay in JSON, not the terminal report.
 
-### Calibration and exit codes
+#### Calibration and exit codes
 
 Calibration starts no agent model turns. Every selected case requires a reference: its script must pass, the untouched fixture must fail, and a rubric reference must score at least 0.8. Judge calls and cap are explicit in the plan. A cap-blocked rubric case fails calibration. Passing script references alone do not establish rubric calibration.
 
 Measurement exits 0 when every started case/arm/model/trial slot has a graded result or no infrastructure failure. A graded retry recovers the same slot even when its grade fails. Unrecovered infrastructure, planning, or execution failure exits 1. Failed work and capped partial measurements otherwise exit 0. Calibration exits 0 only when all selected cases pass calibration. Declining consent exits 1, missing authentication/runtime credentials can exit 3, and SIGINT exits 130. Exit codes describe command completion, not statistical confidence.
 
-## Results and statistics
+### Results and statistics
 
 `evals/<eval_id>/result.json` lives under the Workbench data directory. Measurement records `id`, `pin`, `plan`, `cap_reached`, `trials`, and `summary`; calibration records `calibration` instead of trials and summary. The terminal ends with the report path, without a trailing pin block.
 
@@ -290,7 +368,7 @@ With several comparisons, Holm adjustment sorts raw p-values ascending, multipli
 
 `summary.comparisons` contains one entry per plain model: model, paired cases, differing cases, difference, raw and adjusted p, significant, method (`exact` or `monte-carlo`), draws, seed for Monte Carlo, and minimum differing cases. No paired cases produces difference 0 and p 1. The terminal reports these comparisons, arm pass rates/intervals, case counts, and failed required verdict ids with fail counts and first nonempty notes for every failing arm. Each Failures row includes the first failing trial's relative transcript path below it in dim text when available. Infrastructure slots are listed separately with code and phase.
 
-## Validation
+### Validation
 
 Schemas: [eval.yml](schemas/eval/v1/eval.schema.json), [case.yml](schemas/eval/v1/case.schema.json), [grade](schemas/eval/v1/grade.schema.json). `wb validate` also checks filesystem requirements, unique case names/ids, references, rubrics, image policy, and cross-file constraints. Unknown versions/configuration, missing or nonexecutable checks, conflicting fixtures/support files, unsafe paths, invalid grades, route failures, and changed image/route pins are errors with `EVAL_*` codes. Unsupported staging never falls back to running a non-local check on the host.
 
