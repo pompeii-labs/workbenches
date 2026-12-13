@@ -17,6 +17,24 @@ const pin: EvalPin = {
     spec: 1,
     started_at: '2026-01-01',
 };
+
+test('reports an unknown-cost stop separately from reaching the cap in text and JSON', () => {
+    const document = {
+        id: 'eval_fixture',
+        pin,
+        trials: [],
+        summary: new EvalReport([], []).summarize(),
+        cap_reached: false,
+        stopped_cost_unknown: true as const,
+    };
+    const text = new EvalRender(document).text();
+    expect(text).toContain('Stopped because a cost was unknown');
+    expect(text).not.toContain('Cost cap reached');
+    expect(JSON.parse(JSON.stringify(document))).toMatchObject({
+        stopped_cost_unknown: true,
+        cap_reached: false,
+    });
+});
 function render(trials: EvalTrial[], overrides: Partial<EvalPin> = {}) {
     return new EvalRender(
         {

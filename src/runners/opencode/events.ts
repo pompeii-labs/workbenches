@@ -220,6 +220,7 @@ export class OpenCodeEventAdapter {
                     cache_read_tokens: number(cache?.read),
                     cache_write_tokens: number(cache?.write),
                     cost_usd: number(part?.cost),
+                    ...(number(part?.cost) === undefined ? { cost_unknown: true } : {}),
                 }),
             });
         }

@@ -13,6 +13,7 @@ export interface EvalTrial {
     /** The runner's cost estimate in USD, or null when it reported none, as on a subscription. */
     agent_cost: number | null;
     judge_cost: number | null;
+    cost_unknown?: true;
     /** Input counts every prompt token, including those read from or written to a cache. */
     tokens: {
         input: number;
@@ -74,6 +75,7 @@ export interface EvalPin {
 }
 
 export interface EvalCalibrationResult {
+    cost_unknown?: true;
     case: string;
     passed: boolean;
     reference_passed: boolean | null;

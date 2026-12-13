@@ -1,5 +1,70 @@
 import { expect, test } from 'bun:test';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { CliFixture } from './cli.fixture.js';
+
+test('CLI preserves unread spending and stops capped attempts and their judge calls', async () => {
+    const value = await CliFixture.create();
+    const bin = join(value.root, 'bin');
+    await mkdir(bin);
+    await writeFile(
+        join(bin, value.runner),
+        (
+            await readFile(resolve('test/fixtures/evals/bin', value.runner), 'utf8')
+        ).replace('cost: { total: 0.01 }', 'cost: undefined'),
+        { mode: 0o700 }
+    );
+    const args = [
+        'eval',
+        'example',
+        '--case',
+        'add-greeting',
+        '--no-compare',
+        '--trials',
+        '2',
+        '--yes',
+    ];
+    const capped = await value.run([...args, '--max-cost', '5', '--json']);
+    expect(capped.code, capped.stderr).toBe(0);
+    const recorded: unknown = JSON.parse(capped.stdout);
+    expect(recorded).toMatchObject({
+        cap_reached: false,
+        stopped_cost_unknown: true,
+        trials: [{ agent_cost: null, cost_unknown: true }],
+        summary: { arms: { workbench: { cost_unknown: true, unpriced_trials: 1 } } },
+    });
+    expect(capped.stdout.match(/"final_response_length":/gu)).toHaveLength(1);
+    const uncapped = await value.run([...args, '--json']);
+    expect(uncapped.code, uncapped.stderr).toBe(0);
+    expect(uncapped.stdout.match(/"final_response_length":/gu)).toHaveLength(2);
+    expect(JSON.parse(uncapped.stdout)).not.toHaveProperty('stopped_cost_unknown');
+    const human = await value.run([...args, '--max-cost', '5']);
+    expect(human.stdout).toContain('Stopped because a cost was unknown');
+    expect(human.stdout).not.toContain('Cost cap reached');
+
+    const judged = await value.run([
+        'eval',
+        'example',
+        '--case',
+        'write-summary',
+        '--no-compare',
+        '--max-cost',
+        '5',
+        '--yes',
+        '--json',
+    ]);
+    expect(JSON.parse(judged.stdout)).toMatchObject({
+        stopped_cost_unknown: true,
+        trials: [
+            {
+                agent_cost: null,
+                judge_cost: 0,
+                cost_unknown: true,
+                infra_failure: { code: 'EVAL_COST_UNKNOWN', phase: 'judge' },
+            },
+        ],
+    });
+});
 
 test.each(['recovered', 'unrecovered'])(
     'CLI exits according to %s before-work failures',

@@ -34,6 +34,7 @@ export interface RunStatus {
     started_at?: string;
     finished_at?: string;
     cost_usd: number;
+    cost_unknown?: true;
     last_activity_at?: string;
     activity: RunActivity;
     pending_input: { id: string; kind: string; action?: string } | null;

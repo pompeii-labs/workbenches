@@ -12,7 +12,7 @@ export interface CloudRun {
     created_at: string;
     started_at?: string | null;
     completed_at?: string | null;
-    usage?: { cost_usd: number | null } | null;
+    usage?: { cost_usd: number | null; cost_unknown?: true } | null;
 }
 
 export interface CloudEvent extends Omit<WorkbenchEvent, 'type'> {
@@ -116,6 +116,9 @@ export function parseRun(value: unknown): CloudRun {
                                     typeof value.usage.cost_usd === 'number'
                                         ? value.usage.cost_usd
                                         : null,
+                                ...(value.usage.cost_unknown === true
+                                    ? { cost_unknown: true }
+                                    : {}),
                             },
               }),
     };

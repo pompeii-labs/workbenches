@@ -133,6 +133,7 @@ export const psCommand = defineCommand({
                             state: snapshot.state,
                             needs_input: snapshot.state === 'needs_input',
                             pending_requests: snapshot.pending_requests,
+                            usage_total: snapshot.usage_total,
                         })}\n`
                     );
                 }

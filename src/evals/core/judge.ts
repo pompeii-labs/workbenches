@@ -1,5 +1,6 @@
 import type { EvalRubric } from './contracts.js';
 import { addCost } from './cost.js';
+import type { EvalCostGuard } from './costguard.js';
 import type { EvalVerdict } from './grade.js';
 import { JudgeDiff } from './judgediff.js';
 import { EvalJudgeFailure } from './judgefailure.js';
@@ -13,6 +14,7 @@ export interface JudgeInput {
 }
 
 export interface JudgeReply {
+    cost_unknown?: true;
     value: unknown;
     complete: boolean;
     cost: number | null;
@@ -30,6 +32,7 @@ export interface JudgeConnection {
 }
 
 export interface JudgeResult {
+    cost_unknown?: true;
     verdicts: EvalVerdict[];
     cost: number | null;
     inputTokens: number;
@@ -39,13 +42,15 @@ export interface JudgeResult {
 export class EvalJudge {
     constructor(
         private readonly connection: Pick<JudgeConnection, 'complete'>,
-        private readonly model: string
+        private readonly model: string,
+        private readonly costGuard?: EvalCostGuard
     ) {}
 
     async grade(input: JudgeInput): Promise<JudgeResult> {
         const diff = new JudgeDiff(input.diff, input.diffTruncated);
         input = { ...input, diff: diff.text, diffTruncated: diff.truncated };
         let cost: number | null = 0;
+        let costUnknown: true | undefined;
         let inputTokens = 0;
         let outputTokens = 0;
         const schema = {
@@ -76,6 +81,11 @@ export class EvalJudge {
             },
         };
         for (let retry = 0; retry < 2; retry++) {
+            if (this.costGuard?.stopped) {
+                if (costUnknown)
+                    throw new EvalJudgeFailure(cost, inputTokens, outputTokens, true);
+                this.costGuard.check();
+            }
             let reply: JudgeReply;
             try {
                 reply = await this.connection.complete({
@@ -88,18 +98,36 @@ export class EvalJudge {
                     cost = addCost(cost, error.cost);
                     inputTokens += error.inputTokens;
                     outputTokens += error.outputTokens;
+                    if (error.cost_unknown) costUnknown = true;
+                    if (costUnknown) cost = null;
+                    this.costGuard?.record(error.cost_unknown);
                 }
-                throw new EvalJudgeFailure(cost, inputTokens, outputTokens);
+                throw new EvalJudgeFailure(
+                    cost,
+                    inputTokens,
+                    outputTokens,
+                    costUnknown
+                );
             }
             cost = addCost(cost, reply.cost);
             inputTokens += reply.inputTokens;
             outputTokens += reply.outputTokens;
+            if (reply.cost_unknown) costUnknown = true;
+            if (costUnknown) cost = null;
+            this.costGuard?.record(reply.cost_unknown);
             const verdicts = reply.complete
                 ? this.parse(reply.value, input.rubric)
                 : undefined;
-            if (verdicts) return { verdicts, cost, inputTokens, outputTokens };
+            if (verdicts)
+                return {
+                    verdicts,
+                    cost: costUnknown ? null : cost,
+                    inputTokens,
+                    outputTokens,
+                    ...(costUnknown ? { cost_unknown: true } : {}),
+                };
         }
-        throw new EvalJudgeFailure(cost, inputTokens, outputTokens);
+        throw new EvalJudgeFailure(cost, inputTokens, outputTokens, costUnknown);
     }
 
     parse(value: unknown, rubric: EvalRubric): EvalVerdict[] | undefined {

@@ -8,6 +8,7 @@ import { EvalJudgeFailure } from './judgefailure.js';
 import { weightedScore } from './score.js';
 
 export interface EvalAssessmentResult {
+    cost_unknown?: true;
     grade: GradeResult;
     judgeScore?: number;
     judgeCost?: number | null;
@@ -62,13 +63,15 @@ export class EvalAssessment {
             throw new EvalJudgeFailure(
                 judged.cost,
                 judged.inputTokens,
-                judged.outputTokens
+                judged.outputTokens,
+                judged.cost_unknown
             );
         }
         return {
             grade: combined,
             judgeScore: weightedScore(judged.verdicts),
             judgeCost: judged.cost,
+            ...(judged.cost_unknown ? { cost_unknown: true } : {}),
             judgeInputTokens: judged.inputTokens,
             judgeOutputTokens: judged.outputTokens,
         };

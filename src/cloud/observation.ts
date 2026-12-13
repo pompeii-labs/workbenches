@@ -9,6 +9,8 @@ export class CloudObservation {
     private answerId = '';
     private readonly total: Record<string, number> = {};
     private readonly delta: Record<string, number> = {};
+    private costUnknown = false;
+    private costUnknownAfter = false;
     private step: Record<string, number> = {};
     private readonly pending = new Map<string, PendingRunRequest>();
     private outcome: string | undefined;
@@ -41,7 +43,11 @@ export class CloudObservation {
             }
             this.answer += data.text;
         }
-        if (event.type === 'usage.updated')
+        if (event.type === 'usage.updated') {
+            if (data.cost_unknown === true) {
+                this.costUnknown = true;
+                if (event.sequence > this.after) this.costUnknownAfter = true;
+            }
             for (const [key, value] of Object.entries(data)) {
                 if (typeof value !== 'number' || !Number.isFinite(value)) continue;
                 const amount =
@@ -51,6 +57,7 @@ export class CloudObservation {
                 this.delta[key] =
                     (this.delta[key] ?? 0) + (event.sequence > this.after ? amount : 0);
             }
+        }
         if (typeof data.outcome_id === 'string') this.outcome = data.outcome_id;
         if (event.type === 'run.failed' && typeof data.message === 'string')
             this.error = data.message;
@@ -105,8 +112,16 @@ export class CloudObservation {
                   : 'running',
             sequence: this.sequence,
             final: this.answer.trimEnd(),
-            usage: { kind: 'delta', ...this.delta },
-            usage_total: { kind: 'total', ...this.total },
+            usage: {
+                kind: 'delta',
+                ...this.delta,
+                ...(this.costUnknownAfter ? { cost_unknown: true } : {}),
+            },
+            usage_total: {
+                kind: 'total',
+                ...this.total,
+                ...(this.costUnknown ? { cost_unknown: true } : {}),
+            },
             pending_requests: terminal(status) ? [] : [...this.pending.values()],
             ...(this.outcome ? { outcome_id: this.outcome } : {}),
             // As locally, only a failure reports an error; a completed run's

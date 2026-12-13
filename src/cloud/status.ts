@@ -57,6 +57,7 @@ export class CloudStatusReader {
             ...(run.completed_at ? { finished_at: run.completed_at } : {}),
             ...state,
             cost_usd: run.usage?.cost_usd ?? state.cost_usd,
+            ...(run.usage?.cost_unknown ? { cost_unknown: true } : {}),
             pending_input: Object.values(pending).at(-1) ?? null,
         };
     }

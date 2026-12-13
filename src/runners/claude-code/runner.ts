@@ -409,6 +409,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             answersPrompts: options.answersPrompts,
             session: options.session,
             maxTurns: this.#staged.maxTurns,
+            streamsReplies: options.route.openRouterKey !== undefined,
             secureStorageDirectory: options.route.secureStorageDirectory,
             scrubSubprocessEnvironment: this.#scrubs(target),
         });

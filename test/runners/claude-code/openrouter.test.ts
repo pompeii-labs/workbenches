@@ -9,6 +9,7 @@ import { createEventRenderer } from '../../../src/rendering/events.js';
 import { ClaudeCodeSessionAdapter } from '../../../src/runners/claude-code/adapter.js';
 import {
     type OpenRouterAccess,
+    OpenRouterCharges,
     OpenRouterGenerations,
 } from '../../../src/runners/claude-code/openrouter.js';
 import { RunEvents, type WorkbenchEventDraft } from '../../../src/runs/events.js';
@@ -18,6 +19,42 @@ import { modelCatalogFixture } from '../../model-catalog-fixture.js';
 import { claudeCodeWorkbench, FakeClaudeCode, PREPARED } from './fixture.js';
 
 const KEY = 'sk-or-v1-fake-openrouter-key';
+
+test('charges report exact known, partially known, and unknown usage', async () => {
+    for (const [ids, data] of [
+        [['gen-known'], { kind: 'delta', cost_usd: 0.12 }],
+        [
+            ['gen-known', 'gen-missing'],
+            { kind: 'delta', cost_usd: 0.12, cost_unknown: true },
+        ],
+        [['gen-missing'], { kind: 'delta', cost_unknown: true }],
+    ] as const) {
+        const events: WorkbenchEventDraft[] = [];
+        const charges = new OpenRouterCharges(
+            KEY,
+            openRouter({ 'gen-known': { cost: 0.12 } }).access,
+            async (event) => void events.push(event)
+        );
+        charges.collect([...ids]);
+        await charges.finish();
+        expect(events).toEqual([{ type: 'usage.updated', data }]);
+        expect(charges.progress()).toEqual([]);
+    }
+});
+
+test('cancel drops an unread charge without an event', async () => {
+    const events: WorkbenchEventDraft[] = [];
+    const charges = new OpenRouterCharges(
+        KEY,
+        openRouter({}).access,
+        async (event) => void events.push(event)
+    );
+    charges.collect(['gen-missing']);
+    charges.cancel();
+    await charges.finish();
+    await Bun.sleep(0);
+    expect(events).toEqual([]);
+});
 
 /** A fake OpenRouter: each generation answers its scripted statuses in order, then its charge. */
 function openRouter(script: Record<string, { statuses?: number[]; cost?: number }>) {
@@ -64,7 +101,9 @@ describe('OpenRouter generation charges', () => {
         });
         const generations = new OpenRouterGenerations(KEY, fake.access);
 
-        expect(await generations.total(['gen-1-a', 'gen-2-b'])).toBeCloseTo(0.0367, 10);
+        expect(await generations.total(['gen-1-a', 'gen-2-b'])).toEqual({
+            cost_usd: expect.closeTo(0.0367, 10),
+        });
         expect(fake.requests).toEqual([
             {
                 url: 'https://openrouter.ai/api/v1/generation?id=gen-1-a',
@@ -75,7 +114,7 @@ describe('OpenRouter generation charges', () => {
                 authorization: `Bearer ${KEY}`,
             },
         ]);
-        expect(await generations.total([])).toBe(0);
+        expect(await generations.total([])).toEqual({ cost_usd: 0 });
     });
 
     test('retries a generation that is not found yet, and a server error', async () => {
@@ -89,6 +128,23 @@ describe('OpenRouter generation charges', () => {
         expect(fake.sleeps).toHaveLength(3);
     });
 
+    test('reads a charge that appears more than a minute after the response', async () => {
+        let waited = 0;
+        const generations = new OpenRouterGenerations(KEY, {
+            fetch: async () =>
+                waited < 100_000
+                    ? new Response(null, { status: 404 })
+                    : Response.json({
+                          data: { finish_reason: 'stop', total_cost: 0.02 },
+                      }),
+            sleep: async (delay) => {
+                waited += delay;
+            },
+        });
+
+        expect(await generations.total(['gen-1-a'])).toEqual({ cost_usd: 0.02 });
+    });
+
     test('gives up after a bounded number of attempts, naming only the generation and status', async () => {
         const fake = openRouter({});
         const generations = new OpenRouterGenerations(KEY, fake.access);
@@ -100,9 +156,11 @@ describe('OpenRouter generation charges', () => {
         );
         expect(fake.requests.length).toBeGreaterThan(1);
         expect(fake.sleeps.reduce((sum, delay) => sum + delay, 0)).toBeLessThanOrEqual(
-            60_000
+            180_000
         );
-        expect(await generations.total(['gen-9-missing'])).toBeUndefined();
+        expect(await generations.total(['gen-9-missing'])).toEqual({
+            cost_unknown: true,
+        });
     });
 
     test('never retries a refused key, and never fetches an id that is not a generation', async () => {
@@ -112,7 +170,10 @@ describe('OpenRouter generation charges', () => {
         const refused = await generations.cost('gen-1-a').catch((value) => value);
         expect(refused.message).toBe('OpenRouter generation gen-1-a was not read: 401');
         expect(fake.requests).toHaveLength(1);
-        expect(await generations.total(['req_011CUuL8', 'gen-1-a'])).toBeUndefined();
+        expect(await generations.total(['req_011CUuL8', 'gen-1-a'])).toEqual({
+            cost_usd: 0.01,
+            cost_unknown: true,
+        });
         const foreign = await generations.cost(`req_${KEY}`).catch((value) => value);
         expect(foreign.message).not.toContain(KEY);
         expect(fake.requests.every((request) => request.url.includes('gen-1-a'))).toBe(
@@ -167,7 +228,7 @@ describe('OpenRouter generation charges', () => {
         expect(error.message).toBe(
             'OpenRouter generation gen-1-a was not read: incomplete'
         );
-        expect(await never.total(['gen-1-a'])).toBeUndefined();
+        expect(await never.total(['gen-1-a'])).toEqual({ cost_unknown: true });
     });
 });
 
@@ -219,7 +280,11 @@ describe('Claude Code turns on the OpenRouter route', () => {
     /** One host turn whose model calls carry `generations`, as Claude Code reports them. */
     async function turn(
         opened: Awaited<ReturnType<typeof open>>,
-        generations: Array<{ id: string; parent?: string }>
+        generations: Array<{
+            id: string;
+            parent?: string;
+            streamed?: { cost: number; is_byok?: boolean };
+        }>
     ) {
         const { session, native } = opened;
         const asked = new Set(
@@ -231,7 +296,13 @@ describe('Claude Code turns on the OpenRouter route', () => {
         );
         const command = String(line.uuid);
         native.turn(command);
+        const stream = (event: Record<string, unknown>) =>
+            native.emit({ type: 'stream_event', event, parent_tool_use_id: null });
         for (const generation of generations) {
+            if (generation.streamed) {
+                native.emit({ type: 'system', subtype: 'status' });
+                stream({ type: 'message_start' });
+            }
             // Claude Code emits one frame per content block, each with the call's id.
             for (const text of ['Hello', ' world']) {
                 native.emit({
@@ -245,6 +316,10 @@ describe('Claude Code turns on the OpenRouter route', () => {
                     session_id: native.sessionId,
                     request_id: generation.id,
                 });
+            }
+            if (generation.streamed) {
+                stream({ type: 'message_delta', usage: generation.streamed });
+                stream({ type: 'message_stop' });
             }
         }
         native.finishTurn(command, {
@@ -285,6 +360,85 @@ describe('Claude Code turns on the OpenRouter route', () => {
         ]);
         // Several frames of one call are one generation, looked up once.
         expect(fake.requests).toHaveLength(2);
+    });
+
+    test('charges the streamed replies carry are reported with the turn, without a lookup', async () => {
+        const fake = openRouter({});
+        const opened = await open(fake.access);
+        await turn(opened, [
+            { id: 'gen-1-a', streamed: { cost: 0.01 } },
+            { id: 'gen-2-b', streamed: { cost: 0.002 } },
+        ]);
+        await turn(opened, [{ id: 'gen-3-c', streamed: { cost: 0.03 } }]);
+        await opened.session.close();
+
+        expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
+            expect.closeTo(0.012, 10),
+            0.03,
+        ]);
+        expect(fake.requests).toHaveLength(0);
+        expect(
+            opened.events.filter((event) => event.type === 'runner.event')
+        ).toHaveLength(0);
+    });
+
+    test('only calls whose reply carried no full charge are looked up', async () => {
+        const fake = openRouter({
+            'gen-2-agent': { cost: 0.004 },
+            'gen-3-own-key': { cost: 0.005 },
+        });
+        const opened = await open(fake.access);
+        await turn(opened, [
+            { id: 'gen-1-a', streamed: { cost: 0.01 } },
+            { id: 'gen-2-agent', parent: 'call_agent' },
+            { id: 'gen-3-own-key', streamed: { cost: 0.0001, is_byok: true } },
+        ]);
+        await opened.session.close();
+
+        expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
+            0.01,
+            expect.closeTo(0.009, 10),
+        ]);
+        expect(fake.requests).toHaveLength(2);
+    });
+
+    test('a streamed charge is kept when the session closes before the result', async () => {
+        const fake = openRouter({ 'gen-2-b': { cost: 0.004 } });
+        const spoke = Promise.withResolvers<void>();
+        const opened = await open(fake.access, async (event) => {
+            if (event.type === 'output.text' && event.data.text === 'second')
+                spoke.resolve();
+        });
+        const { session, native } = opened;
+        const prompt = session.prompt('work');
+        const line = await native.waitFor((value) => value.type === 'user');
+        native.turn(String(line.uuid));
+        for (const [id, text] of [
+            ['gen-1-a', 'first'],
+            ['gen-2-b', 'second'],
+        ]) {
+            native.emit({ type: 'stream_event', event: { type: 'message_start' } });
+            native.emit({
+                type: 'assistant',
+                message: { id: `msg_${id}`, content: [{ type: 'text', text }] },
+                parent_tool_use_id: null,
+                request_id: id,
+            });
+            if (text === 'first')
+                native.emit({
+                    type: 'stream_event',
+                    event: { type: 'message_delta', usage: { cost: 0.01 } },
+                });
+        }
+        await spoke.promise;
+        await session.close();
+
+        await expect(prompt).resolves.toEqual({ reason: 'cancelled' });
+        expect(usage(opened.events)).toEqual([
+            { kind: 'delta', cost_usd: 0.01 },
+            { kind: 'delta', cost_usd: 0.004 },
+        ]);
+        expect(fake.requests).toHaveLength(1);
     });
 
     test('a generation that is not found at first is retried and counted', async () => {
@@ -334,12 +488,17 @@ describe('Claude Code turns on the OpenRouter route', () => {
         await turn(opened, [{ id: 'gen-1-found' }, { id: 'gen-3-next' }]);
         release.resolve();
         await opened.session.close();
-        expect(usage(opened.events).at(-1)?.cost_usd).toBe(0.02);
         expect(usage(opened.events).map((data) => data.cost_usd)).toEqual([
             undefined,
             undefined,
             0.02,
+            0.01,
         ]);
+        expect(usage(opened.events).at(-1)).toEqual({
+            kind: 'delta',
+            cost_usd: 0.01,
+            cost_unknown: true,
+        });
         expect(
             fake.requests.filter((request) => request.url.endsWith('gen-1-found'))
         ).toHaveLength(1);
