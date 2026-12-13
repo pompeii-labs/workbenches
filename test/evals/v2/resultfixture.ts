@@ -77,6 +77,7 @@ export function data(count: number): EvalV2ResultData {
     };
     return {
         id: 'example',
+        workbench: { name: 'example/app', version: '0.2.0' },
         engine_version: '1.12.0',
         started_at: '2026-12-01T00:00:00Z',
         ended_at: '2026-12-01T01:00:00Z',

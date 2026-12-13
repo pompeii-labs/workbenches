@@ -152,7 +152,7 @@ test('report is exact plain text and hostile reasons cannot change layout', () =
             '',
             '              Score   Passed  Cost per pass  Median time',
             'next          1 of 1  1 of 1  $0.20          1 min',
-            'last (0.1.0)  0 of 1  0 of 1  unknown        1 min',
+            'last (0.1.0)  0 of 1  0 of 1  no passes      1 min',
             '',
             'Now failing',
             '  nothing',

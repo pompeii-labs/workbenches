@@ -91,6 +91,8 @@ export interface EvalV2ResultCase {
 
 export interface EvalV2ResultData {
     id: string;
+    /** The evaluated package, whatever its setups are called. */
+    workbench: { name: string; version: string };
     engine_version: string;
     started_at: string;
     ended_at: string | null;

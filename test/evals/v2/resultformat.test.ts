@@ -217,6 +217,16 @@ test('counts gain percentages at twenty and case averages decide report order', 
     for (const line of report.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
 });
 
+test('a setup without passes and a run under a minute say so', () => {
+    const input = data(1);
+    const next = attempt('case0', 'next', false);
+    at(next.steps).time_ms = 40000;
+    input.attempts = [next, attempt('case0', 'last', true)];
+    const report = new EvalV2Report(EvalV2Result.build(input)).text();
+    expect(report).toMatch(/next +0 of 1 +0 of 1 +no passes +40 sec/);
+    expect(report).toMatch(/last \(0\.1\.0\) +1 of 1 +1 of 1 +\$0\.20 +1 min/);
+});
+
 test('terminal escapes, bidi, tabs and newlines stay plain in both views', () => {
     const input = data(1);
     const next = attempt('case0', 'next', false);

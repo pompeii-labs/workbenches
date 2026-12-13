@@ -475,6 +475,7 @@
             "required": [
                 "spec",
                 "id",
+                "workbench",
                 "engine_version",
                 "started_at",
                 "ended_at",
@@ -489,6 +490,15 @@
             "properties": {
                 "spec": { "const": 2 },
                 "id": { "$ref": "#/$defs/text" },
+                "workbench": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "version"],
+                    "properties": {
+                        "name": { "$ref": "#/$defs/portable" },
+                        "version": { "$ref": "#/$defs/text" }
+                    }
+                },
                 "engine_version": { "$ref": "#/$defs/text" },
                 "started_at": {
                     "type": "string",

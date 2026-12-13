@@ -164,9 +164,7 @@ export class EvalV2Report {
                 this.count(row.yes, row.checks),
                 this.count(row.passed, row.graded),
                 this.price(row),
-                row.median_time_ms === null
-                    ? 'unknown'
-                    : `${Math.round(row.median_time_ms / 60000)} min`,
+                this.time(row.median_time_ms),
             ]);
         const header = ['', 'Score', 'Passed', 'Cost per pass', 'Median time'];
         const widths = header.map(
@@ -190,14 +188,18 @@ export class EvalV2Report {
         );
     }
 
+    private time(milliseconds: number | null): string {
+        if (milliseconds === null) return 'unknown';
+        const seconds = Math.round(milliseconds / 1000);
+        return seconds < 60 ? `${seconds} sec` : `${Math.round(seconds / 60)} min`;
+    }
+
     private price(row: EvalV2SetupSummary): string {
+        if (!row.passed) return 'no passes';
         if (row.subscription) {
             const estimate = row.agent_estimate.total;
             const judge = row.judge_estimate.total;
-            return estimate === null ||
-                judge === null ||
-                row.cost.total === null ||
-                !row.passed
+            return estimate === null || judge === null || row.cost.total === null
                 ? 'subscription'
                 : `$${((estimate + judge + row.cost.total) / row.passed).toFixed(2)} estimate`;
         }
