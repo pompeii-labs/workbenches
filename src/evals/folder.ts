@@ -25,12 +25,8 @@ export class EvalFolder {
                         'EVAL_CLEANUP_FAILED',
                         `Could not remove ${this.path}: ${error instanceof Error ? error.message : String(error)}`
                     );
-                if (
-                    error instanceof Error &&
-                    'code' in error &&
-                    error.code === 'EACCES'
-                )
-                    await this.writable(this.path);
+                // macOS reports a read-only folder inside as ENOTEMPTY, not EACCES.
+                await this.writable(this.path).catch(() => {});
                 await setTimeout(attempt * 100);
             }
         }

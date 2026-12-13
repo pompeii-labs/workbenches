@@ -28,9 +28,15 @@ for (const name of ['opencode', 'pi', 'claude-code']) {
                 const base = f.dependencies();
                 const bin = join(f.cli.root, 'auth-bin');
                 await mkdir(bin);
-                await writeFile(join(bin, 'claude'), '#!/bin/sh\nprintf "2.1.0\\n"\n', {
-                    mode: 0o700,
-                });
+                for (const [executable, version] of [
+                    ['claude', '2.1.0'],
+                    ['opencode', '1.17.18'],
+                ] as const)
+                    await writeFile(
+                        join(bin, executable),
+                        `#!/bin/sh\necho ${version}\n`,
+                        { mode: 0o700 }
+                    );
                 base.environment.PATH = `${bin}:${base.environment.PATH}`;
                 const provider = base.runtimes.resolve('local');
                 const originalPrepare = f.runners

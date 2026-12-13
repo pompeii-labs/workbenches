@@ -100,7 +100,7 @@ test('agent uses only starting files, refuses input and returns the portable wor
         const start = await f.archive({ 'start.txt': 'starting' });
         f.action = async (runtime, runner, prompt) => {
             expect(prompt).toBe('Make a change');
-            expect(await readdir(runtime.workspaceDirectory)).toEqual([
+            expect((await readdir(runtime.workspaceDirectory)).sort()).toEqual([
                 '.git',
                 'start.txt',
             ]);

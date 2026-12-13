@@ -399,7 +399,13 @@ test('daemon restart during the agent keeps one session, upload and terminal eve
             f.fixture.server
                 .events('run_1')
                 .filter((event) => event.type === 'run.started')
-        ).toHaveLength(1);
+        ).toEqual([
+            expect.objectContaining({
+                data: expect.objectContaining({
+                    model_route: expect.objectContaining({ method: 'api' }),
+                }),
+            }),
+        ]);
         expect(
             f.fixture.server
                 .events('run_1')

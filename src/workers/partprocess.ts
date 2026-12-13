@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EvalFolder } from '../evals/folder.js';
 import { ModelCatalog } from '../models/catalog.js';
+import type { ResolvedRunnerConfiguration } from '../models/routing.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { RunEvents } from '../runs/events.js';
 import { RuntimeRegistry } from '../runtimes/registry.js';
@@ -92,12 +93,29 @@ export class WorkerPartProcess {
                     onEvent: (event) =>
                         state.append({ ...event, data: redactor.value(event.data) }),
                 });
-                await events.emit('run.started', {
-                    workbench: workbench.manifest.name,
-                    workbench_version: workbench.manifest.version,
-                    model: workbench.manifest.model.id,
-                    runtime: start.runtime,
-                });
+                const ledger = events;
+                const started = async (configuration?: ResolvedRunnerConfiguration) => {
+                    await ledger.emit('run.started', {
+                        workbench: workbench.manifest.name,
+                        workbench_version: workbench.manifest.version,
+                        runtime: start.runtime,
+                        ...(configuration
+                            ? {
+                                  model: configuration.model,
+                                  model_route: {
+                                      canonical: configuration.canonicalModel,
+                                      provider: configuration.provider,
+                                      ...(configuration.authenticationMethod
+                                          ? {
+                                                method: configuration.authenticationMethod,
+                                            }
+                                          : {}),
+                                  },
+                              }
+                            : {}),
+                    });
+                };
+                if (start.eval.kind === 'scripts') await started();
                 await state.save({
                     pid: process.pid,
                     runner,
@@ -131,6 +149,7 @@ export class WorkerPartProcess {
                         ...(payload.connection
                             ? { connection: payload.connection }
                             : {}),
+                        onPrepared: started,
                         onEvent: async (event) => {
                             if (
                                 start.runtime === 'docker' &&

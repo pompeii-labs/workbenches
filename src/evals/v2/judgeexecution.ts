@@ -25,7 +25,7 @@ export class EvalV2JudgeExecution {
     constructor(
         workbench: ResolvedWorkbench,
         workspace: string,
-        dependencies: EvalExecutionDependencies,
+        private readonly dependencies: EvalExecutionDependencies,
         private readonly expected?: EvalV2Inspection,
         private readonly timeoutMinutes = 30
     ) {
@@ -109,6 +109,7 @@ export class EvalV2JudgeExecution {
             const perform = async () => {
                 const prepared = await this.preparation.prepare();
                 this.prepared = prepared;
+                await this.dependencies.onPrepared?.(prepared.configuration);
                 const version = this.expected
                     ? undefined
                     : await prepared.runtime.execute(

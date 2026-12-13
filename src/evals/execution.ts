@@ -28,6 +28,7 @@ export interface EvalExecutionDependencies {
     runners: Pick<RunnerRegistry, 'resolve'>;
     home: string;
     connection?: string;
+    onPrepared?: (configuration: ResolvedRunnerConfiguration) => Promise<void>;
     onEvent?: (event: WorkbenchEvent) => Promise<void> | void;
     onCommandProcess?: (pid: number) => () => void;
 }
@@ -49,7 +50,7 @@ export class EvalExecution {
     constructor(
         private readonly workbench: ResolvedWorkbench,
         workspaceDirectory: string,
-        dependencies: EvalExecutionDependencies,
+        private readonly dependencies: EvalExecutionDependencies,
         baselineDirectory: string,
         private readonly promptDeadline = false
     ) {
@@ -88,6 +89,7 @@ export class EvalExecution {
     async prepare(): Promise<void> {
         await new WorkbenchWorkspaces().validate(this.workbench, []);
         this.prepared = await this.preparation.prepare();
+        await this.dependencies.onPrepared?.(this.prepared.configuration);
     }
 
     get runtime(): PreparedRuntime {

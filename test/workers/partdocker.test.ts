@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PartFixture } from './partfixture.js';
 
@@ -83,13 +84,10 @@ test('judge grants container permissions once and includes the Git index and iso
                 await runner.requestQuestion({ id: 'question', questions: [] })
             ).toEqual({ outcome: 'rejected' });
             const request = f.requests.at(-1);
-            expect(
-                request?.assets.some(
-                    (asset) =>
-                        asset.git &&
-                        asset.path === join(runtime.workspaceDirectory, '.git')
-                )
-            ).toBe(true);
+            const repository = request?.assets.find((asset) => asset.git);
+            expect(await realpath(repository?.path ?? '')).toBe(
+                await realpath(join(runtime.workspaceDirectory, '.git'))
+            );
             const diff = await runtime.execute({
                 command: ['git', 'diff'],
                 cwd: runtime.workspaceDirectory,
