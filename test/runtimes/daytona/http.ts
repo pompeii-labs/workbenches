@@ -30,7 +30,9 @@ export function fakeFetch(handler: Handler) {
         const aborted = new Promise<never>((_, reject) => {
             init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
         });
-        return Promise.race([Promise.resolve(handler(recorded)), aborted]);
+        // A handler that throws must still reach the race, or a later abort has no listener.
+        const answered = (async () => handler(recorded))();
+        return Promise.race([answered, aborted]);
     }) as typeof fetch;
     return { fetcher, requests };
 }
