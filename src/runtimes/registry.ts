@@ -197,6 +197,10 @@ class GuardedRuntime implements PreparedRuntime {
         return this.runtime.captureWorkspace?.bind(this.runtime);
     }
 
+    get stageBundle(): PreparedRuntime['stageBundle'] {
+        return this.runtime.stageBundle?.bind(this.runtime);
+    }
+
     get stageFiles(): PreparedRuntime['stageFiles'] {
         const stage = this.runtime.stageFiles?.bind(this.runtime);
         if (!stage) return undefined;

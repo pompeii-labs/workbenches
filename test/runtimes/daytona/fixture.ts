@@ -290,6 +290,9 @@ export class FakeSandbox implements DaytonaSandbox {
     artifactDownload: Uint8Array | undefined;
     /** The archive a native state capture downloads. */
     nativeStateDownload: Uint8Array | undefined;
+    workspaceDownload: Uint8Array | undefined;
+    commandOutput = 'streamed output';
+    diffOutput = '';
     installResult: { code: number; stdout: string; stderr: string } | undefined;
     nextRun: { code: number; stdout: string; stderr: string } | undefined;
     sandboxInfo: DaytonaSandboxInfo = { cpuCount: 1, memoryMB: 1_024, diskGb: 3 };
@@ -319,6 +322,8 @@ export class FakeSandbox implements DaytonaSandbox {
 
     async run(command: string, options: RemoteRunOptions = {}) {
         this.runs.push({ command, options });
+        if (command.includes('diff --cached --binary'))
+            return result(0, this.diffOutput);
         if (this.nextRun && command.startsWith("'opencode'")) {
             const result = this.nextRun;
             this.nextRun = undefined;
@@ -389,7 +394,7 @@ export class FakeSandbox implements DaytonaSandbox {
 
     async start(command: string, options: RemoteCommandOptions = {}) {
         this.started.push({ command, options });
-        await options.onStdout?.('streamed output');
+        await options.onStdout?.(this.commandOutput);
         let release: (() => void) | undefined;
         const held = new Promise<void>((resolve) => {
             release = resolve;
@@ -423,6 +428,9 @@ export class FakeSandbox implements DaytonaSandbox {
 
     /** What the sandbox would hold at a collection path: unchanged input, no deletions. */
     private remoteBytes(path: string): Uint8Array {
+        if (path.includes('workbench-eval-finished')) {
+            return this.workspaceDownload ?? new Uint8Array();
+        }
         const file = this.files.get(path);
         if (file) return file;
         if (path.includes('workbench-native-state')) {

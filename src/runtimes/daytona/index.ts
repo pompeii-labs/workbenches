@@ -1,3 +1,4 @@
+export type { RemoteGradingInput } from '../remote/grading.js';
 export { DaytonaApi } from './api.js';
 export { DaytonaConnector } from './connector.js';
 export type {

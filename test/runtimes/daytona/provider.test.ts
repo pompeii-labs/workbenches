@@ -26,6 +26,7 @@ afterEach(cleanTemporaryDirectories);
 
 describe('DaytonaRuntimeProvider', () => {
     runtimeProviderContract({
+        workspaceCapture: true,
         createProvider: () => daytonaProvider({ client: new FakeClient() }),
         request: async () => request(await fixture()),
         manifest: (base) => {

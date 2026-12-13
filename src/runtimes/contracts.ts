@@ -1,3 +1,4 @@
+import type { EvalBundle } from '../evals/core/files.js';
 import type {
     CollectedOutput,
     OutcomeSink,
@@ -222,6 +223,10 @@ export interface PreparedRuntime {
     /** Stages engine-owned grading files under the workspace's .git directory after the runner has stopped. */
     readonly stageFiles?:
         | ((directory: string) => Promise<RuntimeStagedFiles>)
+        | undefined;
+    /** Stages an in-memory grading bundle without reading host files. */
+    readonly stageBundle?:
+        | ((bundle: EvalBundle) => Promise<RuntimeStagedFiles>)
         | undefined;
     preflight(): Promise<PreflightResult>;
     execute(

@@ -30,6 +30,7 @@ import { Workbench } from '../src/workbench/index.js';
 import { Services } from '../src/workbench/services.js';
 
 interface RuntimeProviderContractOptions {
+    workspaceCapture?: boolean;
     createProvider: () => RuntimeProvider;
     request:
         | RuntimePrepareRequest
@@ -398,7 +399,12 @@ export function runtimeProviderContract(options: RuntimeProviderContractOptions)
             expect(first.name).toBe(provider.name);
             expect(second.name).toBe(provider.name);
             if (provider.placement === 'sandbox') {
-                expect(first.captureWorkspace).toBeUndefined();
+                if (options.workspaceCapture) {
+                    expect(first.captureWorkspace).toBeFunction();
+                    expect(second.captureWorkspace).toBeFunction();
+                } else {
+                    expect(first.captureWorkspace).toBeUndefined();
+                }
                 expect(first.stageFiles).toBeUndefined();
             }
             expect(first.workspaceDirectory).toBe(second.workspaceDirectory);
