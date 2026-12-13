@@ -148,9 +148,17 @@ export class EvalV2Report {
             const rows = this.document.attempts.filter((row) => row.status === status);
             if (!rows.length) continue;
             lines.push('', heading);
-            for (const row of rows)
+            const reasons = new Map<string, string[]>();
+            for (const row of rows) {
+                const reason = row.reason ?? 'No reason recorded.';
+                const group = reasons.get(reason) ?? [];
+                group.push(`${row.case} / ${row.setup} #${row.number}`);
+                reasons.set(reason, group);
+            }
+            for (const [reason, group] of reasons)
                 lines.push(
-                    `  ${this.oneLine(`${row.case} / ${row.setup} #${row.number}: ${row.reason}`, 78)}`
+                    ...this.wrap(`  ${group.join(', ')}`),
+                    ...this.wrap(`    ${reason}`)
                 );
         }
         lines.push(
