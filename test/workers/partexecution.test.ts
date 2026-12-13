@@ -39,6 +39,14 @@ test('agent uses only starting files, refuses input and returns the portable wor
                 '.git',
                 'start.txt',
             ]);
+            const identity = await runtime.execute({
+                command: ['git', 'log', '-1', '--format=%an|%ae|%cn|%ce|%s'],
+                cwd: runtime.workspaceDirectory,
+                env: runtime.environment,
+            });
+            expect(identity.stdout.trim()).toBe(
+                'Workbench|workbench@workbench.invalid|Workbench|workbench@workbench.invalid|Starting workspace'
+            );
             expect(
                 await runner.requestPermission({
                     action: 'write',

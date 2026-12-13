@@ -28,7 +28,7 @@ export class WorkerPartState {
     readonly eventId: string;
 
     constructor(home: string, id: string) {
-        this.session = id.startsWith('wp_')
+        this.session = /^wp_[a-f0-9]{64}$/.test(id)
             ? id
             : `wp_${createHash('sha256').update(id).digest('hex')}`;
         if (!/^wp_[a-f0-9]{64}$/.test(this.session))

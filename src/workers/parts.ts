@@ -118,8 +118,11 @@ export class WorkerParts {
                     throw error;
             }
         }
-        if (status.runtime === 'docker') await this.containers?.remove(session);
-        await this.release(session);
+        try {
+            await this.release(session);
+        } catch (error) {
+            reason = `${reason}; cleanup failed: ${error instanceof Error ? error.message : String(error)}`;
+        }
         await state.repair();
         const events = await state.events(0);
         if (
@@ -148,10 +151,22 @@ export class WorkerParts {
 
     async release(id: string): Promise<void> {
         const state = new WorkerPartState(this.home, id);
-        if ((await state.status())?.runtime === 'docker')
-            await this.containers?.remove(state.session);
-        for (const name of ['files', 'output'])
-            await new EvalFolder(join(state.directory, name)).remove();
-        await rm(join(state.directory, 'processes.ndjson'), { force: true });
+        let failure: unknown;
+        for (const cleanup of [
+            async () => {
+                if ((await state.status())?.runtime === 'docker')
+                    await this.containers?.remove(state.session);
+            },
+            () => new EvalFolder(join(state.directory, 'files')).remove(),
+            () => new EvalFolder(join(state.directory, 'output')).remove(),
+            () => rm(join(state.directory, 'processes.ndjson'), { force: true }),
+        ]) {
+            try {
+                await cleanup();
+            } catch (error) {
+                failure ??= error;
+            }
+        }
+        if (failure) throw failure;
     }
 }

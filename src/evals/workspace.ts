@@ -118,6 +118,9 @@ export class EvalWorkspace {
     }
 
     private async git(cwd: string, args: string[]): Promise<string> {
+        const identity = this.neutral
+            ? { name: 'Workbench', email: 'workbench@workbench.invalid' }
+            : CoreWorkspace.identity;
         try {
             const result = await promisify(execFile)(
                 'env',
@@ -133,9 +136,9 @@ export class EvalWorkspace {
                     'git',
                     ...(this.neutral ? ['-c', 'core.logAllRefUpdates=false'] : []),
                     '-c',
-                    `user.name=${CoreWorkspace.identity.name}`,
+                    `user.name=${identity.name}`,
                     '-c',
-                    `user.email=${CoreWorkspace.identity.email}`,
+                    `user.email=${identity.email}`,
                     '-c',
                     'core.hooksPath=/dev/null',
                     '-c',

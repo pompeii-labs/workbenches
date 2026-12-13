@@ -60,6 +60,21 @@ test('judge diff equals the local judge for changed, deleted, new, ignored and r
         const diffs: string[] = [];
         f.action = async (runtime, runner, prompt) => {
             expect(prompt).toBe('Judge this finished work');
+            if (!diffs.length) {
+                const { CASE, SHARED, REPLY, OUTPUT } = runtime.environment;
+                if (!CASE || !SHARED || !REPLY || !OUTPUT)
+                    throw new Error('Missing judge grading locations');
+                expect(await readFile(join(CASE, 'check.txt'), 'utf8')).toBe(
+                    'case support'
+                );
+                expect(await readFile(join(SHARED, 'check.txt'), 'utf8')).toBe(
+                    'shared support'
+                );
+                expect(await readFile(REPLY, 'utf8')).toBe('finished reply');
+                expect(await readFile(join(OUTPUT, 'file.txt'), 'utf8')).toBe(
+                    'returned'
+                );
+            }
             const diff = await runtime.execute({
                 command: ['git', 'diff', '--binary'],
                 cwd: runtime.workspaceDirectory,

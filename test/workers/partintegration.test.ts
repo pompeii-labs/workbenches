@@ -5,6 +5,43 @@ import { WorkerPartState } from '../../src/workers/partstate.js';
 import { runStart } from './fixture.js';
 import { PartDaemonFixture } from './partdaemon.js';
 
+test('a script deadline returns the local ungraded result and removes its hidden and runtime files', async () => {
+    const f = await PartDaemonFixture.create();
+    try {
+        const work = await f.fixture.archive({ 'source.txt': 'finished' });
+        const hidden = await f.fixture.hidden();
+        await f.start();
+        f.send({
+            kind: 'scripts',
+            work,
+            hidden,
+            checks: [{ id: 'waits', run: 'sleep 20', timeout: 0.002 }],
+        });
+        await f.finished();
+        const grade: unknown = JSON.parse(
+            new TextDecoder().decode(f.uploaded.get('scripts.json'))
+        );
+        expect(grade).toMatchObject({
+            passed: null,
+            answers: [],
+            problems: [{ check: 'waits' }],
+        });
+        expect(
+            f.fixture.server
+                .events('run_1')
+                .filter((event) => event.type === 'run.completed')
+        ).toHaveLength(1);
+        expect(
+            f.fixture.server
+                .events('run_1')
+                .some((event) => event.type === 'turn.started')
+        ).toBe(false);
+        expect(await f.empty()).toBe(true);
+    } finally {
+        await f.clean();
+    }
+}, 20000);
+
 test('an eval operation uses its starting member connection without falling back to assignment keys', async () => {
     const f = await PartDaemonFixture.create();
     try {

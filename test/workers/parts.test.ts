@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EvalFolder } from '../../src/evals/folder.js';
@@ -8,6 +8,42 @@ import { WorkerParts } from '../../src/workers/parts.js';
 import { WorkerPartState } from '../../src/workers/partstate.js';
 import { parseServerMessage } from '../../src/workers/protocol.js';
 import { runStart } from './fixture.js';
+
+test('a failed container removal still clears private folders and records one terminal failure', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'workbench-operation-'));
+    const state = new WorkerPartState(home, 'assigned');
+    const parts = new WorkerParts(home, 'https://api.example.test', {
+        exists: async () => false,
+        remove: async () => {
+            throw new Error('Container cleanup unavailable');
+        },
+    });
+    try {
+        await state.save({ pid: 0, runner: 'pi', runtime: 'docker', terminal: false });
+        await mkdir(join(state.directory, 'files'));
+        await mkdir(join(state.directory, 'output'));
+        await parts.fail(state.session, 'Execution stopped');
+        await parts.fail(state.session, 'Repeated observation');
+        expect(await state.status()).toMatchObject({ terminal: true });
+        const events = await state.events(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            type: 'run.failed',
+            data: {
+                message:
+                    'Execution stopped; cleanup failed: Container cleanup unavailable',
+            },
+        });
+        expect(
+            await stat(join(state.directory, 'files')).catch(() => undefined)
+        ).toBeUndefined();
+        expect(
+            await stat(join(state.directory, 'output')).catch(() => undefined)
+        ).toBeUndefined();
+    } finally {
+        await new EvalFolder(home).remove();
+    }
+});
 
 test('cancellation while the detached process is starting stops that process before releasing its files', async () => {
     const home = await mkdtemp(join(tmpdir(), 'workbench-operation-'));
@@ -92,6 +128,8 @@ test('container liveness is checked only during native execution, never download
         expect(calls).toEqual([state.session]);
         expect(state.eventId).toMatch(/^wb_[a-z0-9]{20,64}$/);
         expect(parts.owns('wb_ordinarysession123456789')).toBe(false);
+        expect(parts.owns('wp_ordinary')).toBe(false);
+        await expect(parts.release('wp_ordinary')).resolves.toBeUndefined();
     } finally {
         await new EvalFolder(home).remove();
     }
