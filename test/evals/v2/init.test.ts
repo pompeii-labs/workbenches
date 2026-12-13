@@ -1,59 +1,41 @@
 import { expect, test } from 'bun:test';
-import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { SavedWorkbenchCatalog } from '../catalog/saved.js';
-import { RunnerRegistry } from '../runners/registry.js';
-import { Workbench } from '../workbench/workbench.js';
-import { CliFixture } from './cli.fixture.js';
+import { SavedWorkbenchCatalog } from '../../../src/catalog/saved.js';
+import { CliFixture } from '../../../src/evals/cli.fixture.js';
+import { RunnerRegistry } from '../../../src/runners/registry.js';
+import { Workbench } from '../../../src/workbench/workbench.js';
 
-test('init scaffolds a local source, calibrates without edits, and refuses an existing tree without writes', async () => {
+test('init scaffolds spec 2, validates without edits, and refuses an existing tree without writes', async () => {
     const value = await CliFixture.create();
     const directory = join(value.packageDirectory, 'evals');
     await rm(directory, { recursive: true });
     const created = await value.run(['eval', 'init', value.packageDirectory]);
     expect(created.code, created.stderr).toBe(0);
-    expect(created.stdout).toContain('evals/train/example/prompt.md');
-    expect(created.stdout).toContain('--calibrate --yes');
+    expect(created.stdout).toContain('evals/cases/example/case.yml');
+    expect(created.stdout).not.toContain('--calibrate');
     const before = await readdir(directory, { recursive: true });
     const files = await Promise.all(
-        [
-            'eval.yml',
-            'train/example/prompt.md',
-            'train/example/check',
-            'train/example/reference/hello.txt',
-        ].map((path) => readFile(join(directory, path), 'utf8'))
+        ['eval.yml', 'cases/example/case.yml'].map((path) =>
+            readFile(join(directory, path), 'utf8')
+        )
     );
-    expect((await stat(join(directory, 'train/example/check'))).mode & 0o111).not.toBe(
-        0
-    );
-    const calibrated = await value.run([
-        'eval',
-        'example',
-        '--calibrate',
-        '--yes',
-        '--json',
-    ]);
-    expect(calibrated.code, calibrated.stderr).toBe(0);
-    expect(JSON.parse(calibrated.stdout)).toMatchObject({
-        calibration: [{ passed: true, reference_passed: true, fixture_passed: false }],
-    });
+    const validated = await value.run(['validate', value.packageDirectory]);
+    expect(validated.code, validated.stderr).toBe(0);
     const again = await value.run(['eval', 'init', value.packageDirectory]);
     expect(again.code).toBe(1);
     expect(again.stderr).toContain('EVAL_INIT_EXISTS');
     expect(await readdir(directory, { recursive: true })).toEqual(before);
     expect(
         await Promise.all(
-            [
-                'eval.yml',
-                'train/example/prompt.md',
-                'train/example/check',
-                'train/example/reference/hello.txt',
-            ].map((path) => readFile(join(directory, path), 'utf8'))
+            ['eval.yml', 'cases/example/case.yml'].map((path) =>
+                readFile(join(directory, path), 'utf8')
+            )
         )
     ).toEqual(files);
 });
 
-test('init supports local selectors and includes Docker image guidance only when declared', async () => {
+test('init supports local selectors and leaves comparison setups implicit for either runtime', async () => {
     for (const docker of [false, true]) {
         const value = await CliFixture.create();
         await rm(join(value.packageDirectory, 'evals'), { recursive: true });
@@ -70,24 +52,14 @@ test('init supports local selectors and includes Docker image guidance only when
             join(value.packageDirectory, 'evals/eval.yml'),
             'utf8'
         );
-        expect(yaml).toContain('trials: 3');
-        expect(yaml).toContain('parallel: 1');
-        expect(yaml).toContain('split: all');
+        expect(yaml).toContain('spec: 2');
+        expect(yaml).toContain('# trials: 3');
+        expect(yaml).toContain('# setups:');
         expect(yaml).toContain('# max_cost:');
-        expect(yaml).toContain(`# runtime: ${docker ? 'docker' : 'local'}`);
         expect(yaml).toContain('#   model: openai/gpt-5.6-terra');
-        expect(yaml.includes('image:')).toBe(docker);
-        if (docker)
-            expect(yaml).toContain('images.workbenches.dev/base/opencode:1.0.0');
-        console.log(`${docker ? 'Docker' : 'Local-only'} generated eval.yml:\n${yaml}`);
-        for (const path of [
-            'train/example/prompt.md',
-            'train/example/check',
-            'train/example/reference/hello.txt',
-        ])
-            console.log(
-                `${path}:\n${await readFile(join(value.packageDirectory, 'evals', path), 'utf8')}`
-            );
+        expect(yaml).not.toContain('\nsetups:');
+        const validated = await value.run(['validate', value.packageDirectory]);
+        expect(validated.code, validated.stderr).toBe(0);
     }
 });
 
@@ -119,10 +91,10 @@ test('init takes precedence over a saved alias and defaults to the current local
     expect(result.code, result.stderr).toBe(0);
     expect(
         await readFile(
-            join(value.packageDirectory, 'evals/train/example/reference/hello.txt'),
+            join(value.packageDirectory, 'evals/cases/example/case.yml'),
             'utf8'
         )
-    ).toBe('hello\n');
+    ).toContain('prompt: Create hello.txt');
     await writeFile(join(value.packageDirectory, 'evals/eval.yml'), 'invalid: true\n');
     const exists = await value.run(
         ['eval', 'init', '.#example'],

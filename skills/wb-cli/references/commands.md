@@ -41,7 +41,9 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 
 ## Author
 
-`wb eval <ALIAS> --yes` runs spec 1 evaluations. For spec 2 it resolves frozen setup packages, checks routes, environment and images, prints the plan to stderr, and stops with `EVAL_VERSION_UNSUPPORTED` without starting agent or judge sessions. Repeat `--setup NAME` to select spec 2 setups; the baseline remains included. Shared overrides are `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env` and `--env-file`. Spec 2 refuses spec 1's `--vs`, `--no-compare`, `--split` and `--calibrate`. With `--json`, an unsupported spec 2 eval writes nothing to stdout.
+`wb eval init [package]` creates a spec 2 eval configuration and example case in a local source package, with no explicit setups. Run `wb validate` after editing; the generated files validate unchanged. Spec 2 has no execution or calibration command yet.
+
+`wb eval <ALIAS> --yes` runs spec 1 evaluations. For spec 2 it resolves every selected starting and answer commit and frozen setup package, checks routes, environment and images, prints the plan to stderr, and stops with `EVAL_VERSION_UNSUPPORTED` without starting agent or judge sessions. Missing repositories or commits fail before the plan. Step cases count one agent session per step per attempt. Local repository cases warn that the person's Git login remains accessible, even though agent GitHub tokens are withheld. Repeat `--setup NAME` to select spec 2 setups; the baseline remains included. Shared overrides are `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env` and `--env-file`. Spec 2 refuses spec 1's `--vs`, `--no-compare`, `--split` and `--calibrate`. With `--json`, an unsupported spec 2 eval writes nothing to stdout.
 
 | Command | What it does |
 | --- | --- |

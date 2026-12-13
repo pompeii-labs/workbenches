@@ -51,6 +51,7 @@ export type {
 } from './v2/contracts.js';
 export { EvalV2Files } from './v2/files.js';
 export { EvalV2Format } from './v2/format.js';
+export { EvalV2Order } from './v2/order.js';
 export { type EvalV2Package, EvalV2Packages } from './v2/packages.js';
 export { EvalV2Plain } from './v2/plain.js';
 export {
@@ -67,4 +68,10 @@ export {
     type EvalV2Source,
 } from './v2/resolution.js';
 export { type EvalV2Overrides, EvalV2Selection } from './v2/selection.js';
+export {
+    type EvalV2Commit,
+    type EvalV2Commits,
+    EvalV2Starting,
+    type EvalV2Tree,
+} from './v2/starting.js';
 export { EvalWorkspace } from './workspace.js';

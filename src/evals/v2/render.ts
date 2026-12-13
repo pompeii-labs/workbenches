@@ -18,11 +18,25 @@ export class EvalV2Render {
                 `  ${''.padEnd(width)}${setup.record.runner}, ${setup.record.model} through ${setup.record.route.provider}`,
             ]),
             ...(plan.reason ? ['', plan.reason] : []),
+            ...(plan.localRepositoryAccess
+                ? [
+                      '',
+                      "Local repository cases can still use your own Git login; the agent's GITHUB_TOKEN and GH_TOKEN are withheld.",
+                  ]
+                : []),
             ...(plan.baseline
                 ? []
                 : ['', 'No baseline, so no setup is called better or worse.']),
             '',
             `Cases: ${plan.cases.join(', ')}`,
+            ...[...(plan.starting ?? [])].flatMap(([name, start]) =>
+                (['workspace', 'solution', 'mistake'] as const).flatMap((key) => {
+                    const commit = start[key];
+                    return commit
+                        ? [`  ${name} ${key}: ${commit.repository}@${commit.commit}`]
+                        : [];
+                })
+            ),
         ].join('\n');
     }
 

@@ -112,14 +112,23 @@ export class EvalExecution {
         return result.stdout.trim();
     }
 
-    async run(prompt: string, timeoutMinutes: number) {
+    async run(prompt: string, timeoutMinutes: number, signal?: AbortSignal) {
         let session: RunnerSession | undefined;
         let expired = false;
+        let failed = false;
         let expire: ((error: WorkbenchError) => void) | undefined;
         const deadline = new Promise<never>((_resolve, reject) => {
             expire = reject;
         });
         void deadline.catch(() => {});
+        const abort = () => {
+            try {
+                void session?.cancelTurn().catch(() => {});
+            } catch {}
+            expire?.(new WorkbenchError('EVAL_CANCELLED', 'Evaluation cancelled'));
+        };
+        signal?.addEventListener('abort', abort, { once: true });
+        if (signal?.aborted) abort();
         const limit = setTimeout(() => {
             expired = true;
             try {
@@ -180,15 +189,21 @@ export class EvalExecution {
                 code: expired ? 124 : complete ? 0 : 1,
             };
         } catch (error) {
-            if (!this.didWork) throw error;
+            if (signal?.aborted || !this.didWork) {
+                failed = true;
+                throw error;
+            }
             return {
                 finalResponse: this.reply.finalResponse,
                 complete: false,
                 code: expired ? 124 : 1,
             };
         } finally {
+            signal?.removeEventListener('abort', abort);
             clearTimeout(limit);
-            await session?.close();
+            await session?.close().catch((error: unknown) => {
+                if (!failed) throw error;
+            });
         }
     }
 

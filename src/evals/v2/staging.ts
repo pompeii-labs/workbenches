@@ -16,10 +16,17 @@ import { DiskEvalFiles } from '../files.js';
 
 /** Owns every temporary package used by one plan, including partial failures. */
 export class EvalV2Staging {
-    private root: string | undefined;
+    private root: Promise<string> | undefined;
     private sequence = 0;
 
     constructor(private readonly runners = RunnerRegistry.standard()) {}
+
+    async directory(): Promise<string> {
+        this.root ??= mkdtemp(join(tmpdir(), 'workbench-eval-v2-'));
+        const directory = join(await this.root, `files${this.sequence++}`);
+        await mkdir(directory);
+        return directory;
+    }
 
     async freeze(workbench: ResolvedWorkbench): Promise<EvalV2Package> {
         const directories = await this.check(workbench.packageDirectory);
@@ -43,8 +50,12 @@ export class EvalV2Staging {
     }
 
     async materialize(source: EvalV2Package): Promise<ResolvedWorkbench> {
-        this.root ??= await mkdtemp(join(tmpdir(), 'workbench-eval-v2-'));
-        const directory = join(this.root, '.workbenches', `setup-${this.sequence++}`);
+        this.root ??= mkdtemp(join(tmpdir(), 'workbench-eval-v2-'));
+        const directory = join(
+            await this.root,
+            '.workbenches',
+            `setup-${this.sequence++}`
+        );
         const safe = (path: string) => {
             if (
                 path.startsWith('/') ||
@@ -78,15 +89,16 @@ export class EvalV2Staging {
     /** Removal can briefly fail with ENOTEMPTY after containers used these folders, so it retries. */
     async cleanup(): Promise<void> {
         if (!this.root) return;
+        const directory = await this.root;
         for (let attempt = 1; ; attempt++) {
             try {
-                await rm(this.root, { recursive: true, force: true });
+                await rm(directory, { recursive: true, force: true });
                 return;
             } catch (error) {
                 if (attempt === 5)
                     throw new WorkbenchError(
                         'EVAL_CLEANUP_FAILED',
-                        `Could not remove ${this.root}: ${error instanceof Error ? error.message : String(error)}`
+                        `Could not remove ${directory}: ${error instanceof Error ? error.message : String(error)}`
                     );
                 await setTimeout(attempt * 200);
             }

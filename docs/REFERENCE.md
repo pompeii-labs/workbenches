@@ -188,14 +188,20 @@ Evals run on the author's own machine, locally or in Docker. `--runtime local|do
 
 `wb eval <alias>` measures packaged cases using `evals/eval.yml` (`spec: 1`). It defaults to three trials per case and arm, comparing the Workbench with its own plain model. The plan shows total agent runs and requires confirmation; automation supplies `--yes`. `--json` emits one final JSON document with the plan on stderr. Results are pinned and saved under an eval id in the Workbench data directory.
 
-For `spec: 2`, the command resolves and preflights frozen setups and prints the plan, then stops with `EVAL_VERSION_UNSUPPORTED` without agent or judge calls. Repeat `--setup <name>` to select setups, always including the baseline. `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime`, environment flags and `--yes` apply; `--vs`, `--no-compare`, `--split` and `--calibrate` are refused. `--json` leaves stdout empty because execution is unsupported. See [spec 2 planning](../EVALS.md#spec-2-planning).
+For `spec: 2`, the command resolves every selected starting, solution and mistake commit and preflights frozen setups before printing the plan, then stops with `EVAL_VERSION_UNSUPPORTED` without agent or judge calls. Missing repositories or commits fail before the plan. Agent session totals count every step. Repeat `--setup <name>` to select setups, always including the baseline. `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime`, environment flags and `--yes` apply; `--vs`, `--no-compare`, `--split` and `--calibrate` are refused. `--json` leaves stdout empty because execution is unsupported. See [spec 2 planning](../EVALS.md#spec-2-planning).
 
-`wb eval init [package]` creates `evals/eval.yml` and an executable example check with a passing reference and an empty failing start. Use a local package directory or `.#name`; omitted input defaults to `.` like `wb validate`. Saved aliases and remote sources are refused. `init` takes precedence over a saved alias named `init`. Existing `evals/` is refused with `EVAL_INIT_EXISTS` and nothing written. The output lists created paths and commands to edit the example and calibrate a saved alias.
+`wb eval init [package]` creates spec 2 `evals/eval.yml` with commented settings and `evals/cases/example/case.yml` with a prompt, a run check and a commented judge check. Setups are omitted for the default comparison with the last release. Use a local package directory or `.#name`; omitted input defaults to `.` like `wb validate`. Saved aliases and remote sources are refused. `init` takes precedence over a saved alias named `init`. Existing `evals/` is refused with `EVAL_INIT_EXISTS` and nothing written. The output lists created paths and guidance to edit and validate the package. Spec 2 currently stops after the plan, with no grading or calibration.
 
 `--env-file <path>` loads declared and provider environment bindings from a dotenv file; repeatable `--env NAME=value` overrides those bindings, taking precedence over the file and inherited environment. These invocation-only values apply to all arms, every trial, and judge route resolution, never to checks or reports.
 
 ```sh
 wb eval init .#core
+wb validate .#core
+```
+
+For existing spec 1 packages:
+
+```sh
 wb eval project-core --yes
 wb eval project-core --case add-greeting --case fix-total --trials 3 --parallel 2 --max-cost 5 --json --yes
 wb eval project-core --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --yes

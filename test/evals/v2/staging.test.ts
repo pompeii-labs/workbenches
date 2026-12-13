@@ -1,12 +1,27 @@
 import { expect, test } from 'bun:test';
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { YAML } from 'bun';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
 import { EvalV2Packages } from '../../../src/evals/core/v2/packages.js';
 import { EvalV2Staging } from '../../../src/evals/v2/staging.js';
 import { RunnerRegistry } from '../../../src/runners/registry.js';
 import { Workbench } from '../../../src/workbench/workbench.js';
+
+test('concurrent temporary directories share one cleanup root', async () => {
+    const staging = new EvalV2Staging();
+    const directories = await Promise.all([staging.directory(), staging.directory()]);
+    const roots = new Set(directories.map(dirname));
+    try {
+        expect(roots.size).toBe(1);
+        await staging.cleanup();
+        for (const root of roots)
+            expect(await stat(root).catch(() => undefined)).toBeUndefined();
+    } finally {
+        await staging.cleanup();
+        for (const root of roots) await rm(root, { recursive: true, force: true });
+    }
+});
 
 test('staging runs only frozen bytes and cleans its checked package', async () => {
     const fixture = await CliFixture.create();

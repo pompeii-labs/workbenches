@@ -6,10 +6,12 @@ import { EvalV2Format } from '../evals/core/v2/format.js';
 import { EvalV2Packages } from '../evals/core/v2/packages.js';
 import { EvalV2Planner } from '../evals/core/v2/planner.js';
 import { EvalV2Resolution } from '../evals/core/v2/resolution.js';
+import { EvalV2Starting } from '../evals/core/v2/starting.js';
 import { evalRuntime } from '../evals/runtime.js';
 import { EvalV2Host } from '../evals/v2/host.js';
 import { EvalV2RegistryClient } from '../evals/v2/registry.js';
 import { EvalV2Render } from '../evals/v2/render.js';
+import { EvalV2Repository } from '../evals/v2/repository.js';
 import { EvalV2Staging } from '../evals/v2/staging.js';
 import { RegistryAccountStore } from '../registry/account-store.js';
 import { RunnerRegistry } from '../runners/registry.js';
@@ -85,7 +87,12 @@ export class EvalV2Command {
                     EvalV2Staging.digest,
                     registryName
                 ),
-                host
+                host,
+                new EvalV2Starting(
+                    new EvalV2Files(frozen),
+                    definition.directory,
+                    new EvalV2Repository(staging, process.env)
+                )
             ).build(runtime, {
                 cases: repeated(raw, 'case'),
                 setups: repeated(raw, 'setup'),

@@ -4,9 +4,9 @@ Validation and smoke show that a package runs. `wb eval` measures whether it is 
 
 ## Before spending
 
-Get the owner's approval and a budget before model calls. Run `wb eval init .#name` (or a local package directory) to scaffold `evals/eval.yml` and an executable example with a reference. It refuses existing evals, saved aliases, and remote sources. The generated example calibrates without edits after saving the package. Replace it with representative cases under `evals/train/` and reserve `evals/holdout/` for final measurement. Define `evals/eval.yml` with `spec: 1`; optional `run` sets `trials`, `parallel`, `max_cost`, `runtime`, and `split`. Use executable checks for required outcomes and optional `judge.md` rubrics for scored criteria. See the engine's EVALS.md for the format.
+Get the owner's approval and a budget before model calls. Run `wb eval init .#name` (or a local package directory) to scaffold spec 2 `evals/eval.yml` and `evals/cases/example/case.yml`, then run `wb validate` unchanged. It refuses existing evals, saved aliases, and remote sources. The scaffold has commented trial, cost, setup and judge settings, a prompt, one run check and one commented judge check. Omitted setups compare this version with the last release, falling back to plain. Spec 2 currently resolves repository commits and setup packages, prints a plan and stops; it does not run or calibrate yet. Existing spec 1 evals still execute: use `evals/train/` and `evals/holdout/`, executable checks and optional `judge.md` rubrics. See the engine's EVALS.md for both formats.
 
-## Measure
+## Measure existing spec 1 evals
 
 Save the package, then run `wb eval <alias> --trials 3 --max-cost <approved-usd> --yes`. Without `--yes`, the engine asks for consent to a plan showing all arms and total agent runs. Repeat `--vs provider/model` for several comparison models, or use `--no-compare` for Workbench-only diagnosis. CLI run settings override eval defaults. `--calibrate` checks known-good references and untouched fixtures without agent calls; rubric references still call the judge.
 

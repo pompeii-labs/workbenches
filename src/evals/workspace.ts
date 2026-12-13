@@ -3,6 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { RepositoryCredentials } from '../repositories/credentials.js';
 import { PortableWorkspace } from '../runtimes/staging/portable.js';
 import { WorkbenchError } from './core/error.js';
 import { EvalWorkspace as CoreWorkspace } from './core/workspace.js';
@@ -12,11 +13,29 @@ export class EvalWorkspace {
     private directory: string | undefined;
     private commit: string | undefined;
 
+    constructor(private readonly temporaryDirectory = tmpdir()) {}
+
     async create(fixture?: string, reference?: string): Promise<string> {
-        this.directory = await mkdtemp(join(tmpdir(), 'workbench-eval-workspace-'));
+        return this.initialize(async (path) => {
+            if (fixture) await this.copy(fixture, path);
+        }, reference);
+    }
+
+    /** Finished portable trees can become a fresh baseline without carrying agent history. */
+    async createSnapshot(source: string): Promise<string> {
+        return this.initialize((path) => new PortableWorkspace().copy(source, path));
+    }
+
+    private async initialize(
+        copy: (path: string) => Promise<unknown>,
+        reference?: string
+    ): Promise<string> {
+        this.directory = await mkdtemp(
+            join(this.temporaryDirectory, 'workbench-eval-workspace-')
+        );
         const path = join(this.directory, 'workspace');
         await mkdir(path);
-        if (fixture) await this.copy(fixture, path);
+        await copy(path);
         await this.git(path, ['init', '--quiet', '--template=']);
         await this.git(path, ['add', '--all', '--force']);
         await this.git(path, [
@@ -50,7 +69,13 @@ export class EvalWorkspace {
     }
 
     async cleanup(): Promise<void> {
-        if (this.directory) await rm(this.directory, { recursive: true, force: true });
+        if (this.directory)
+            await rm(this.directory, {
+                recursive: true,
+                force: true,
+                maxRetries: 4,
+                retryDelay: 200,
+            });
     }
 
     get baseline(): string {
@@ -110,7 +135,15 @@ export class EvalWorkspace {
                     'commit.gpgSign=false',
                     ...args,
                 ],
-                { cwd }
+                {
+                    cwd,
+                    env: {
+                        ...new RepositoryCredentials(process.env).controlEnvironment(),
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_SYSTEM: '/dev/null',
+                        GIT_CONFIG_NOSYSTEM: '1',
+                    },
+                }
             );
             return result.stdout;
         } catch {

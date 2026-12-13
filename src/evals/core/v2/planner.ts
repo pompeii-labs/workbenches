@@ -2,10 +2,13 @@ import type { ResolvedRunnerConfiguration } from '../../../models/routing.js';
 import { declaredRuntimes } from '../../../workbench/runtimes.js';
 import { WorkbenchError } from '../error.js';
 import { EvalLeakLint } from '../leaks.js';
+import { EvalV2RepositoryAccess } from './access.js';
 import type { EvalV2Definition, EvalV2Setup } from './contracts.js';
+import { EvalV2Order } from './order.js';
 import type { EvalV2Package } from './packages.js';
 import type { EvalV2Resolution, EvalV2ResolvedSetup } from './resolution.js';
 import { type EvalV2Overrides, EvalV2Selection } from './selection.js';
+import type { EvalV2Starting } from './starting.js';
 
 export interface EvalV2Inspection {
     route: Pick<
@@ -45,11 +48,19 @@ export class EvalV2Planner {
     constructor(
         private readonly definition: EvalV2Definition,
         private readonly resolution: EvalV2Resolution,
-        private readonly host: EvalV2PlanningHost
+        private readonly host: EvalV2PlanningHost,
+        private readonly starting?: EvalV2Starting
     ) {}
 
     async build(runtime: string, overrides: EvalV2Overrides = {}) {
         const selection = new EvalV2Selection(this.definition, overrides);
+        const access = new EvalV2RepositoryAccess(selection.cases);
+        if (access.restricted && !this.starting)
+            throw new WorkbenchError(
+                'EVAL_REPOSITORY_UNAVAILABLE',
+                'Repository cases require an injected commit source before planning'
+            );
+        const starting = await this.starting?.resolve(selection.cases);
         const defaults = await this.resolution.defaults(this.definition);
         const setups: EvalV2BuiltSetup[] = [];
         const failures: string[] = [];
@@ -83,6 +94,7 @@ export class EvalV2Planner {
                         `Runtime ${runtime} is not declared; add it to the package or choose --runtime`
                     );
                 EvalLeakLint.checkPackage(resolved.package, prompts);
+                access.check(resolved);
                 const inspection = await this.host.inspect(
                     resolved.package,
                     runtime,
@@ -125,16 +137,31 @@ export class EvalV2Planner {
                 'EVAL_SETUP_PREFLIGHT_FAILED',
                 `Eval setups cannot run:\n${failures.map((failure) => `  ${failure}`).join('\n')}`
             );
+        const order = new EvalV2Order(
+            selection.cases,
+            setups.map((setup) => setup.name),
+            selection.trials
+        );
         const attempts = selection.cases.length * selection.trials;
+        const judgeSessions =
+            selection.judgeSessions * selection.trials * setups.length;
+        if (!Number.isSafeInteger(attempts) || !Number.isSafeInteger(judgeSessions))
+            throw new WorkbenchError(
+                'EVAL_OPTIONS_INVALID',
+                'Session count is too large'
+            );
         return {
             setups,
+            order,
+            starting,
             baseline: defaults.baseline,
             reason: defaults.reason,
             cases: selection.cases.map((entry) => entry.name),
             trials: selection.trials,
             attemptsPerSetup: attempts,
-            totalAgentRuns: attempts * setups.length,
-            judgeSessions: selection.judgeSessions * selection.trials * setups.length,
+            totalAgentRuns: order.sessions,
+            judgeSessions,
+            localRepositoryAccess: runtime === 'local' && access.restricted,
             parallel: selection.parallel,
             maxCost: selection.maxCost,
             runtime,

@@ -24,10 +24,11 @@ export const evalInitCommand = defineCommand({
                 ...paths.map((path) => `Created ${path}`),
                 '',
                 `Edit the example: $EDITOR ${paths
-                    .filter((path) => path.endsWith('/prompt.md'))
+                    .filter((path) => path.endsWith('/case.yml'))
                     .map(quote)
                     .join(' ')}`,
-                'Calibrate after saving the source package as <alias>: wb eval <alias> --calibrate --yes',
+                `Validate the source package: wb validate ${quote(args.package)}`,
+                'Spec 2 currently prints a plan only.',
             ].join('\n')
         );
     },

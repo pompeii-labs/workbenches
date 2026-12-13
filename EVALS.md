@@ -4,7 +4,7 @@
 
 ## Spec 2 planning
 
-`wb validate` reads `evals/eval.yml` with `spec: 2` without resolving releases. `wb eval` freezes the package, resolves setups into complete packages, checks them, and prints a plan to stderr before confirmation. It then stops with `EVAL_VERSION_UNSUPPORTED`: this engine can plan spec 2 evals but not run them yet. No agent or judge session starts, case starting files are not prepared, and no results are written. With `--json`, stdout stays empty. `wb eval init` still scaffolds spec 1. Unknown eval spec numbers require upgrading `wb`.
+`wb validate` reads `evals/eval.yml` with `spec: 2` without resolving releases or repositories. `wb eval` freezes the package, resolves every selected starting, solution and mistake commit, resolves setups into complete packages, checks them, and prints a plan to stderr before confirmation. It then stops with `EVAL_VERSION_UNSUPPORTED`: this engine can plan spec 2 evals but not run them yet. No agent or judge session starts and no results are written. With `--json`, stdout stays empty. `wb eval init` scaffolds spec 2. Unknown eval spec numbers require upgrading `wb`.
 
 Spec 2 requires `eval.yml` and at least one `cases/<name>/case.yml`. Case and setup names are lowercase with hyphens. Shared starting folders live in `fixtures/<name>/`, hidden check files in the case folder or `shared/`, alternative instructions, skills and runner configuration in `variants/`, and whole alternative packages in `candidates/<name>/`. The old `train/`, `holdout/`, and `check-files/` layouts are refused. Eval files and folders cannot be symlinks or special files.
 
@@ -43,7 +43,7 @@ Every built package excludes all `evals/` paths, including hidden case files, un
 
 `--case`, `--trials`, `--parallel`, `--max-cost`, `--runtime local|docker`, `--env`, `--env-file` and `--yes` work for spec 2. Repeat `--setup <name>` to select setups; the baseline is always included. `--vs`, `--no-compare` and `--split` are spec 1 only: use the setup mapping and `--setup` instead. `--calibrate` is spec 1 only for now. Temporary packages are removed on success and failure.
 
-The plan lists cases, each setup's origin and exact released version, swaps, runner, model, resolved route, image and digest, the baseline, attempts per setup, total agent runs, judge sessions, parallelism and cost cap. One judge session is planned per judged case or step per attempt, combining that step's judge checks. A built setup carries its package bytes and the same identity metadata for future result recording; no spec 2 results are emitted yet.
+The plan lists cases, resolved full commit ids, each setup's origin and exact released version, swaps, runner, model, resolved route, image and digest, the baseline, attempts per setup, total agent sessions, judge sessions, parallelism and cost cap. Each attempt runs one agent session per step, or one for a case without steps. One judge session is planned per judged case or step per attempt, combining that step's judge checks. Attempts interleave setups within each trial, then advance to the next trial, with cases in file order. Unsafe integer totals are refused. A built setup carries its package bytes and the same identity metadata for future result recording; no spec 2 results are emitted yet.
 
 ### Cases
 
@@ -68,13 +68,23 @@ Omitted workspace means an empty folder. Otherwise choose `{ fixture: <name> }` 
 
 Optional `solution` and `mistake` each choose a quoted commit (only with a repository workspace) or a patch file relative to and contained within the case folder. Instead of a case prompt and checks, use nonempty `steps: [{ prompt, checks, timeout? }]`. Case timeout supplies the step default, ids are unique within each step, and steps cannot be combined with case-level prompt, checks, solution, or mistake.
 
+Repository workspaces contain exactly the files of the named GitHub commit. Short ids resolve to full ids; inaccessible repositories and unknown or ambiguous commits fail before the plan, including answer commits. The local host uses the person's GitHub access over HTTPS, fetches only the requested commit with depth one, and reads blobs directly from Git objects, not a checkout or archive. Attributes and filters cannot rewrite the starting bytes. Each full commit is fetched once per eval, cached only inside the eval's temporary folder, and removed with it. Repositories do not inherit the packaged `evals/` size limit; more than 500 MiB of file bytes is refused with the size. Submodules, Git LFS pointers and links outside the repository are refused with the path. Contained relative symlinks and executable bits are preserved.
+
+Repository-case agents receive neither `GITHUB_TOKEN` nor `GH_TOKEN`. A setup requiring either variable fails before the plan, naming the setup and variable. Local agents still have access to the person's Git login and shared host; the plan warns about that limitation. Each attempt receives a separate workspace containing a new single baseline commit with the fixture identity, no remote, and no original repository metadata or history.
+
+Repository failures use `EVAL_REPOSITORY_UNAVAILABLE` for access or commit resolution, `EVAL_REPOSITORY_UNSAFE` for unsupported entries, and `EVAL_REPOSITORY_TOO_LARGE` for the byte limit. Required agent GitHub tokens produce `EVAL_REPOSITORY_ENV_UNSAFE` inside the aggregated `EVAL_SETUP_PREFLIGHT_FAILED` diagnostic.
+
+The agent-half API runs every step through `EvalExecution` in a fresh session and runtime. Only finished file bytes carry forward, committed as a new single baseline. Each step hands back an owned in-memory file tree, final reply, completion state and exit code, normalized transcript, usage, elapsed time and rejected permission actions after the session closes and the runtime is cleaned up. A timeout after work still captures files and allows later steps; failure before work ends the attempt. Per-step usage and time are summed; one unknown step cost makes the attempt cost unknown. Cancellation stops the attempt. All temporary files are removed on success, failure and cancellation, with retries for transient removal failures; cleanup cannot replace the original failure. Grading and CLI execution of these attempts are not wired yet.
+
 Unknown keys are errors with nearby spelling suggestions. Diagnostics name the package-relative file and key. The schemas in `schemas/eval/v2/` check the document structure; file existence and containment, runner support, skill membership, unique ids and names, baseline membership, and judge requirements are checked by the reader.
 
-## Spec 1 configuration
+### Creating an eval set
 
 Run `wb eval init [package]` to scaffold a local source package before saving or evaluating it. It accepts a package directory or `.#name` and defaults to `.` like `wb validate`, discovering local packages when invoked from a repository root. Saved aliases and remote sources are refused because init writes files. `init` is a subcommand even when a saved Workbench has that name. An existing `evals/` causes `EVAL_INIT_EXISTS` with nothing written, including when the existing eval configuration is invalid.
 
-The scaffold includes every configuration field, with engine defaults for trials, parallelism, and split, commented cost/runtime overrides, the Workbench model as the plain comparison, and a commented judge model. Docker-capable packages also get a commented Docker-only comparison image. The executable POSIX `sh` example check requires `hello.txt` to contain exactly `hello` and a newline. Its `reference/` contains that finished file; no fixture is created. Edit the example, save the package as an alias, then run `wb eval <alias> --calibrate --yes`. The generated reference passes and the empty starting workspace fails without edits or agent model calls.
+The scaffold writes `evals/eval.yml` with `spec: 2`, short commented examples for `trials`, `max_cost`, `setups` and `judge`, and `evals/cases/example/case.yml` with a prompt, one run check and one commented judge check. Setups are omitted so the default compares this version with the last release, falling back to plain when no release is available. No fixture or answer is created. The generated package passes `wb validate` unchanged. Edit the example and validate it; spec 2 currently stops after the plan and does not support calibration.
+
+## Spec 1 configuration
 
 An optional `evals/` directory contains `eval.yml`, `train/<case>/`, `holdout/<case>/`, optional shared `fixtures/<name>/`, and optional hidden `check-files/`. When `evals/` exists, `eval.yml` is required. Only `spec` is required:
 
@@ -150,8 +160,9 @@ The judge returns one `{id, score, reason}` per criterion in `verdicts`; score i
 
 ## CLI and execution
 
+These execution examples use an existing spec 1 eval package.
+
 ```sh
-wb eval init .#example
 wb eval example --yes
 wb eval example --case add-greeting --trials 2 --no-compare --yes
 wb eval example --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --parallel 2 --max-cost 5 --yes
@@ -208,6 +219,8 @@ Schemas: [eval.yml](schemas/eval/v1/eval.schema.json), [case.yml](schemas/eval/v
 `@pompeii-labs/workbench/evals` exports the host-neutral eval core. It imports neither Node nor Bun. `EvalSet` accepts an `EvalFiles` read-only source (immediate child names, file kinds and modes, and bytes) and a YAML parser. It validates the definition, fixture selection, support bundles, and leak lint. `EvalFormat` exposes metadata validation alone, as used by package validation. Source paths use POSIX separators; the source must not follow symlinks when reporting file kinds.
 
 For spec 2, `EvalV2Files` reads a frozen file map, `EvalV2Packages` freezes and swaps package maps, `EvalV2Resolution` resolves references through an injected `EvalV2Registry`, and `EvalV2Plain` applies runner-declared configuration isolation. `EvalV2Planner` selects cases and setups and asks an injected `EvalV2PlanningHost` to check packages, routes and images and compute digests. Its returned setups carry frozen package maps and credential-free provenance records. The local implementation under `src/evals/v2/` owns registry access, temporary materialization and normal smoke preflight.
+
+`EvalV2Starting` describes empty and fixture trees through `EvalFiles` and resolves repository trees through injected `EvalV2Commits`, which returns a full commit id and portable file bytes without assuming Git, disk or network. Pass it to `EvalV2Planner` to resolve selected starting and answer commits before preflight. `EvalV2Order.at(index)` lazily exposes case/setup/trial slots and counts attempt and step-session totals. The local `EvalV2Attempt` consumes a resolved setup and starting tree, returns per-step snapshots and totals, and optionally invokes a callback after each step; callers can retain these snapshots for later grading without retaining temporary directories.
 
 `EvalPlan` resolves overrides, selects cases, exposes the lazy interleaved `jobs()` order and `jobCount`, and builds the recorded plan. Its `pin` contains the format and model identity; `EvalHostPin` describes the remaining fields the host must capture from its package, engine, runtime, and authenticated routes. `EvalSuite` schedules an injected trial host with the same cost cap and retry policy as the CLI.
 

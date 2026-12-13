@@ -10,13 +10,17 @@ import { WorkbenchError } from './core/error.js';
 export class EvalFinishedWorkspace {
     private directory: string | undefined;
 
+    constructor(private readonly temporaryDirectory = tmpdir()) {}
+
     async capture(runtime: Pick<PreparedRuntime, 'captureWorkspace'>): Promise<string> {
         if (!runtime.captureWorkspace)
             throw new WorkbenchError(
                 'EVAL_CHECK_INFRA',
                 'Runtime cannot hand off finished workspace files'
             );
-        this.directory = await mkdtemp(join(tmpdir(), 'workbench-eval-finished-'));
+        this.directory = await mkdtemp(
+            join(this.temporaryDirectory, 'workbench-eval-finished-')
+        );
         const rules = new TransferRules('Eval');
         try {
             const entries = await runtime.captureWorkspace(this.directory);
@@ -70,6 +74,12 @@ export class EvalFinishedWorkspace {
     }
 
     async cleanup(): Promise<void> {
-        if (this.directory) await rm(this.directory, { recursive: true, force: true });
+        if (this.directory)
+            await rm(this.directory, {
+                recursive: true,
+                force: true,
+                maxRetries: 4,
+                retryDelay: 200,
+            });
     }
 }
