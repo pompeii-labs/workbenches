@@ -7,6 +7,7 @@ import { PortableWorkspace } from '../runtimes/staging/portable.js';
 import { WorkbenchError } from './core/error.js';
 import { EvalWorkspace as CoreWorkspace } from './core/workspace.js';
 import { DiskEvalFiles } from './files.js';
+import { EvalFolder } from './folder.js';
 
 export class EvalWorkspace {
     private directory: string | undefined;
@@ -50,7 +51,7 @@ export class EvalWorkspace {
     }
 
     async cleanup(): Promise<void> {
-        if (this.directory) await rm(this.directory, { recursive: true, force: true });
+        await new EvalFolder(this.directory).remove();
     }
 
     get baseline(): string {
