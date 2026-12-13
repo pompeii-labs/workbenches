@@ -36,14 +36,15 @@ export class EvalV2Archive {
     async write(
         name: string,
         workspace: string,
-        output: string
+        output: string,
+        links: string[] = []
     ): Promise<EvalV2ArchiveRecord> {
         if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid archive name');
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
         await chmod(this.directory, 0o700);
         const path = join(this.directory, `${name}.gz`);
         const temporary = `${path}.${crypto.randomUUID()}.tmp`;
-        const omitted: string[] = [];
+        const omitted = links.map((link) => `workspace/${link}`);
         try {
             await pipeline(
                 Readable.from(this.entries(workspace, output, omitted)),

@@ -76,17 +76,10 @@ export class RemoteGrading {
             kinds.set(entry.name, entry.type);
             if (entry.type === 'symlink') {
                 const link = entry.link;
-                if (!link || link.startsWith('/') || link.includes('\0'))
+                if (!link || link.includes('\0'))
                     throw new Error(`Unsafe workspace symlink: ${entry.name}`);
-                const parts = entry.name.split('/').slice(0, -1);
-                for (const part of link.split('/')) {
-                    if (part === '..') {
-                        if (!parts.pop())
-                            throw new Error(
-                                `Escaping workspace symlink: ${entry.name}`
-                            );
-                    } else if (part !== '.' && part !== '') parts.push(part);
-                }
+                if (RemoteGrading.leaves(entry.name, link))
+                    throw new Error(`Escaping workspace symlink: ${entry.name}`);
             }
             bytes += entry.content.byteLength;
             if (bytes > maximumBytes)
@@ -108,10 +101,23 @@ export class RemoteGrading {
         return accepted;
     }
 
+    /** Whether a link is absolute or climbs out of the workspace. */
+    private static leaves(path: string, link: string): boolean {
+        if (link.startsWith('/')) return true;
+        const parts = path.split('/').slice(0, -1);
+        for (const part of link.split('/')) {
+            if (part === '..') {
+                if (!parts.pop()) return true;
+            } else if (part !== '.' && part !== '') parts.push(part);
+        }
+        return false;
+    }
+
     static async capture(
         sandbox: RemoteSandbox,
         workspaceDirectory: string,
-        maximumBytes: number
+        maximumBytes: number,
+        onOmitted?: (path: string) => void
     ): Promise<TarEntry[]> {
         const archive = `/tmp/workbench-eval-finished-${crypto.randomUUID()}.tar.gz`;
         try {
@@ -159,6 +165,10 @@ export class RemoteGrading {
             const entries = tar.entries({ maximumBytes }).flatMap((entry) => {
                 const name = entry.name.replace(/^\.\//, '').replace(/\/$/, '');
                 if (!name || name === '.') return [];
+                if (entry.link && RemoteGrading.leaves(name, entry.link)) {
+                    if (!name.split('/').includes('.git')) onOmitted?.(name);
+                    return [];
+                }
                 return [{ ...entry, name }];
             });
             return RemoteGrading.workspace(entries, maximumBytes);

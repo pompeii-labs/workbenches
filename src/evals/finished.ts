@@ -9,6 +9,8 @@ import { EvalFolder } from './folder.js';
 
 /** Owns the host copy handed from the stopped agent to a fresh grading workspace. */
 export class EvalFinishedWorkspace {
+    /** Links that pointed outside the workspace, so the copy goes on without them. */
+    readonly omitted: string[] = [];
     private directory: string | undefined;
 
     constructor(private readonly temporaryDirectory = tmpdir()) {}
@@ -24,7 +26,9 @@ export class EvalFinishedWorkspace {
         );
         const rules = new TransferRules('Eval');
         try {
-            const entries = await runtime.captureWorkspace(this.directory);
+            const entries = await runtime.captureWorkspace(this.directory, (path) =>
+                this.omitted.push(path)
+            );
             const links: TarEntry[] = [];
             for (const entry of entries ?? []) {
                 rules.validateRelativePath(entry.name);

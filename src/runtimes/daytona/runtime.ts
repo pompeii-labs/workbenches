@@ -74,11 +74,12 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
     private lingering: string | undefined;
     private gradingFiles: RemoteGradingFiles | undefined;
 
-    captureWorkspace(_directory: string) {
+    captureWorkspace(_directory: string, onOmitted?: (path: string) => void) {
         return RemoteGrading.capture(
             this.requireReady(),
             this.workspaceDirectory,
-            this.options.maximumTransferBytes
+            this.options.maximumTransferBytes,
+            onOmitted
         );
     }
 

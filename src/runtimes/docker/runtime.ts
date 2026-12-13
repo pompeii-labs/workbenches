@@ -350,10 +350,11 @@ export class DockerRuntime implements PreparedRuntime {
         if (failure) throw failure;
     }
 
-    captureWorkspace(directory: string) {
+    captureWorkspace(directory: string, onOmitted: (path: string) => void = () => {}) {
         return new PortableWorkspace().copy(
             this.options.request.workspaceDirectory,
-            directory
+            directory,
+            onOmitted
         );
     }
 

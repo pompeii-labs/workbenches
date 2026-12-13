@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { YAML } from 'bun';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
@@ -372,6 +372,23 @@ test('later steps keep ignored dependencies untracked and hand full tool records
         ).toBeUndefined();
     });
     expect(result.steps).toHaveLength(2);
+    await f.clean();
+});
+
+test('a link outside the workspace is left out and listed, and the attempt still finishes', async () => {
+    const f = await fixture(async (directory, _prompt, host) => {
+        await mkdir(join(directory, '.venv/bin'), { recursive: true });
+        await symlink('/usr/bin/python3', join(directory, '.venv/bin/python'));
+        await writeFile(join(directory, 'answer.py'), 'print("finished")');
+        await host.emit({ type: 'output.text', data: { text: 'Finished' } });
+    });
+    const result = await f.attempt().run(undefined, async (step) => {
+        expect(step.archive?.omitted).toEqual(['workspace/.venv/bin/python']);
+        expect(await readFile(join(step.files, 'answer.py'), 'utf8')).toBe(
+            'print("finished")'
+        );
+    });
+    expect(result.steps).toHaveLength(1);
     await f.clean();
 });
 

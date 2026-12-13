@@ -153,13 +153,20 @@ export class RuntimeProviderContract {
                     gradingWorkspace.baselineDirectory
                 );
                 for (const link of ['/outside', '../../outside']) {
-                    await symlink(link, join(workspace, 'unsafe'));
-                    const failed = new EvalFinishedWorkspace();
+                    await symlink(link, join(workspace, 'leaving'));
+                    const partial = new EvalFinishedWorkspace();
                     try {
-                        await expect(failed.capture(runtime)).rejects.toThrow('unsafe');
+                        const copy = await partial.capture(runtime);
+                        expect(partial.omitted).toEqual(['leaving']);
+                        expect(
+                            await lstat(join(copy, 'leaving')).catch(() => undefined)
+                        ).toBeUndefined();
+                        expect(
+                            await readFile(join(copy, 'ignored/finished.txt'), 'utf8')
+                        ).toBe('finished bytes');
                     } finally {
-                        await failed.cleanup();
-                        await rm(join(workspace, 'unsafe'));
+                        await partial.cleanup();
+                        await rm(join(workspace, 'leaving'));
                     }
                 }
                 await promisify(execFile)('mkfifo', [join(workspace, 'fifo')]);

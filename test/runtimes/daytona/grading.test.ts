@@ -132,16 +132,28 @@ test('fresh grading stages the baseline and package read-only and releases bundl
     }
 });
 
-test('captures finished workspace bytes from the attempt sandbox with no ignore filtering', async () => {
+test('captures finished workspace bytes without links that leave the workspace', async () => {
     const client = new FakeClient();
+    const link = (name: string, target: string): TarEntry => ({
+        ...file(name, ''),
+        type: 'symlink',
+        link: target,
+    });
     client.sandbox.workspaceDownload = await TarArchive.pack([
         file('./ignored'),
         file('./.git/objects/agent'),
+        link('./.git/hooks', '/outside'),
+        link('./.venv/bin/python', '/usr/bin/python3'),
+        link('./escaping', '../outside'),
     ]).gzip();
     const runtime = await daytonaProvider({ client }).prepare(request(await fixture()));
     try {
         await runtime.preflight();
-        expect(await runtime.captureWorkspace?.('')).toEqual([file('ignored')]);
+        const omitted: string[] = [];
+        expect(
+            await runtime.captureWorkspace?.('', (path) => omitted.push(path))
+        ).toEqual([file('ignored')]);
+        expect(omitted).toEqual(['.venv/bin/python', 'escaping']);
         const commands = client.sandbox.runs.map(({ command }) => command);
         expect(commands.some((command) => command.includes('tar --exclude=.git'))).toBe(
             true

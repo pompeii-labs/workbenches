@@ -20,6 +20,8 @@ import { EvalV2TreeFiles } from './treefiles.js';
 
 export interface EvalV2StepResult {
     files: string;
+    /** Links that pointed outside the workspace, missing from every later copy. */
+    omitted: string[];
     output: string;
     archive?: EvalV2ArchiveRecord;
     toolRecords: RunnerToolRecord[];
@@ -97,7 +99,8 @@ export class EvalV2Attempt {
                 ).write(
                     `${this.retention.attempt}-${steps.length}`,
                     result.files,
-                    result.output
+                    result.output,
+                    result.omitted
                 );
                 usage.cost =
                     usage.cost === null || result.usage.cost === null
@@ -211,6 +214,7 @@ export class EvalV2Attempt {
             result = {
                 ...run,
                 files: path,
+                omitted: finished.omitted,
                 output,
                 toolRecords: [...execution.toolRecords],
                 usage,
