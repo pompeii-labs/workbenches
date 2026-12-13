@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises';
+import { chmod, lstat, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { WorkbenchError } from './core/error.js';
 
@@ -24,8 +25,21 @@ export class EvalFolder {
                         'EVAL_CLEANUP_FAILED',
                         `Could not remove ${this.path}: ${error instanceof Error ? error.message : String(error)}`
                     );
+                if (
+                    error instanceof Error &&
+                    'code' in error &&
+                    error.code === 'EACCES'
+                )
+                    await this.writable(this.path);
                 await setTimeout(attempt * 100);
             }
         }
+    }
+
+    private async writable(path: string): Promise<void> {
+        const details = await lstat(path);
+        if (!details.isDirectory() || details.isSymbolicLink()) return;
+        await chmod(path, details.mode | 0o700);
+        for (const name of await readdir(path)) await this.writable(join(path, name));
     }
 }

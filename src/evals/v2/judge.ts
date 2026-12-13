@@ -1,7 +1,6 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RuntimePrepareRequest } from '../../runtimes/contracts.js';
-import { PortableWorkspace } from '../../runtimes/staging/portable.js';
 import { withRuntime } from '../../workbench/runtimes.js';
 import type { EvalFiles } from '../core/files.js';
 import type { EvalV2Case } from '../core/v2/contracts.js';
@@ -15,6 +14,7 @@ import { EvalWorkspace } from '../workspace.js';
 import { EvalV2HiddenFiles } from './hidden.js';
 import { EvalV2JudgeEvidence } from './judgeevidence.js';
 import { EvalV2JudgeExecution } from './judgeexecution.js';
+import { EvalV2JudgeWorkspace } from './judgeworkspace.js';
 import { EvalV2Staging } from './staging.js';
 import { EvalV2TreeFiles } from './treefiles.js';
 
@@ -52,12 +52,10 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
             workspace = new EvalWorkspace(await staging.directory());
             const seed = await staging.directory();
             await new EvalV2TreeFiles(seed).write(this.starting);
-            const work = await workspace.createSnapshot(seed, true);
-            for (const name of await readdir(work))
-                if (name !== '.git')
-                    await rm(join(work, name), { recursive: true, force: true });
-            await new PortableWorkspace().copy(this.finished, work);
-            await this.intent(work);
+            const work = await new EvalV2JudgeWorkspace(workspace).create(
+                seed,
+                this.finished
+            );
             const hidden = await staging.directory();
             await new EvalV2HiddenFiles(this.files, this.shared).write(
                 this.entry,
@@ -182,42 +180,5 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
         }
         if (failure) result.problem = String(failure);
         return result;
-    }
-
-    /** Shows new files in the judge's diff. Ignored ones, such as installed dependencies, stay on disk only. */
-    private async intent(directory: string): Promise<void> {
-        const options = {
-            cwd: directory,
-            env: {
-                PATH: process.env.PATH,
-                HOME: directory,
-                GIT_CONFIG_GLOBAL: '/dev/null',
-                GIT_CONFIG_SYSTEM: '/dev/null',
-                GIT_CONFIG_NOSYSTEM: '1',
-            },
-            stdout: 'pipe' as const,
-            stderr: 'ignore' as const,
-        };
-        const listing = Bun.spawn(
-            ['git', 'ls-files', '--others', '--exclude-standard', '-z'],
-            options
-        );
-        const paths = new Uint8Array(await new Response(listing.stdout).arrayBuffer());
-        if (await listing.exited)
-            throw new Error('Cannot list finished files for judge diff.');
-        if (!paths.length) return;
-        const add = Bun.spawn(
-            [
-                'git',
-                '--literal-pathspecs',
-                'add',
-                '--intent-to-add',
-                '--pathspec-from-file=-',
-                '--pathspec-file-nul',
-            ],
-            { ...options, stdin: paths }
-        );
-        if (await add.exited)
-            throw new Error('Cannot expose new finished files in judge diff.');
     }
 }

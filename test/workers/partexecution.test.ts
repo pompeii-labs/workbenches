@@ -1,0 +1,202 @@
+import { expect, test } from 'bun:test';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DiskEvalFiles } from '../../src/evals/files.js';
+import { EvalV2Archive } from '../../src/evals/v2/archive.js';
+import { EvalV2Grading } from '../../src/evals/v2/grading.js';
+import { WorkerPartFiles } from '../../src/workers/partfiles.js';
+import { PartFixture } from './partfixture.js';
+
+test('agent deadline starts at the prompt rather than runtime or session startup', async () => {
+    const f = await PartFixture.create();
+    const host = await f.executor();
+    try {
+        f.openingMs = 200;
+        f.action = async (_runtime, runner) => {
+            await runner.emit({ type: 'output.text', data: { text: 'Finished' } });
+        };
+        const result = await host.execution.run(
+            { kind: 'agent', start: { kind: 'empty' } },
+            'Work',
+            0.002
+        );
+        expect(result.broken).toBeNull();
+        expect(result.agent_ms).toBeLessThan(120);
+    } finally {
+        await host.cleanup();
+        await f.clean();
+    }
+});
+
+test('agent uses only starting files, refuses input and returns the portable work and full redacted records', async () => {
+    const f = await PartFixture.create();
+    const host = await f.executor();
+    try {
+        const start = await f.archive({ 'start.txt': 'starting' });
+        f.action = async (runtime, runner, prompt) => {
+            expect(prompt).toBe('Make a change');
+            expect(await readdir(runtime.workspaceDirectory)).toEqual([
+                '.git',
+                'start.txt',
+            ]);
+            expect(
+                await runner.requestPermission({
+                    action: 'write',
+                    resources: [],
+                    id: 'permission',
+                    message: 'Write',
+                    allowAlways: false,
+                })
+            ).toBe('reject');
+            expect(
+                await runner.requestQuestion?.({ id: 'question', questions: [] })
+            ).toEqual({ outcome: 'rejected' });
+            await writeFile(join(runtime.workspaceDirectory, 'start.txt'), 'finished');
+            await writeFile(
+                join(runtime.environment.WORKBENCH_OUTPUT_DIR ?? '', 'answer.txt'),
+                'returned'
+            );
+            await runner.emit({ type: 'tool.started', data: { tool: 'write' } });
+            runner.recordTool?.({
+                id: 'call',
+                name: 'write',
+                input: 'fixture-placeholder-not-a-key',
+                output: 'full tool output',
+                failed: false,
+            });
+            await runner.emit({ type: 'output.text', data: { text: 'Finished' } });
+        };
+        const result = await host.execution.run(
+            { kind: 'agent', start: { kind: 'archive', url: start } },
+            'Make a change',
+            1
+        );
+        expect(result).toMatchObject({
+            did_work: true,
+            broken: null,
+            refused_permissions: ['write'],
+        });
+        expect(result.runner_version).toBeTruthy();
+        expect(f.downloads).toHaveLength(1);
+        expect(await f.outputNames(host.output)).toEqual([
+            'part.json',
+            'records.ndjson',
+            'work.tar.gz',
+        ]);
+        const records = await readFile(join(host.output, 'records.ndjson'), 'utf8');
+        expect(records).toContain('full tool output');
+        expect(records).not.toContain('fixture-placeholder-not-a-key');
+        const restored = join(f.cli.root, 'restored');
+        await new EvalV2Archive(f.cli.root).unpack(
+            join(host.output, 'work.tar.gz'),
+            restored
+        );
+        expect(await readFile(join(restored, 'workspace/start.txt'), 'utf8')).toBe(
+            'finished'
+        );
+        expect(await readFile(join(restored, 'output/answer.txt'), 'utf8')).toBe(
+            'returned'
+        );
+        expect(f.sessions).toBe(1);
+        expect(f.closes).toBe(1);
+    } finally {
+        await host.cleanup();
+        await f.clean();
+    }
+});
+
+for (const [name, run, id] of [
+    ['yes', 'exit 0', 'answer'],
+    ['no', 'echo no; exit 1', 'answer'],
+    ['missing', 'exit 127', 'answer'],
+    ['timeout', 'sleep 10', 'answer'],
+    ['bad-result', 'echo invalid > "$RESULT"', undefined],
+] as const) {
+    test(`scripts match direct grading for ${name}`, async () => {
+        const f = await PartFixture.create();
+        const host = await f.executor();
+        try {
+            const work = await f.archive({ 'source.txt': 'finished' });
+            const hidden = await f.hidden();
+            const minutes = 0.002;
+            const checks = [{ run, optional: false, ...(id ? { id } : {}) }];
+            const result = await host.execution.run(
+                { kind: 'scripts', work, hidden, checks },
+                'Check work',
+                minutes
+            );
+            expect(result.broken).toBeNull();
+            const actual: unknown = JSON.parse(
+                await readFile(join(host.output, 'scripts.json'), 'utf8')
+            );
+            const local = join(f.cli.root, 'local');
+            await mkdir(local);
+            await writeFile(join(local, 'source.txt'), 'finished');
+            const entry = {
+                name: 'example',
+                directory: local,
+                prompt: 'Check work',
+                timeoutMinutes: minutes,
+                checks,
+            };
+            const expected = await new EvalV2Grading(
+                host.workbench,
+                new DiskEvalFiles(),
+                '',
+                f.dependencies()
+            ).grade(entry, entry, local);
+            expect(actual).toEqual(expected);
+            expect(f.sessions).toBe(0);
+            expect(f.downloads).toHaveLength(2);
+            expect(await f.outputNames(host.output)).toEqual([
+                'part.json',
+                'scripts.json',
+            ]);
+        } finally {
+            await host.cleanup();
+            await f.clean();
+        }
+    });
+}
+
+test('scripts use isolated hidden, home and temporary folders without mutating finished work', async () => {
+    const f = await PartFixture.create();
+    const host = await f.executor();
+    try {
+        const work = await f.archive({ 'source.txt': 'finished' });
+        const hidden = await f.hidden();
+        const run = `
+test "$(cat "$CASE/check.txt")" = "case support" &&
+test "$(cat "$SHARED/check.txt")" = "shared support" &&
+test "$(cat "$REPLY")" = "finished reply" &&
+test "$(cat "$OUTPUT/file.txt")" = "returned" &&
+test -d "$HOME" && test -d "$TMPDIR" &&
+test -z "\${RESULT+x}" &&
+test "$(cat source.txt)" = "finished" &&
+printf changed > source.txt`;
+        const result = await host.execution.run(
+            { kind: 'scripts', work, hidden, checks: [{ run, id: 'isolated' }] },
+            'Check',
+            1
+        );
+        expect(result.broken).toBeNull();
+        const grade: unknown = JSON.parse(
+            await readFile(join(host.output, 'scripts.json'), 'utf8')
+        );
+        expect(grade).toMatchObject({ passed: true, problems: [] });
+        for (const request of f.requests)
+            expect(
+                await stat(request.workspaceDirectory).catch(() => undefined)
+            ).toBeUndefined();
+        const fresh = await new WorkerPartFiles(f.server.url, host.root).archive(
+            work,
+            false
+        );
+        expect(await readFile(join(fresh, 'workspace/source.txt'), 'utf8')).toBe(
+            'finished'
+        );
+    } finally {
+        await host.cleanup();
+        await f.clean();
+    }
+});

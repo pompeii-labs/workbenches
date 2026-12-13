@@ -28,7 +28,7 @@ if (${JSON.stringify(failure ?? '')} && args.includes('fetch')) {
     process.exit(1);
 }
 const child = Bun.spawn([${JSON.stringify(executable)}, ...args.map(arg => arg === ${JSON.stringify(direct)} ? ${JSON.stringify(target)} : arg)], {
-    env: process.env, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
+    env: process.env, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
 });
 process.exit(await child.exited);
 `

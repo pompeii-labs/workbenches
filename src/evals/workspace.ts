@@ -14,7 +14,10 @@ export class EvalWorkspace {
     private directory: string | undefined;
     private commit: string | undefined;
 
-    constructor(private readonly temporaryDirectory = tmpdir()) {}
+    constructor(
+        private readonly temporaryDirectory = tmpdir(),
+        private readonly neutral = false
+    ) {}
 
     async create(fixture?: string, reference?: string): Promise<string> {
         return this.initialize(async (path) => {
@@ -37,7 +40,10 @@ export class EvalWorkspace {
         force = true
     ): Promise<string> {
         this.directory = await mkdtemp(
-            join(this.temporaryDirectory, 'workbench-eval-workspace-')
+            join(
+                this.temporaryDirectory,
+                this.neutral ? 'workbench-workspace-' : 'workbench-eval-workspace-'
+            )
         );
         const path = join(this.directory, 'workspace');
         await mkdir(path);
@@ -49,7 +55,7 @@ export class EvalWorkspace {
             '--quiet',
             '--allow-empty',
             '-m',
-            'Eval starting workspace',
+            this.neutral ? 'Starting workspace' : 'Eval starting workspace',
         ]);
         this.commit = (await this.git(path, ['rev-parse', 'HEAD'])).trim();
         await cp(join(path, '.git'), this.baselineDirectory, { recursive: true });
@@ -125,6 +131,7 @@ export class EvalWorkspace {
                     '-u',
                     'GIT_COMMITTER_EMAIL',
                     'git',
+                    ...(this.neutral ? ['-c', 'core.logAllRefUpdates=false'] : []),
                     '-c',
                     `user.name=${CoreWorkspace.identity.name}`,
                     '-c',

@@ -12,7 +12,8 @@ export class EvalV2CommandExecution implements EvalV2ScriptExecution {
         private readonly directory: string,
         private readonly host: boolean,
         private readonly signal?: AbortSignal,
-        private readonly environment: Record<string, string> = {}
+        private readonly environment: Record<string, string> = {},
+        private readonly onProcess?: (pid: number) => () => void
     ) {}
 
     async run(command: string, timeoutMs: number, reported: boolean) {
@@ -48,6 +49,7 @@ export class EvalV2CommandExecution implements EvalV2ScriptExecution {
         let stop: () => void | Promise<void>;
         let child: SpawnedRunner;
         let termination: string | undefined;
+        let group: number | undefined;
         if (this.host) {
             const process = spawn('sh', ['-c', `exec 2>&1\n${command}\n`], {
                 cwd: invocation.cwd,
@@ -55,6 +57,7 @@ export class EvalV2CommandExecution implements EvalV2ScriptExecution {
                 detached: true,
                 stdio: ['ignore', 'pipe', 'pipe'],
             });
+            group = process.pid;
             const exited = new Promise<number>((resolve, reject) => {
                 process.once('error', reject);
                 process.once('exit', (code, signal) => {
@@ -133,7 +136,9 @@ export class EvalV2CommandExecution implements EvalV2ScriptExecution {
             return code;
         });
         let failed = false;
+        let release: (() => void) | undefined;
         try {
+            if (group) release = this.onProcess?.(group);
             let code = await Promise.race([completion, deadline]);
             if (!this.host) {
                 const ending = await this.ending(code, endedPath, signalPath);
@@ -183,6 +188,7 @@ else exit 2; fi`,
             await stopped.catch((error: unknown) => {
                 if (!failed) throw error;
             });
+            release?.();
         }
     }
 

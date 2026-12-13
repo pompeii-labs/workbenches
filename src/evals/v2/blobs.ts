@@ -7,8 +7,10 @@ export class EvalV2Blobs {
 
     async *read(
         directory: string,
-        entries: { object: string; size: number }[]
+        entries: { object: string; size: number }[],
+        signal?: AbortSignal
     ): AsyncGenerator<Uint8Array> {
+        signal?.throwIfAborted();
         const child = Bun.spawn(['git', 'cat-file', '--batch'], {
             cwd: directory,
             env: new RepositoryCredentials(this.environment).controlEnvironment(),
@@ -26,6 +28,8 @@ export class EvalV2Blobs {
             },
         });
         const timeout = setTimeout(() => child.kill(), 120000);
+        const abort = () => child.kill();
+        signal?.addEventListener('abort', abort, { once: true });
         try {
             child.stdin.write(entries.map((entry) => `${entry.object}\n`).join(''));
             child.stdin.end();
@@ -47,6 +51,7 @@ export class EvalV2Blobs {
             }
             if (await child.exited) throw new Error('Git batch failed');
         } finally {
+            signal?.removeEventListener('abort', abort);
             clearTimeout(timeout);
             child.kill();
             await reader.cancel().catch(() => undefined);

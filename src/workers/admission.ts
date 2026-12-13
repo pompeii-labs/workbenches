@@ -103,7 +103,7 @@ export class WorkerRunAdmission {
                 started_by: await this.#memberName(start.started_by.member_id),
                 task: excerpt(start.task, 60),
                 accepted_at: this.options.now().toISOString(),
-                max_minutes: start.max_minutes,
+                max_minutes: start.eval ? null : start.max_minutes,
                 state: 'launching',
                 observed: 0,
                 uploaded: [],
@@ -191,7 +191,13 @@ export class WorkerRunAdmission {
             return `This worker does not offer the ${start.runtime} runtime. It offers ${offered.join(', ')}`;
         if (start.runtime === 'local' && start.image_pull)
             return 'An image pull applies only to the docker runtime';
-        if (start.workspace && this.options.repositoryRefusal)
+        if (
+            (start.workspace ||
+                (start.eval &&
+                    'start' in start.eval &&
+                    start.eval.start.kind === 'repository')) &&
+            this.options.repositoryRefusal
+        )
             return this.options.repositoryRefusal;
         const used = this.options.assignments.active().length + this.#admitting.size;
         if (used >= settings.slots) return `All ${settings.slots} slots are busy`;
