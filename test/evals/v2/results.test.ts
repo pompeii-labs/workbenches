@@ -219,8 +219,18 @@ test('non-graded attempts have separate reasons, never failing checks', () => {
             reason: 'not measured',
         })
     );
+    const long = 'The package could not be installed. '.repeat(4).trim();
+    input.attempts.push(
+        ...[4, 5].map((number) => ({
+            ...attempt('case0', 'next', false, number),
+            status: 'broken' as const,
+            reason: long,
+        }))
+    );
     const report = new EvalV2Report(EvalV2Result.build(input)).text();
     for (const name of ['Broken', 'Ungraded', 'Not run'])
         expect(report).toContain(name);
     expect(report).toContain('not measured');
+    expect(report).toContain('case0 / next #4, case0 / next #5\n');
+    expect(report.replace(/\s+/g, ' ').split(long)).toHaveLength(2);
 });

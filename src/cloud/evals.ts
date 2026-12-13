@@ -31,6 +31,9 @@ export interface CloudEval extends Record<string, unknown> {
     result: EvalV2ReportDocument | null;
 }
 
+/** Planning checks every image and commit the eval names, and a start plans again. */
+const planningTimeout = 60_000;
+
 /** Owns eval requests and replaceable, read-only observation on workbenches.dev. */
 export class CloudEvals {
     constructor(private readonly client: Pick<CloudClient, 'request'>) {}
@@ -39,6 +42,7 @@ export class CloudEvals {
         const value = await this.client.request('/v1/evals', {
             method: 'POST',
             body: { ...body, dry_run: true },
+            timeout: planningTimeout,
         });
         if (!RegistryClient.isRecord(value))
             throw new Error('The cloud API returned a malformed eval plan');
@@ -56,6 +60,7 @@ export class CloudEvals {
                     await this.client.request('/v1/evals', {
                         method: 'POST',
                         body: request,
+                        timeout: planningTimeout,
                         ...(signal ? { signal } : {}),
                     })
                 );
@@ -130,11 +135,19 @@ export class CloudEvals {
     }
 
     progress(value: CloudEval): string {
-        const progress = value.progress;
+        const { progress, plan } = value;
         const done =
             progress.graded + progress.ungraded + progress.broken + progress.not_run;
-        const total = done + progress.pending + progress.running + progress.grading;
+        const total = plan.cases.length * plan.setups.length * plan.trials;
         return `${done} of ${total} attempts done, ${value.cost_usd === null ? 'unknown cost' : `$${value.cost_usd.toFixed(4)}`}${value.cost_unknown ? ' (cost incomplete)' : ''}`;
+    }
+
+    /** What interrupted sessions cost, which no attempt in the report holds. */
+    unreported(value: CloudEval): string | undefined {
+        const extra = (value.cost_usd ?? 0) - (value.result?.summary.cost.known ?? 0);
+        if (extra < 0.005 && !(value.cost_unknown && value.status === 'cancelled'))
+            return undefined;
+        return `Interrupted sessions spent ${extra < 0.005 ? 'an unknown amount' : `$${extra.toFixed(2)}${value.cost_unknown ? ' or more' : ''}`} on top of that.`;
     }
 
     incomplete(value: CloudEval): boolean {

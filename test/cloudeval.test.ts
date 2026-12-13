@@ -690,6 +690,20 @@ test('unknown spend is labelled in progress and the report keeps server counts',
     expect(result.stderr).toContain('$0.1000 (cost incomplete)');
     expect(result.stdout).toContain('0 of 1');
 });
+test('a cancelled eval reports what its interrupted sessions spent', async () => {
+    const document = cloudResult();
+    const known = document.summary.cost.known;
+    response = { ...evaluation('cancelled'), result: document, cost_usd: known };
+    expect((await cli(['show', evalId])).stdout).not.toContain('Interrupted');
+    for (const [cost_usd, cost_unknown, expected] of [
+        [known + 0.25, false, 'Interrupted sessions spent $0.25 on top of that.'],
+        [known + 0.25, true, '$0.25 or more on top'],
+        [known, true, 'an unknown amount on top'],
+    ] as const) {
+        response = { ...response, cost_usd, cost_unknown };
+        expect((await cli(['show', evalId])).stdout).toContain(expected);
+    }
+});
 test('eval help explains the cloud and history interfaces without HTTP', async () => {
     const result = await cli(['--help']);
     expect(result.code).toBe(0);

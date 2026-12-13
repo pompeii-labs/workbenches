@@ -203,7 +203,9 @@ export class EvalCloudCommand {
                 ? report.failures(selection)
                 : args.case || args.setup
                   ? report.details(selection)
-                  : report.text()
+                  : [report.text(), this.evals.unreported(evaluation)]
+                        .filter(Boolean)
+                        .join('\n')
         );
     }
 }

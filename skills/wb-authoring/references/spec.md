@@ -12,7 +12,7 @@ The host-facing runner boundary is defined separately by [`docs/EXECUTION.md`](d
 
 ## Scope
 
-Evaluations are a separate format, defined in [EVALS.md](EVALS.md). Their `eval.yml` uses `spec: 1`; eval authoring and grade results do not change the manifest specification.
+Evaluations are a separate format, defined in [EVALS.md](EVALS.md). New eval sets use `spec: 2` in `eval.yml`, and `spec: 1` sets keep working; eval authoring and grade results do not change the manifest specification.
 
 ## Repository layout
 
