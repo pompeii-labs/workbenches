@@ -72,9 +72,11 @@ export class EvalV2JudgeExecution {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let abort: (() => void) | undefined;
         let problem: string | undefined;
+        let stopped = false;
         try {
             const deadline = new Promise<never>((_resolve, reject) => {
                 const stop = (message: string) => {
+                    stopped = true;
                     this.controller.abort(new Error(message));
                     void session?.cancelTurn().catch(() => {});
                     reject(new Error(message));
@@ -159,27 +161,26 @@ export class EvalV2JudgeExecution {
                 Number.isFinite(event.data.cost_usd) &&
                 event.data.cost_usd >= 0
         );
+        // A session that failed by itself before any answer, tool or token cost
+        // nothing. One we stopped may have a request whose price never arrived.
+        const unused =
+            problem !== undefined &&
+            !stopped &&
+            usage.input + usage.output === 0 &&
+            !this.events.some(({ type }) =>
+                ['tool.started', 'output.text', 'file.changed'].includes(type)
+            );
+        const subscription = this.expected.route.authenticationMethod === 'oauth';
+        const estimate = unused ? 0 : priced ? usage.cost : null;
+        const cost = subscription ? 0 : estimate;
         return {
             text: this.reply.finalResponse,
             charge: {
-                billing:
-                    this.expected.route.authenticationMethod === 'oauth'
-                        ? ('subscription' as const)
-                        : ('api' as const),
-                cost:
-                    this.expected.route.authenticationMethod === 'oauth'
-                        ? 0
-                        : priced
-                          ? usage.cost
-                          : null,
-                estimate: priced ? usage.cost : null,
+                billing: subscription ? ('subscription' as const) : ('api' as const),
+                cost,
+                estimate,
             },
-            cost:
-                this.expected.route.authenticationMethod === 'oauth'
-                    ? 0
-                    : !priced
-                      ? null
-                      : usage.cost,
+            cost,
             input: usage.input,
             output: usage.output,
             cacheRead: usage.cache_read,

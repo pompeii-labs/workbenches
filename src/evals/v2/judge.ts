@@ -141,7 +141,6 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                     instructionsVersion: EvalV2JudgeInstructions.version,
                     session: result,
                     notes,
-                    ...captured,
                 }),
                 {
                     mode: 0o600,
@@ -159,15 +158,18 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                 }
             }
         }
+        // Without a result the judge never started, so nothing was spent.
         if (!result) {
-            const subscription = this.inspection.route.authenticationMethod === 'oauth';
             return {
                 text: '',
-                cost: subscription ? 0 : null,
+                cost: 0,
                 charge: {
-                    billing: subscription ? 'subscription' : 'api',
-                    cost: subscription ? 0 : null,
-                    estimate: null,
+                    billing:
+                        this.inspection.route.authenticationMethod === 'oauth'
+                            ? 'subscription'
+                            : 'api',
+                    cost: 0,
+                    estimate: 0,
                 },
                 input: 0,
                 output: 0,

@@ -122,10 +122,16 @@ export class EvalV2Execution {
             attempts: [],
         };
         let document = EvalV2Result.build(data);
-        const redaction = new EvalV2Redaction(this.home, [
-            process.env,
-            ...plan.setups.map((setup) => this.host.environment(setup.package)),
-        ]);
+        const redaction = new EvalV2Redaction(
+            this.home,
+            [
+                process.env,
+                ...plan.setups.map((setup) => this.host.environment(setup.package)),
+            ],
+            new Set(
+                plan.setups.flatMap((setup) => Object.keys(setup.package.manifest.env))
+            )
+        );
         const measurement = new EvalV2Measurement(
             id,
             withRuntime(

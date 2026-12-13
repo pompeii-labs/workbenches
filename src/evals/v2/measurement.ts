@@ -13,7 +13,6 @@ import { EvalV2Attempt } from './attempt.js';
 import { EvalV2Grading } from './grading.js';
 import { EvalV2JudgeHost } from './judge.js';
 import { EvalV2Records } from './records.js';
-import { EvalV2Redaction } from './redaction.js';
 
 /** Runs one scheduled slot, with isolated scripts followed by blind judging. */
 export class EvalV2Measurement implements EvalV2AttemptHost {
@@ -163,9 +162,7 @@ export class EvalV2Measurement implements EvalV2AttemptHost {
             );
         } catch (error) {
             row.status = 'broken';
-            row.reason = new EvalV2Redaction(dependencies.home, [
-                dependencies.environment,
-            ]).text(error instanceof Error ? error.message : String(error));
+            row.reason = error instanceof Error ? error.message : String(error);
             if (agent.unfinished)
                 row.steps.push(
                     await new EvalV2Records(directory).step(

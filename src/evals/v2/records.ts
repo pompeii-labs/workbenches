@@ -73,7 +73,7 @@ export class EvalV2Records {
                 judge_input: judge?.input ?? 0,
                 judge_output: judge?.output ?? 0,
             },
-            time_ms: step.wallTimeMs + (judge?.timeMs ?? 0),
+            time_ms: step.wallTimeMs,
             rejected_permissions: step.rejectedPermissions,
             work: step.archive?.path
                 ? { key: this.key(step.archive.path), omitted: step.archive.omitted }

@@ -319,9 +319,9 @@ test('blind fresh sessions can damage only their own copy and retain bounded evi
             expect(
                 result.sessions.flatMap((session) => session.notes ?? []).join('\n')
             ).toContain('Dropped evidence');
-            const records = result.sessions[0]?.records;
-            if (!records) throw new Error('Missing records');
-            expect(await readFile(records, 'utf8')).toContain('tool evidence');
+            const tools = result.sessions[0]?.toolOutput;
+            if (!tools) throw new Error('Missing tool output');
+            expect(await readFile(tools, 'utf8')).toContain('tool evidence');
             const evidence = await readdir(join(retained, name, 'evidence'), {
                 recursive: true,
                 withFileTypes: true,
