@@ -12,16 +12,13 @@ export class EvalV2ProofText {
     }
 
     private entry(name: string, rows: EvalV2ProofRow[]): string {
-        const judge = rows[0]?.judge ?? [];
         return [
             name,
             ...rows.flatMap((row) => [
                 `  ${row.files.padEnd(10)}${row.status}${this.reason(row)}`,
                 ...this.problems(row),
+                ...this.judging(row),
             ]),
-            ...(judge.length
-                ? [`  not tried here, for the judge: ${judge.join(', ')}`]
-                : []),
         ].join('\n');
     }
 
@@ -31,7 +28,7 @@ export class EvalV2ProofText {
             (answer) => !answer.optional && !answer.pass
         );
         if (!failed.length)
-            return `, passes every script check${row.files !== 'solution' && row.status === 'refused' ? ' and must fail at least one' : ''}`;
+            return `, passes every ${row.grade.judging ? '' : 'script '}check${row.files !== 'solution' && row.status === 'refused' ? ' and must fail at least one' : ''}`;
         const notes = new Map(row.checks.map((check) => [check.id, check.note]));
         return `, fails ${failed.map(({ id }) => `${id}${notes.get(id) ? `: ${notes.get(id)}` : ''}`).join('; ')}`;
     }
@@ -46,5 +43,19 @@ export class EvalV2ProofText {
                 .slice(-5)
                 .map((line) => `    | ${line}`),
         ]);
+    }
+
+    private judging(row: EvalV2ProofRow): string[] {
+        const grade = row.grade?.judging;
+        if (!grade) return [];
+        return [
+            ...grade.answers.flatMap((answer) => [
+                `    ${answer.id}: ${answer.answer === 'unclear' ? "can't tell" : answer.answer}, ${answer.reason}`,
+                ...answer.evidence.map((piece) => `      ${piece}`),
+            ]),
+            ...grade.sessions.flatMap((session) =>
+                (session.notes ?? []).map((note) => `    ${note}`)
+            ),
+        ];
     }
 }

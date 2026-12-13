@@ -4,7 +4,7 @@ import type { Runner } from '../../../runners/runner.js';
 import type { WorkbenchManifest } from '../../../types.js';
 import { declaredRuntimes } from '../../../workbench/runtimes.js';
 import { WorkbenchError } from '../error.js';
-import { type EvalPackageSource, preparePlain } from '../package.js';
+import { type EvalPackageSource, prepareJudge, preparePlain } from '../package.js';
 import { EvalPlainImage } from '../plainimage.js';
 import type { EvalV2Setup } from './contracts.js';
 import type { EvalV2Package, EvalV2Packages } from './packages.js';
@@ -19,7 +19,8 @@ export class EvalV2Plain {
 
     source(
         setup: Extract<EvalV2Setup, { runner: string }>,
-        runtime: string
+        runtime: string,
+        judge = false
     ): EvalV2Package {
         const self = this.packages.self;
         if (!declaredRuntimes(self.manifest)[runtime])
@@ -30,7 +31,8 @@ export class EvalV2Plain {
         if (
             setup.runner !== self.manifest.runner &&
             runtime === 'local' &&
-            !setup.runner_config
+            !setup.runner_config &&
+            !judge
         )
             throw new WorkbenchError(
                 'EVAL_PLAIN_CONFIG_UNSUPPORTED',
@@ -55,7 +57,7 @@ export class EvalV2Plain {
             tools: [],
             mcps: [],
             env: {},
-            ...(same && self.manifest.runner_config
+            ...(!judge && same && self.manifest.runner_config
                 ? { runner_config: self.manifest.runner_config }
                 : {}),
             ...(self.manifest.requirements?.memory_gb !== undefined
@@ -67,7 +69,7 @@ export class EvalV2Plain {
                   }
                 : {}),
         };
-        if (runtime !== 'local') {
+        if (runtime !== 'local' && !judge) {
             const image = EvalPlainImage.validate(
                 setup.image ?? `images.workbenches.dev/base/${setup.runner}:1.0.0`,
                 setup.runner
@@ -84,11 +86,24 @@ export class EvalV2Plain {
                 },
                 ...(plain.runtime ? { image } : {}),
             };
-        } else if (setup.image) {
+        } else if (runtime === 'local' && setup.image) {
             throw new WorkbenchError(
                 'EVAL_PLAIN_IMAGE_UNSUPPORTED',
-                'Plain image overrides require docker, not local'
+                `${judge ? 'Judge' : 'Plain'} image overrides require docker, not local`
             );
+        }
+        const judgeImage =
+            setup.image ??
+            (judge && !declaredRuntimes(manifest)[runtime]?.image
+                ? `images.workbenches.dev/base/${setup.runner}:1.0.0`
+                : undefined);
+        if (judge && runtime !== 'local' && judgeImage) {
+            const { docker: _docker, image: _image, ...base } = manifest;
+            manifest = {
+                ...base,
+                runtimes: { [runtime]: { image: judgeImage } },
+                ...(base.runtime ? { image: judgeImage } : {}),
+            };
         }
         const source = this.packages.swap(
             { ...self, manifest },
@@ -110,7 +125,8 @@ export class EvalV2Plain {
         setup: Extract<EvalV2Setup, { runner: string }>,
         runner: Runner,
         runtime: string,
-        route: { provider: string; model: string; connection: string }
+        route: { provider: string; model: string; connection: string },
+        judge = false
     ): Promise<EvalV2Package> {
         const own = setup.runner_config !== undefined;
         const policy = runner.evalConfiguration;
@@ -124,7 +140,7 @@ export class EvalV2Plain {
                       )
                   ),
               }
-            : await preparePlain(source, {
+            : await (judge ? prepareJudge : preparePlain)(source, {
                   model: setup.model,
                   route,
                   catalog: this.catalog,
@@ -137,7 +153,7 @@ export class EvalV2Plain {
               });
         if (
             runtime !== 'local' &&
-            (own || runner.name !== this.packages.self.manifest.runner)
+            (judge || own || runner.name !== this.packages.self.manifest.runner)
         )
             built = await this.unattended(built, runner);
         const files = new Map(built.files);

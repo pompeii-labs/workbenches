@@ -29,7 +29,11 @@ export interface EvalV2PlanningHost {
         runtime: string,
         modelSwap?: boolean
     ): Promise<EvalV2Inspection>;
-    judge(model: string, runtime: string): Promise<EvalV2Inspection>;
+    judge(
+        model: string,
+        runtime: string,
+        config?: EvalV2Definition['judge']
+    ): Promise<EvalV2Inspection>;
     digest(source: EvalV2Package): Promise<string>;
 }
 
@@ -120,7 +124,11 @@ export class EvalV2Planner {
         let judge: EvalV2Inspection | undefined;
         if (selection.judgeSessions && this.definition.judge) {
             try {
-                judge = await this.host.judge(this.definition.judge.model, runtime);
+                judge = await this.host.judge(
+                    this.definition.judge.model,
+                    runtime,
+                    this.definition.judge
+                );
             } catch (error) {
                 failures.push(
                     `judge: ${error instanceof Error ? error.message : String(error)}`

@@ -6,8 +6,7 @@ import type { WorkbenchManifest } from '../../types.js';
 import { WorkbenchEnvironment } from '../../workbench/environment.js';
 import { selectedRuntime } from '../../workbench/runtimes.js';
 import { WorkbenchError } from '../core/error.js';
-import { prepareJudge } from '../core/package.js';
-import type { EvalV2Setup } from '../core/v2/contracts.js';
+import type { EvalV2Definition, EvalV2Setup } from '../core/v2/contracts.js';
 import type { EvalV2Package, EvalV2Packages } from '../core/v2/packages.js';
 import { EvalV2Plain } from '../core/v2/plain.js';
 import type { EvalV2Inspection, EvalV2PlanningHost } from '../core/v2/planner.js';
@@ -16,6 +15,11 @@ import { EvalV2Staging } from './staging.js';
 
 /** The local, read-only preflight boundary. It never starts a model session. */
 export class EvalV2Host implements EvalV2PlanningHost {
+    private judgeSource: EvalV2Package | undefined;
+    private readonly environments = new WeakMap<
+        EvalV2Package,
+        Record<string, string | undefined>
+    >();
     private readonly runners = RunnerRegistry.standard();
     private readonly catalog = ActiveModelCatalog.current();
     private readonly acceptedOverrides = new Set<string>();
@@ -71,6 +75,7 @@ export class EvalV2Host implements EvalV2PlanningHost {
                 [...this.overrides.explicit].filter(([name]) => allowed.has(name))
             ),
         });
+        this.environments.set(source, environment);
         let pinned: string | undefined;
         const result = await this.smoke({
             workbench,
@@ -143,56 +148,49 @@ export class EvalV2Host implements EvalV2PlanningHost {
         return result;
     }
 
-    async judge(model: string, runtime: string): Promise<EvalV2Inspection> {
+    get judgePackage(): EvalV2Package {
+        if (!this.judgeSource) throw new Error('Preflight the judge first');
+        return this.judgeSource;
+    }
+
+    get judgeEnvironment(): Record<string, string | undefined> {
+        const environment = this.environments.get(this.judgePackage);
+        if (!environment) throw new Error('Preflight the judge first');
+        return environment;
+    }
+
+    async judge(
+        model: string,
+        runtime: string,
+        config?: EvalV2Definition['judge']
+    ): Promise<EvalV2Inspection> {
         const self = this.packages.self;
-        const source = {
-            ...self,
-            manifest: {
-                ...self.manifest,
-                model:
-                    model === self.manifest.model.id
-                        ? self.manifest.model
-                        : { id: model },
-            },
+        const setup = {
+            runner: config?.runner ?? self.manifest.runner,
+            model,
+            ...(config?.image ? { image: config.image } : {}),
         };
-        source.files = new Map([
-            ...source.files,
-            [
-                'workbench.yml',
-                new TextEncoder().encode(YAML.stringify(source.manifest)),
-            ],
-        ]);
+        const plain = new EvalV2Plain(this.packages, this.catalog, YAML.stringify);
+        const source = plain.source(setup, runtime, true);
         const original = await this.inspect(source, runtime);
         const runner = this.runners.resolve(source.manifest.runner);
-        const policy = runner.evalConfiguration;
         const pinned = { ...source, manifest: this.pinned(source, runtime, original) };
-        const result = await prepareJudge(pinned, {
-            model,
+        const isolated = await plain.build(
+            pinned,
+            setup,
+            runner,
             runtime,
-            catalog: this.catalog,
-            route: {
+            {
                 provider: original.route.nativeProvider,
                 model: original.route.nativeModel,
                 connection: original.route.provider,
             },
-            ...(policy?.forFiles
-                ? { configuration: policy.forFiles.bind(policy) }
-                : {}),
-            packagedProviders: runner.connection.packagedProviders,
-        });
-        const isolated: EvalV2Package = {
-            manifest: result.manifest,
-            files: new Map([
-                ...result.files,
-                [
-                    'workbench.yml',
-                    new TextEncoder().encode(YAML.stringify(result.manifest)),
-                ],
-            ]),
-            executable: new Set(),
-        };
+            true
+        );
         this.expectedRoutes.set(isolated, original.route);
-        return this.inspect(isolated, runtime);
+        const inspection = await this.inspect(isolated, runtime);
+        this.judgeSource = isolated;
+        return inspection;
     }
 
     /** The judge's package keeps no build files, so it names the image already checked. */

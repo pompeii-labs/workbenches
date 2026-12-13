@@ -9,6 +9,7 @@ import { EvalV2Proof } from '../evals/core/v2/proof.js';
 import { EvalV2Resolution } from '../evals/core/v2/resolution.js';
 import { EvalV2Starting } from '../evals/core/v2/starting.js';
 import { evalRuntime } from '../evals/runtime.js';
+import { EvalV2Calibration } from '../evals/v2/calibration.js';
 import { EvalV2Grading } from '../evals/v2/grading.js';
 import { EvalV2Host } from '../evals/v2/host.js';
 import { EvalV2ProofFiles } from '../evals/v2/proof.js';
@@ -113,8 +114,14 @@ export class EvalV2Command {
                     ? { maxCost: Number(args['max-cost']) }
                     : {}),
             });
+            const cases = definition.cases.filter((entry) =>
+                plan.cases.includes(entry.name)
+            );
             new CliPresenter(args.json ? { color: false } : {}).message(
-                new EvalV2Render(plan).text(),
+                new EvalV2Render(plan).text() +
+                    (args.calibrate
+                        ? `\nCalibration: ${EvalV2Calibration.sessions(cases)} judge sessions, each with at most one fresh retry.`
+                        : ''),
                 'info',
                 'stderr'
             );
@@ -126,6 +133,23 @@ export class EvalV2Command {
                     throw new WorkbenchError('EVAL_CANCELLED', 'Evaluation cancelled');
             }
             if (!plan.starting) throw new Error('Spec 2 plan has no starting files');
+            const calibration =
+                args.calibrate && plan.judge
+                    ? new EvalV2Calibration(
+                          host.judgePackage,
+                          plan.judge,
+                          runtime,
+                          {
+                              home,
+                              environment: host.judgeEnvironment,
+                              runners: RunnerRegistry.standard(),
+                              runtimes: RuntimeRegistry.standard(),
+                          },
+                          new EvalV2Files(frozen),
+                          `${definition.directory}/shared`,
+                          plan.maxCost
+                      )
+                    : undefined;
             const proof = await new EvalV2Proof(
                 new EvalV2ProofFiles(
                     new EvalV2Files(frozen),
@@ -140,8 +164,10 @@ export class EvalV2Command {
                             runners: RunnerRegistry.standard(),
                             runtimes: RuntimeRegistry.standard(),
                         }
-                    )
-                )
+                    ),
+                    calibration?.grade.bind(calibration)
+                ),
+                Boolean(args.calibrate)
             ).run(
                 definition.cases.filter((entry) => plan.cases.includes(entry.name)),
                 plan.parallel,

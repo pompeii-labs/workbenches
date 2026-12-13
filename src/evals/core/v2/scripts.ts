@@ -1,4 +1,5 @@
 import type { EvalV2Check } from './contracts.js';
+import type { EvalV2JudgeGrade } from './judge.js';
 
 export interface EvalV2ScriptExecution {
     run(
@@ -14,8 +15,12 @@ export interface EvalV2ScriptExecution {
 }
 
 export interface EvalV2ScriptAnswer {
+    checkIndex?: number;
+    source?: 'script' | 'judge';
+    reason?: string;
+    evidence?: string[];
     id: string;
-    pass: boolean;
+    pass: boolean | null;
     optional: boolean;
     note?: string;
     output: string;
@@ -28,6 +33,7 @@ export interface EvalV2ScriptProblem {
 }
 
 export interface EvalV2ScriptGrade {
+    judging?: EvalV2JudgeGrade;
     passed: boolean | null;
     answers: EvalV2ScriptAnswer[];
     problems: EvalV2ScriptProblem[];
@@ -45,7 +51,7 @@ export class EvalV2Scripts {
         const answers: EvalV2ScriptAnswer[] = [];
         const problems: EvalV2ScriptProblem[] = [];
         const ids = new Set(checks.flatMap((check) => (check.id ? [check.id] : [])));
-        for (const check of checks) {
+        for (const [checkIndex, check] of checks.entries()) {
             if (!('run' in check)) continue;
             const name = check.id ?? check.run;
             let output = '';
@@ -69,6 +75,7 @@ export class EvalV2Scripts {
                                   .filter((line) => line.trim())
                                   .at(-1);
                     answers.push({
+                        checkIndex,
                         id: check.id,
                         pass: result.code === 0,
                         optional: check.optional,
@@ -81,7 +88,7 @@ export class EvalV2Scripts {
                             `reporting command ended with exit ${result.code}`
                         );
                     for (const answer of this.parse(result.result, ids))
-                        answers.push({ ...answer, output });
+                        answers.push({ ...answer, checkIndex, output });
                 }
             } catch (error) {
                 if (

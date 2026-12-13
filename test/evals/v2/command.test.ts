@@ -242,7 +242,7 @@ test('frozen definitions and swaps retain empty fixture and configuration folder
     await f.clean();
 });
 
-test('spec 2 calibration returns one JSON document, lists untested judges, and spends nothing', async () => {
+test('spec 2 calibration keeps unresolved judge checks ungraded and retains both sessions', async () => {
     const f = await fixture(
         'spec: 2\nsetups: {next: {workbench: self}}\njudge: {model: openai/gpt-5.6-terra}\n'
     );
@@ -251,21 +251,55 @@ test('spec 2 calibration returns one JSON document, lists untested judges, and s
         'prompt: Task\nchecks: [{id: correct, run: "exit 1"}, {id: clear, judge: Clear}]\n'
     );
     const result = await f.run(['--calibrate']);
-    expect(result.code).toBe(0);
+    expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({
         spec: 2,
-        passed: true,
+        passed: false,
         calibration: [
-            { case: 'example', files: 'starting', status: 'proven', judge: ['clear'] },
+            {
+                case: 'example',
+                files: 'starting',
+                status: 'grading problem',
+                judge: [],
+                grade: {
+                    passed: null,
+                    answers: [
+                        { id: 'correct', pass: false },
+                        {
+                            id: 'clear',
+                            pass: null,
+                            reason: 'No valid answer for this check.',
+                        },
+                    ],
+                    judging: {
+                        cost: 0.02,
+                        input: 200,
+                        output: 40,
+                        sessions: [
+                            { cost: 0.01, records: expect.any(String) },
+                            { cost: 0.01, records: expect.any(String) },
+                        ],
+                    },
+                },
+            },
         ],
     });
     expect(result.stderr).not.toContain('EVAL_VERSION_UNSUPPORTED');
-    const human = await f.cli.run(['eval', 'example', '--yes', '--calibrate']);
-    expect(human.code).toBe(0);
-    expect(human.stdout).toContain(
-        'example\n  starting  proven, fails correct: Failed\n  not tried here, for the judge: clear'
+    const human = await f.cli.run(
+        ['eval', 'example', '--yes', '--calibrate'],
+        'src/cli.ts',
+        true,
+        resolve('.'),
+        { TMPDIR: join(f.cli.root, 'tmp') }
     );
-    await f.clean();
+    expect(human.code).toBe(1);
+    expect(human.stdout).toContain(
+        "clear: can't tell, No valid answer for this check."
+    );
+    expect(human.stdout).not.toContain('not tried here');
+    expect(await readdir(join(f.cli.root, 'tmp'))).toEqual([]);
+    expect((await readFile(f.marker, 'utf8')).trim().split('\n')).toHaveLength(4);
+    expect((await stat(join(f.cli.home, 'evals'))).isDirectory()).toBe(true);
 });
 
 test('case proving reports two refusals and all grading problems before the unsupported stop', async () => {

@@ -29,6 +29,16 @@ export class EvalV2Render {
                 : ['', 'No baseline, so no setup is called better or worse.']),
             '',
             `Cases: ${plan.cases.join(', ')}`,
+            ...(plan.judge
+                ? [
+                      `Judge: ${plan.judgeModel} through ${plan.judge.route.provider}, image ${plan.judge.image ?? 'local'}`,
+                      ...(plan.setups.some(
+                          (setup) => setup.record.model === plan.judgeModel
+                      )
+                          ? ['The judge model is also a compared setup model.']
+                          : []),
+                  ]
+                : []),
             ...[...(plan.starting ?? [])].flatMap(([name, start]) =>
                 (['workspace', 'solution', 'mistake'] as const).flatMap((key) => {
                     const commit = start[key];

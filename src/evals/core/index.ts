@@ -38,6 +38,7 @@ export type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
 export { EvalRuntime } from './runtime.js';
 export { EvalSet } from './set.js';
 export { type EvalSelection, EvalSuite, type EvalTrialHost } from './suite.js';
+export { EvalV2Budget } from './v2/budget.js';
 export { EvalV2ComparisonTest } from './v2/comparison.js';
 export type {
     EvalV2Answer,
@@ -53,7 +54,17 @@ export type {
 } from './v2/contracts.js';
 export { EvalV2Files } from './v2/files.js';
 export { EvalV2Format } from './v2/format.js';
+export { EvalV2Grade } from './v2/grading.js';
 export { EvalV2Hidden } from './v2/hidden.js';
+export {
+    EvalV2Judge,
+    type EvalV2JudgeGrade,
+    type EvalV2JudgeSession,
+    type EvalV2JudgeSessionResult,
+} from './v2/judge.js';
+export { type EvalV2JudgeAnswer, EvalV2JudgeAnswers } from './v2/judgeanswers.js';
+export { EvalV2JudgeInstructions } from './v2/judgeinstructions.js';
+export { EvalV2JudgePrompt } from './v2/judgeprompt.js';
 export { EvalV2Order } from './v2/order.js';
 export { type EvalV2Package, EvalV2Packages } from './v2/packages.js';
 export { EvalV2Plain } from './v2/plain.js';

@@ -21,7 +21,11 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["model"],
-            "properties": { "model": { "$ref": "#/$defs/model" } }
+            "properties": {
+                "model": { "$ref": "#/$defs/model" },
+                "runner": { "type": "string", "pattern": "\\S" },
+                "image": { "type": "string", "pattern": "^\\S+$" }
+            }
         }
     },
     "dependentRequired": { "baseline": ["setups"] },

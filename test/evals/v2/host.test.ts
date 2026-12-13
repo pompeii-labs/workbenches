@@ -155,6 +155,31 @@ test('the judge runs in the image its check pinned, without the files that built
             { build: 'image/Dockerfile' },
             `example/app@sha256:${'a'.repeat(64)}`,
         ]);
+        expect(host.judgePackage.files.has('image/Dockerfile')).toBe(false);
+        expect(host.judgePackage.manifest.skills).toEqual([]);
+        expect(host.judgePackage.manifest.tools).toEqual([]);
+        expect(host.judgePackage.manifest.mcps).toEqual([]);
+        expect(host.judgePackage.manifest.env).toEqual({});
+        expect(
+            new TextDecoder().decode(host.judgePackage.files.get('instructions.md'))
+        ).toBe('');
+    } finally {
+        await staging.cleanup();
+    }
+});
+
+test('judge image overrides accept non-platform references and never use a setup environment', async () => {
+    const { staging, smoke, host } = await fixture();
+    try {
+        await host.judge('openai/gpt-5.4-mini', 'docker', {
+            model: 'openai/gpt-5.4-mini',
+            image: 'registry.example.org/browser:2.0.0',
+        });
+        expect(smoke.images).toEqual([
+            'registry.example.org/browser:2.0.0',
+            `example/app@sha256:${'a'.repeat(64)}`,
+        ]);
+        expect(host.judgePackage.files.size).toBeLessThan(4);
     } finally {
         await staging.cleanup();
     }

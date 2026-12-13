@@ -21,9 +21,12 @@ export interface EvalV2ProofRow {
     grade?: EvalV2ScriptGrade;
 }
 
-/** Proves author examples before spending, without answering judge checks. */
+/** Proves author examples with the checks enabled by the caller. */
 export class EvalV2Proof {
-    constructor(private readonly host: EvalV2ProofHost) {}
+    constructor(
+        private readonly host: EvalV2ProofHost,
+        private readonly calibrate = false
+    ) {}
 
     async run(cases: EvalV2Case[], parallel: number, signal?: AbortSignal) {
         const rows: EvalV2ProofRow[][] = new Array(cases.length);
@@ -77,10 +80,11 @@ export class EvalV2Proof {
                 status: 'needs the judge',
                 checks: [],
                 problems: [],
-                judge,
+                judge: this.calibrate ? [] : judge,
             };
             rows.push(row);
-            if (!step.checks.some((check) => 'run' in check)) continue;
+            if (!this.calibrate && !step.checks.some((check) => 'run' in check))
+                continue;
             try {
                 const grade = await this.host.grade(entry, files, signal);
                 signal?.throwIfAborted();
@@ -98,7 +102,11 @@ export class EvalV2Proof {
                 else if (failed.length) {
                     row.status = 'proven';
                     row.checks = this.evidence(failed);
-                } else row.status = requiredJudge ? 'needs the judge' : 'refused';
+                } else
+                    row.status =
+                        requiredJudge && !this.calibrate
+                            ? 'needs the judge'
+                            : 'refused';
             } catch (error) {
                 if (signal?.aborted) throw error;
                 row.status = 'grading problem';

@@ -1,15 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import type { PreparedRuntime } from '../../runtimes/contracts.js';
 import { PortableWorkspace } from '../../runtimes/staging/portable.js';
 import type { ResolvedWorkbench } from '../../types.js';
 import { selectedRuntime } from '../../workbench/runtimes.js';
 import type { EvalFiles } from '../core/files.js';
 import type { EvalV2Case, EvalV2Step } from '../core/v2/contracts.js';
-import { EvalV2Hidden } from '../core/v2/hidden.js';
 import { EvalV2Scripts } from '../core/v2/scripts.js';
 import type { EvalExecutionDependencies } from '../execution.js';
 import { EvalV2CommandExecution } from './command.js';
+import { EvalV2HiddenFiles } from './hidden.js';
 import { EvalV2Staging } from './staging.js';
 
 /** Owns a disposable, complete grading copy in self's runtime, never a setup's. */
@@ -38,20 +36,12 @@ export class EvalV2Grading {
             const hidden = await staging.directory();
             const home = await staging.directory();
             const temporary = await staging.directory();
-            for (const [path, file] of await new EvalV2Hidden(
-                this.files,
-                this.shared
-            ).bundle(entry)) {
-                const target = join(hidden, path);
-                if (file.directory) await mkdir(target, { recursive: true });
-                else {
-                    await mkdir(dirname(target), { recursive: true });
-                    await writeFile(target, file.bytes, { mode: file.mode });
-                }
-            }
-            await writeFile(join(hidden, 'reply'), reply);
-            if (output)
-                await new PortableWorkspace().copy(output, join(hidden, 'output'));
+            await new EvalV2HiddenFiles(this.files, this.shared).write(
+                entry,
+                hidden,
+                reply,
+                output
+            );
             const provider = this.dependencies.runtimes.resolve(
                 selectedRuntime(this.self).name
             );

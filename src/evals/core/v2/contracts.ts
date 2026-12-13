@@ -59,6 +59,6 @@ export interface EvalV2Definition {
     trials: number;
     parallel: number;
     max_cost?: number;
-    judge?: { model: string };
+    judge?: { model: string; runner?: string; image?: string };
     cases: EvalV2Case[];
 }

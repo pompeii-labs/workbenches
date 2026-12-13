@@ -64,10 +64,30 @@ export class EvalV2Format {
             (typeof max_cost !== 'number' || !Number.isFinite(max_cost) || max_cost < 0)
         )
             input.fail(file, 'max_cost', 'use a finite nonnegative number');
-        let judge: { model: string } | undefined;
+        let judge: EvalV2Definition['judge'];
         if (value.judge !== undefined) {
-            const config = input.mapping(value.judge, file, 'judge', ['model']);
-            judge = { model: input.model(config.model, file, 'judge.model') };
+            const config = input.mapping(value.judge, file, 'judge', [
+                'model',
+                'runner',
+                'image',
+            ]);
+            if (
+                config.runner !== undefined &&
+                (typeof config.runner !== 'string' || !this.runners.find(config.runner))
+            )
+                input.fail(file, 'judge.runner', 'name an installed runner');
+            if (
+                config.image !== undefined &&
+                (typeof config.image !== 'string' ||
+                    !config.image.trim() ||
+                    /\s/.test(config.image))
+            )
+                input.fail(file, 'judge.image', 'use a Workbench image reference');
+            judge = {
+                model: input.model(config.model, file, 'judge.model'),
+                ...(typeof config.runner === 'string' ? { runner: config.runner } : {}),
+                ...(typeof config.image === 'string' ? { image: config.image } : {}),
+            };
         }
         const cases = await new EvalV2Cases(input, directory).load();
         for (const entry of cases) {

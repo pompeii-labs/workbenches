@@ -2,9 +2,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RepositoryCredentials } from '../../repositories/credentials.js';
 import type { EvalFiles } from '../core/files.js';
-import type { EvalV2Case } from '../core/v2/contracts.js';
+import type { EvalV2Case, EvalV2Step } from '../core/v2/contracts.js';
+import { EvalV2Grade } from '../core/v2/grading.js';
+import type { EvalV2JudgeGrade } from '../core/v2/judge.js';
 import type { EvalV2FileSet, EvalV2ProofHost } from '../core/v2/proof.js';
-import type { EvalV2Starting } from '../core/v2/starting.js';
+import type { EvalV2ScriptGrade } from '../core/v2/scripts.js';
+import type { EvalV2Starting, EvalV2Tree } from '../core/v2/starting.js';
 import type { EvalV2Grading } from './grading.js';
 import { EvalV2Staging } from './staging.js';
 import { EvalV2TreeFiles } from './treefiles.js';
@@ -14,7 +17,14 @@ export class EvalV2ProofFiles implements EvalV2ProofHost {
     constructor(
         private readonly files: EvalFiles,
         private readonly starting: Awaited<ReturnType<EvalV2Starting['resolve']>>,
-        private readonly grading: EvalV2Grading
+        private readonly grading: EvalV2Grading,
+        private readonly judging?: (
+            entry: EvalV2Case,
+            step: EvalV2Step,
+            starting: EvalV2Tree,
+            finished: string,
+            signal?: AbortSignal
+        ) => Promise<EvalV2JudgeGrade>
     ) {}
 
     async grade(entry: EvalV2Case, kind: EvalV2FileSet, signal?: AbortSignal) {
@@ -43,14 +53,35 @@ export class EvalV2ProofFiles implements EvalV2ProofHost {
             }
             const step = 'steps' in entry ? entry.steps[0] : entry;
             if (!step) throw new Error(`Case ${entry.name} has no first step`);
-            return await this.grading.grade(
+            const scripts: EvalV2ScriptGrade = step.checks.some(
+                (check) => 'run' in check
+            )
+                ? await this.grading.grade(
+                      entry,
+                      step,
+                      directory,
+                      '',
+                      undefined,
+                      signal
+                  )
+                : {
+                      passed: true,
+                      answers: [],
+                      problems: [],
+                      judge: step.checks.flatMap((check) =>
+                          'judge' in check ? [check.id] : []
+                      ),
+                  };
+            if (!this.judging || !step.checks.some((check) => 'judge' in check))
+                return scripts;
+            const judge = await this.judging(
                 entry,
                 step,
+                start.tree,
                 directory,
-                '',
-                undefined,
                 signal
             );
+            return new EvalV2Grade().combine(step.checks, scripts, judge);
         } catch (error) {
             failed = true;
             throw error;
