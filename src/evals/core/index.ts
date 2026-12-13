@@ -38,6 +38,7 @@ export type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
 export { EvalRuntime } from './runtime.js';
 export { EvalSet } from './set.js';
 export { type EvalSelection, EvalSuite, type EvalTrialHost } from './suite.js';
+export { EvalV2ComparisonTest } from './v2/comparison.js';
 export type {
     EvalV2Answer,
     EvalV2Case,
@@ -75,6 +76,22 @@ export {
     type EvalV2ResolvedSetup,
     type EvalV2Source,
 } from './v2/resolution.js';
+export { EvalV2Result } from './v2/result.js';
+export type {
+    EvalV2Charge,
+    EvalV2Comparison,
+    EvalV2ResultAnswer,
+    EvalV2ResultAttempt,
+    EvalV2ResultCase,
+    EvalV2ResultCheck,
+    EvalV2ResultData,
+    EvalV2ResultDocument,
+    EvalV2ResultSetup,
+    EvalV2ResultStep,
+    EvalV2SetupSummary,
+    EvalV2Sum,
+    EvalV2Summary,
+} from './v2/resulttypes.js';
 export {
     type EvalV2ScriptAnswer,
     type EvalV2ScriptExecution,
@@ -89,4 +106,5 @@ export {
     EvalV2Starting,
     type EvalV2Tree,
 } from './v2/starting.js';
+export { EvalV2SummaryBuilder } from './v2/summary.js';
 export { EvalWorkspace } from './workspace.js';
