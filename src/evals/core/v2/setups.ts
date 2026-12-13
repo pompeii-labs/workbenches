@@ -1,3 +1,4 @@
+import { semverPattern } from '../../../registry/versions.js';
 import { join } from '../../../runners/files/paths.js';
 import { WorkbenchManifestParser } from '../../../workbench/manifest.js';
 import { EvalPlainImage } from '../plainimage.js';
@@ -9,12 +10,7 @@ import type {
 } from './contracts.js';
 import type { EvalV2Input } from './input.js';
 
-const version =
-    '(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?';
-const reference = new RegExp(
-    `^(?:self|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)(?:@${version})?$`
-);
-
+/** Reads the columns of an eval: Workbenches, plain models and teams. */
 export class EvalV2Setups {
     constructor(
         private readonly input: EvalV2Input,
@@ -58,6 +54,12 @@ export class EvalV2Setups {
             'image',
             'team',
         ]);
+        if (setup.workbench === undefined && setup.runner === undefined)
+            this.input.fail(
+                file,
+                `${key}.runner`,
+                'add runner for a plain model, or workbench for a Workbench'
+            );
         const base =
             setup.workbench !== undefined
                 ? await this.workbench(setup, file, key)
@@ -82,7 +84,14 @@ export class EvalV2Setups {
                 'runner_config',
                 'runner',
                 'image',
+                'team',
             ]);
+            if (member.team !== undefined)
+                this.input.fail(
+                    file,
+                    `${field}.team`,
+                    'remove this key; a team member has no team of its own'
+                );
             const parsed = await this.workbench(member, file, field);
             const defaultName = parsed.workbench.split('@')[0]?.split('/').at(-1);
             const name = this.input.name(
@@ -115,57 +124,10 @@ export class EvalV2Setups {
                     'put a copy of the package in candidates/ to change this'
                 );
         const workbench = this.input.text(value.workbench, file, `${key}.workbench`);
-        let packageDirectory: string | undefined;
-        if (/^\.\/candidates\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(workbench)) {
-            await this.input.path(
-                workbench,
-                file,
-                `${key}.workbench`,
-                this.directory,
-                'directory'
-            );
-            packageDirectory = join(this.directory, workbench);
-        } else if (!reference.test(workbench))
-            this.input.fail(
-                file,
-                `${key}.workbench`,
-                'use self, self@<version>, org/name[@<version>], or ./candidates/<name>'
-            );
-        else if (workbench === 'self') packageDirectory = this.input.root;
-        let skillNames: string[] | undefined;
-        if (packageDirectory) {
-            const manifestPath = join(packageDirectory, 'workbench.yml');
-            const raw = await this.input.yaml(manifestPath);
-            try {
-                const manifest = new WorkbenchManifestParser().parse(raw);
-                skillNames = [];
-                for (const skill of manifest.skills) {
-                    const path = join(packageDirectory, skill, 'SKILL.md');
-                    if ((await this.input.stat(path))?.kind !== 'file')
-                        this.input.fail(
-                            file,
-                            `${key}.skills`,
-                            `create ${skill}/SKILL.md`
-                        );
-                    const source = new TextDecoder().decode(
-                        await this.input.files.read(path)
-                    );
-                    skillNames.push(
-                        new WorkbenchManifestParser().parseSkill(
-                            source,
-                            skill.split('/').at(-1) ?? skill,
-                            skill
-                        ).name
-                    );
-                }
-            } catch (error) {
-                this.input.fail(
-                    file,
-                    `${key}.workbench`,
-                    `fix ${manifestPath.slice(this.input.root.length + 1)}: ${error instanceof Error ? error.message : 'invalid manifest'}`
-                );
-            }
-        }
+        const packageDirectory = await this.packageDirectory(workbench, file, key);
+        const packageSkills = packageDirectory
+            ? await this.packageSkills(packageDirectory)
+            : undefined;
         const model =
             value.model === undefined
                 ? undefined
@@ -173,11 +135,10 @@ export class EvalV2Setups {
         const instructions =
             value.instructions === undefined
                 ? undefined
-                : await this.input.path(
+                : await this.swap(
                       value.instructions,
                       file,
                       `${key}.instructions`,
-                      this.directory,
                       'file'
                   );
         if (instructions && !/\.(?:md|markdown)$/i.test(instructions))
@@ -189,12 +150,7 @@ export class EvalV2Setups {
         const runner_config =
             value.runner_config === undefined
                 ? undefined
-                : await this.input.path(
-                      value.runner_config,
-                      file,
-                      `${key}.runner_config`,
-                      this.directory
-                  );
+                : await this.swap(value.runner_config, file, `${key}.runner_config`);
         let skills: string[] | undefined;
         if (value.skills !== undefined) {
             if (!Array.isArray(value.skills))
@@ -208,21 +164,12 @@ export class EvalV2Setups {
                 const field = `${key}.skills[${index}]`;
                 const skill = this.input.text(entry, file, field);
                 if (skill.includes('/')) {
-                    await this.input.path(
-                        skill,
-                        file,
-                        field,
-                        this.directory,
-                        'directory'
-                    );
-                    await this.input.path(
-                        `${skill}/SKILL.md`,
-                        file,
-                        field,
-                        this.directory,
-                        'file'
-                    );
-                } else if (skillNames && !skillNames.includes(skill))
+                    const path = await this.swap(skill, file, field, 'directory');
+                    await this.swap(`${path}/SKILL.md`, file, field, 'file');
+                    skills.push(path);
+                    continue;
+                }
+                if (packageSkills && !packageSkills.includes(skill))
                     this.input.fail(
                         file,
                         field,
@@ -240,6 +187,92 @@ export class EvalV2Setups {
         };
     }
 
+    /** Where the package is when it can be read here, undefined for released versions. */
+    private async packageDirectory(
+        workbench: string,
+        file: string,
+        key: string
+    ): Promise<string | undefined> {
+        if (workbench === 'self') return this.input.root;
+        if (/^\.\/candidates\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(workbench))
+            return join(
+                this.directory,
+                await this.input.path(
+                    workbench,
+                    file,
+                    `${key}.workbench`,
+                    this.directory,
+                    'directory'
+                )
+            );
+        const [name = '', version, ...rest] = workbench.split('@');
+        if (
+            rest.length ||
+            (version !== undefined && !semverPattern.test(version)) ||
+            !/^(?:self|[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(name)
+        )
+            this.input.fail(
+                file,
+                `${key}.workbench`,
+                'use self, self@<version>, org/name[@<version>], or ./candidates/<name>'
+            );
+        return undefined;
+    }
+
+    private async packageSkills(directory: string): Promise<string[]> {
+        const path = join(directory, 'workbench.yml');
+        const source = await this.input.yaml(path);
+        const parser = new WorkbenchManifestParser();
+        const invalid = (error: unknown) =>
+            this.input.fail(
+                path,
+                'manifest',
+                error instanceof Error ? error.message : 'fix this manifest'
+            );
+        let declared: string[] = [];
+        try {
+            declared = parser.parse(source).skills;
+        } catch (error) {
+            invalid(error);
+        }
+        const names: string[] = [];
+        for (const skill of declared) {
+            const skillPath = join(directory, skill, 'SKILL.md');
+            if ((await this.input.stat(skillPath))?.kind !== 'file')
+                this.input.fail(path, 'skills', `create ${skill}/SKILL.md`);
+            const text = new TextDecoder().decode(
+                await this.input.files.read(skillPath)
+            );
+            try {
+                names.push(
+                    parser.parseSkill(text, skill.split('/').at(-1) ?? skill, skill)
+                        .name
+                );
+            } catch (error) {
+                invalid(error);
+            }
+        }
+        return names;
+    }
+
+    /** A swap becomes part of what the agent sees, so it can't reach cases or fixtures. */
+    private async swap(
+        value: unknown,
+        file: string,
+        key: string,
+        kind?: 'file' | 'directory'
+    ): Promise<string> {
+        const path = await this.input.path(value, file, key, this.directory, kind);
+        if (!/^(?:variants|candidates)\/./.test(path))
+            this.input.fail(
+                file,
+                key,
+                'use a path inside variants/ or candidates/',
+                'EVAL_PATH_INVALID'
+            );
+        return path;
+    }
+
     private async plain(value: Record<string, unknown>, file: string, key: string) {
         for (const forbidden of ['instructions', 'skills'])
             if (value[forbidden] !== undefined)
@@ -255,12 +288,7 @@ export class EvalV2Setups {
         const runner_config =
             value.runner_config === undefined
                 ? undefined
-                : await this.input.path(
-                      value.runner_config,
-                      file,
-                      `${key}.runner_config`,
-                      this.directory
-                  );
+                : await this.swap(value.runner_config, file, `${key}.runner_config`);
         let image: string | undefined;
         if (value.image !== undefined) {
             try {

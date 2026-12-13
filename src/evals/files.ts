@@ -4,7 +4,11 @@ import type { EvalFileDetails, EvalFiles } from './core/files.js';
 export class DiskEvalFiles implements EvalFiles {
     async stat(path: string): Promise<EvalFileDetails | undefined> {
         const details = await lstat(path).catch((error: unknown) => {
-            if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+            if (
+                error instanceof Error &&
+                'code' in error &&
+                (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+            )
                 return undefined;
             throw error;
         });

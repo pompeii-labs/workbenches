@@ -96,6 +96,7 @@ export class EvalV2Input {
                 await this.tree(join(path, name));
     }
 
+    /** Returns the normalized path from base. The format has already refused links. */
     async path(
         value: unknown,
         file: string,
@@ -116,19 +117,16 @@ export class EvalV2Input {
                 'use a relative path that stays inside its folder',
                 'EVAL_PATH_INVALID'
             );
-        const segments = path.slice(base.length + 1).split('/');
-        let current = base;
-        for (const segment of segments) {
-            current = join(current, segment);
-            const details = await this.stat(current);
-            if (!details)
-                this.fail(file, key, `create ${relative}`, 'EVAL_PATH_INVALID');
-        }
         const details = await this.stat(path);
-        if (kind && details?.kind !== kind)
-            this.fail(file, key, `use an existing ${kind}`, 'EVAL_PATH_INVALID');
-        await this.tree(path);
-        return relative;
+        if (!details) this.fail(file, key, `create ${relative}`, 'EVAL_PATH_INVALID');
+        if (kind && details.kind !== kind)
+            this.fail(
+                file,
+                key,
+                `use a ${kind === 'file' ? 'file' : 'folder'}`,
+                'EVAL_PATH_INVALID'
+            );
+        return path.slice(base.length + 1);
     }
 
     async yaml(file: string): Promise<unknown> {

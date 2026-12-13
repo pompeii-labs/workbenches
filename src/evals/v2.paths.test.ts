@@ -32,7 +32,7 @@ test('candidate manifests must exist, parse as YAML and satisfy the manifest rea
                 ? 'workbench.yml: file'
                 : source === '['
                   ? 'workbench.yml: YAML'
-                  : 'setups.next.workbench'
+                  : 'evals/candidates/one/workbench.yml: manifest'
         );
     }
 });
@@ -44,6 +44,10 @@ test('swap paths enforce file and folder shapes, skill manifests and containment
         [{ skills: ['variants/native'] }, 'skills[0]'],
         [{ runner_config: 'variants/missing' }, 'runner_config'],
         [{ instructions: 'variants\\instructions.md' }, 'instructions'],
+        [{ runner_config: '.' }, 'runner_config'],
+        [{ runner_config: 'variants' }, 'runner_config'],
+        [{ runner_config: 'cases/example' }, 'runner_config'],
+        [{ runner_config: 'variants/../fixtures/empty' }, 'runner_config'],
     ]) {
         const files = packageFiles({
             spec: 2,
@@ -72,13 +76,13 @@ test('swap paths enforce file and folder shapes, skill manifests and containment
             next: {
                 workbench: 'self',
                 instructions: 'variants/native/../instructions.md',
-                runner_config: '.',
+                skills: ['./variants/skill/'],
             },
         },
     });
     expect((await load(files)).setups?.next).toMatchObject({
-        runner_config: '.',
-        instructions: 'variants/native/../instructions.md',
+        instructions: 'variants/instructions.md',
+        skills: ['variants/skill'],
     });
 });
 
@@ -104,6 +108,8 @@ test('every declared layout root must be a folder and cases require metadata', a
         message: expect.stringContaining('evals/cases/not-folder/case.yml: cases'),
     });
     delete files.entries['package/evals/cases/not-folder'];
+    files.entries['package/evals/cases/.DS_Store'] = '';
+    expect((await load(files)).cases.map((entry) => entry.name)).toEqual(['example']);
     delete files.entries['package/evals/cases/example/case.yml'];
     delete files.entries['package/evals/cases/example/first.patch'];
     await expect(load(files)).rejects.toMatchObject({

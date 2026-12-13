@@ -20,6 +20,7 @@ export class EvalV2Cases {
             );
         const cases: EvalV2Case[] = [];
         for (const name of (await this.input.files.list(root)).toSorted()) {
+            if (name.startsWith('.')) continue;
             const directory = join(root, name);
             const file = join(directory, 'case.yml');
             this.input.name(name, file, 'cases', 'EVAL_CASE_NAME_INVALID');

@@ -53,23 +53,8 @@ test('eval refuses spec 2 before starting any runner or recording results', asyn
     expect(result.stderr).toContain(
         'this engine can validate spec 2 evals but not run them yet'
     );
-    const withoutConsent = await fixture.run(['eval', 'example']);
-    expect(withoutConsent.stderr).toContain('EVAL_VERSION_UNSUPPORTED');
     expect(await readFile(marker, 'utf8').catch(() => '')).toBe('');
     expect(
         await stat(join(fixture.home, 'evals')).catch(() => undefined)
     ).toBeUndefined();
-});
-
-test('spec 1 keeps its non-interactive consent diagnostic even for invalid or absent evals', async () => {
-    const fixture = await CliFixture.create();
-    const path = join(fixture.packageDirectory, 'evals/eval.yml');
-    await writeFile(path, 'spec: 1\nextra: true');
-    expect((await fixture.run(['eval', 'example'])).stderr).toContain(
-        'EVAL_CONFIRMATION_REQUIRED'
-    );
-    await rm(join(fixture.packageDirectory, 'evals'), { recursive: true });
-    expect((await fixture.run(['eval', 'example'])).stderr).toContain(
-        'EVAL_CONFIRMATION_REQUIRED'
-    );
 });

@@ -37,10 +37,10 @@ export class EvalReader {
                         this.parseYaml,
                         this.runners
                     ).load(directory);
-                if (typeof value.spec === 'number' && value.spec !== 1)
+                if (value.spec !== 1)
                     throw new WorkbenchError(
                         'EVAL_VERSION_UNSUPPORTED',
-                        `evals/eval.yml: spec: ${value.spec} is not supported by this engine; upgrade wb`
+                        `evals/eval.yml: spec: ${JSON.stringify(value.spec)} is not supported by this engine; use spec: 2 or upgrade wb`
                     );
             }
         }

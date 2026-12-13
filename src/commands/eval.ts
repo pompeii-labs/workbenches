@@ -107,33 +107,25 @@ export const evalCommand = defineCommand({
         rejectUnknownOptions(rawArgs);
         const home = workbenchHome();
         const output = new CliPresenter(args.json ? { color: false } : {});
-        const confirmationRequired =
-            !args.yes && (!process.stdin.isTTY || !process.stderr.isTTY);
-        const confirmationError = new WorkbenchError(
-            'EVAL_CONFIRMATION_REQUIRED',
-            'Non-interactive eval requires --yes'
-        );
-        // Keep spec 1's consent diagnostic while detecting validation-only packages.
-        const beforeConsent = (error: unknown): never => {
-            if (confirmationRequired) throw confirmationError;
-            throw error;
-        };
-        const resolved = await new WorkbenchResolver()
-            .resolve(args.workbench, { home, savedOnly: true })
-            .catch(beforeConsent);
+        if (!args.yes && (!process.stdin.isTTY || !process.stderr.isTTY))
+            throw new WorkbenchError(
+                'EVAL_CONFIRMATION_REQUIRED',
+                'Non-interactive eval requires --yes'
+            );
+        const resolved = await new WorkbenchResolver().resolve(args.workbench, {
+            home,
+            savedOnly: true,
+        });
         const initialDefinition = await new EvalReader(
             new DiskEvalFiles(),
             YAML.parse,
             RunnerRegistry.standard()
-        )
-            .load(resolved.workbench.packageDirectory)
-            .catch(beforeConsent);
+        ).load(resolved.workbench.packageDirectory);
         if (initialDefinition?.spec === 2)
             throw new WorkbenchError(
                 'EVAL_VERSION_UNSUPPORTED',
                 'evals/eval.yml: spec: this engine can validate spec 2 evals but not run them yet'
             );
-        if (confirmationRequired) throw confirmationError;
         if (!initialDefinition)
             throw new WorkbenchError(
                 'EVAL_CONFIG_MISSING',

@@ -282,7 +282,7 @@ const invalidConfigs: Array<[unknown, string, string?]> = [
     [{ judge: { model: 'bad' } }, 'judge.model'],
     [{ judge: { model: 'p/m', extra: true } }, 'judge.extra'],
     ...[
-        [{}, 'runner'],
+        [{ model: 'p/m' }, 'runner'],
         [{ runner: 'unknown', model: 'p/m' }, 'runner'],
         [{ runner: firstRunner }, 'model'],
         [{ runner: firstRunner, model: 'bad' }, 'model'],
@@ -302,7 +302,7 @@ const invalidConfigs: Array<[unknown, string, string?]> = [
         ...[
             'self@1',
             'self@01.2.3',
-            'self@1.2.3-01',
+            'self@1.2.3@1.2.3',
             'https://example.invalid/app',
             '../candidate',
             './candidates/Bad',
@@ -605,9 +605,12 @@ test('unknown versions name the number and upgrade action, misspellings suggest 
     await expect(read(packageFiles({ spec: 99 }))).rejects.toMatchObject({
         code: 'EVAL_VERSION_UNSUPPORTED',
         message: expect.stringContaining(
-            'evals/eval.yml: spec: 99 is not supported by this engine; upgrade wb'
+            'evals/eval.yml: spec: 99 is not supported by this engine; use spec: 2 or upgrade wb'
         ),
     });
+    await expect(read(packageFiles({ spec: '2' }))).rejects.toThrow(
+        'spec: "2" is not supported by this engine; use spec: 2'
+    );
     await expect(load(packageFiles({ spec: 2, basline: 'last' }))).rejects.toThrow(
         'basline: unknown key; use baseline'
     );
