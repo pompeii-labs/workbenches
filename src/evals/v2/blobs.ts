@@ -1,5 +1,5 @@
 import { RepositoryCredentials } from '../../repositories/credentials.js';
-import { EvalV2ArchiveInput } from './archiveinput.js';
+import { EvalV2BlobInput } from './blobinput.js';
 
 /** Reads every selected blob over one bounded Git batch stream. */
 export class EvalV2Blobs {
@@ -17,7 +17,7 @@ export class EvalV2Blobs {
             stderr: 'ignore',
         });
         const reader = child.stdout.getReader();
-        const input = new EvalV2ArchiveInput({
+        const input = new EvalV2BlobInput({
             async next() {
                 const result = await reader.read();
                 return result.done

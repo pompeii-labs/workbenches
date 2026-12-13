@@ -1,5 +1,5 @@
-/** Reads bounded framing metadata and streams file bodies from a decompressed archive. */
-export class EvalV2ArchiveInput {
+/** Reads bounded Git batch headers and exact blob bodies from a byte stream. */
+export class EvalV2BlobInput {
     private buffer: Uint8Array = new Uint8Array(0);
     private done = false;
 
@@ -10,7 +10,7 @@ export class EvalV2ArchiveInput {
         while (true) {
             if (!this.buffer.length && !(await this.fill())) {
                 if (!parts.length) return undefined;
-                throw new Error('Truncated archive header');
+                throw new Error('Truncated Git batch header');
             }
             const byte = this.buffer[0];
             this.buffer = this.buffer.subarray(1);
@@ -18,16 +18,17 @@ export class EvalV2ArchiveInput {
                 return new TextDecoder('utf-8', { fatal: true }).decode(
                     new Uint8Array(parts)
                 );
-            if (byte === undefined) throw new Error('Truncated archive header');
+            if (byte === undefined) throw new Error('Truncated Git batch header');
             parts.push(byte);
-            if (parts.length > 65536) throw new Error('Archive header exceeds 64 KiB');
+            if (parts.length > 65536)
+                throw new Error('Git batch header exceeds 64 KiB');
         }
     }
 
     async *body(size: number): AsyncGenerator<Uint8Array> {
         while (size > 0) {
             if (!this.buffer.length && !(await this.fill()))
-                throw new Error('Truncated archive file');
+                throw new Error('Truncated Git blob');
             const chunk = this.buffer.subarray(0, Math.min(size, this.buffer.length));
             this.buffer = this.buffer.subarray(chunk.length);
             size -= chunk.length;

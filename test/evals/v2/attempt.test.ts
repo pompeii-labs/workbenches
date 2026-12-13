@@ -384,7 +384,7 @@ test('a link outside the workspace is left out and listed, and the attempt still
         await host.emit({ type: 'output.text', data: { text: 'Finished' } });
     });
     const result = await f.attempt().run(undefined, async (step) => {
-        expect(step.archive?.omitted).toEqual(['workspace/.venv/bin/python']);
+        expect(step.archive?.omitted).toEqual(['work/.venv/bin/python']);
         expect(await readFile(join(step.files, 'answer.py'), 'utf8')).toBe(
             'print("finished")'
         );
