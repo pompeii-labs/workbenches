@@ -7,11 +7,11 @@ import { EvalJudgeConnection } from '../evals/connection.js';
 import { WorkbenchError } from '../evals/core/error.js';
 import { EvalJudge } from '../evals/core/judge.js';
 import { EvalPlan } from '../evals/core/plan.js';
+import { EvalReader } from '../evals/core/reader.js';
 import { EvalReport } from '../evals/core/report.js';
 import { EvalSet } from '../evals/core/set.js';
 import { EvalSuite } from '../evals/core/suite.js';
 import { DiskEvalFiles } from '../evals/files.js';
-import { EvalFormat } from '../evals/format.js';
 import { EvalHost } from '../evals/host.js';
 import { EvalPackage } from '../evals/package.js';
 import { EvalRender } from '../evals/render.js';
@@ -107,18 +107,33 @@ export const evalCommand = defineCommand({
         rejectUnknownOptions(rawArgs);
         const home = workbenchHome();
         const output = new CliPresenter(args.json ? { color: false } : {});
-        if (!args.yes && (!process.stdin.isTTY || !process.stderr.isTTY))
-            throw new WorkbenchError(
-                'EVAL_CONFIRMATION_REQUIRED',
-                'Non-interactive eval requires --yes'
-            );
-        const resolved = await new WorkbenchResolver().resolve(args.workbench, {
-            home,
-            savedOnly: true,
-        });
-        const initialDefinition = await new EvalFormat().load(
-            resolved.workbench.packageDirectory
+        const confirmationRequired =
+            !args.yes && (!process.stdin.isTTY || !process.stderr.isTTY);
+        const confirmationError = new WorkbenchError(
+            'EVAL_CONFIRMATION_REQUIRED',
+            'Non-interactive eval requires --yes'
         );
+        // Keep spec 1's consent diagnostic while detecting validation-only packages.
+        const beforeConsent = (error: unknown): never => {
+            if (confirmationRequired) throw confirmationError;
+            throw error;
+        };
+        const resolved = await new WorkbenchResolver()
+            .resolve(args.workbench, { home, savedOnly: true })
+            .catch(beforeConsent);
+        const initialDefinition = await new EvalReader(
+            new DiskEvalFiles(),
+            YAML.parse,
+            RunnerRegistry.standard()
+        )
+            .load(resolved.workbench.packageDirectory)
+            .catch(beforeConsent);
+        if (initialDefinition?.spec === 2)
+            throw new WorkbenchError(
+                'EVAL_VERSION_UNSUPPORTED',
+                'evals/eval.yml: spec: this engine can validate spec 2 evals but not run them yet'
+            );
+        if (confirmationRequired) throw confirmationError;
         if (!initialDefinition)
             throw new WorkbenchError(
                 'EVAL_CONFIG_MISSING',

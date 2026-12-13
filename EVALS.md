@@ -2,7 +2,55 @@
 
 `wb eval <saved-alias>` measures a Workbench against plain models on identical packaged cases. Eval authoring is independent of the Workbench manifest and run event protocol.
 
-## Configuration
+## Spec 2 validation
+
+`wb validate` also reads `evals/eval.yml` with `spec: 2`. This is a read-only authoring format: the engine checks package files but does not resolve releases, fetch repositories, build packages, run teams or attempts, or produce results. `wb eval` refuses it with `EVAL_VERSION_UNSUPPORTED`: this engine can validate spec 2 evals but not run them yet. `wb eval init` still scaffolds spec 1. Unknown eval spec numbers require upgrading `wb`.
+
+Spec 2 requires `eval.yml` and at least one `cases/<name>/case.yml`. Case and setup names are lowercase with hyphens. Shared starting folders live in `fixtures/<name>/`, hidden check files in the case folder or `shared/`, alternative instructions, skills and runner configuration in `variants/`, and whole alternative packages in `candidates/<name>/`. The old `train/`, `holdout/`, and `check-files/` layouts are refused. Eval files and folders cannot be symlinks or special files.
+
+```yaml
+spec: 2
+setups:
+  next: { workbench: self }
+  last: { workbench: self@0.1.2 }
+  plain: { runner: pi, model: openai/example }
+baseline: last
+trials: 3
+parallel: 1
+max_cost: 20
+judge: { model: openai/example }
+```
+
+`setups` is optional and, when present, is a nonempty mapping. Omitting it leaves setup selection undecided, rather than inventing setups. `baseline` must name a declared setup. Trials and parallelism are positive integers, defaulting to 3 and 1; the optional cost cap is finite and nonnegative. `judge.model` is required if any check uses `judge`.
+
+A Workbench setup uses `workbench: self`, `self@<full-semver>`, `org/name`, `org/name@<full-semver>`, or `./candidates/<name>`. Candidate manifests must parse. Optional swaps are `model: provider/model`, `instructions` (a `.md` or `.markdown` file), `skills` (the complete list, including an empty list), and `runner_config` (a file or folder). Paths are relative to `evals/`, must exist and cannot escape it. Skill values containing `/` identify folders containing `SKILL.md`; other values name package skills. Skill names are checked for unversioned `self` and candidates, and deferred for remote or versioned packages. To change a package's runner or image, copy it into `candidates/` instead of overriding those keys.
+
+A plain setup requires a known `runner` and `model: provider/model`, with optional `runner_config` and a versioned platform base `image` matching that runner, using the same image rule as spec 1. Plain setups cannot have instructions or skills. Either setup kind may declare a nonempty `team` of Workbench members with the same swaps. Members cannot declare a nested team. Optional member names follow the lowercase-hyphen rule; otherwise the last component of the Workbench reference, excluding its version, supplies the name (`self` stays `self`). Names must be unique.
+
+```yaml
+prompt: Add a speaker filter.
+workspace: { repository: example/app, commit: "21832921" }
+timeout: 45m
+solution: { commit: "e8b0d059" }
+mistake: { patch: first-try.patch }
+checks:
+  - run: bun $CASE/grade.ts
+  - id: keeps-turns
+    judge: Both turns show with their own times.
+  - id: tab-title
+    judge: The browser tab names the open page.
+    optional: true
+```
+
+A case requires nonempty `prompt` text and a nonempty `checks` list with at least one required check. Every check has exactly one nonempty `run` command or `judge` statement. Ids follow the lowercase-hyphen rule and are unique in their list; judge checks require ids. `optional` defaults to false and must be boolean. A run check without an id is a self-reporting script, counts as required, and cannot declare `optional`.
+
+Omitted workspace means an empty folder. Otherwise choose `{ fixture: <name> }` for an existing shared fixture folder or `{ repository: owner/name, commit: "<sha>" }`. Commits must be quoted strings containing 7 to 40 lowercase hexadecimal characters; numeric YAML values are refused, never converted. Timeout is whole minutes or hours such as `45m` or `2h`, at least one minute, defaulting to 30 minutes. The reader returns minutes.
+
+Optional `solution` and `mistake` each choose a quoted commit (only with a repository workspace) or a patch file relative to and contained within the case folder. Instead of a case prompt and checks, use nonempty `steps: [{ prompt, checks, timeout? }]`. Case timeout supplies the step default, ids are unique within each step, and steps cannot be combined with case-level prompt, checks, solution, or mistake.
+
+Unknown keys are errors with nearby spelling suggestions. Diagnostics name the package-relative file and key. The schemas in `schemas/eval/v2/` check the document structure; file existence and containment, runner support, skill membership, unique ids and names, baseline membership, and judge requirements are checked by the reader.
+
+## Spec 1 configuration
 
 Run `wb eval init [package]` to scaffold a local source package before saving or evaluating it. It accepts a package directory or `.#name` and defaults to `.` like `wb validate`, discovering local packages when invoked from a repository root. Saved aliases and remote sources are refused because init writes files. `init` is a subcommand even when a saved Workbench has that name. An existing `evals/` causes `EVAL_INIT_EXISTS` with nothing written, including when the existing eval configuration is invalid.
 

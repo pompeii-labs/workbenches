@@ -183,7 +183,7 @@ const variants: Array<{
     },
     {
         code: 'EVAL_VERSION_UNSUPPORTED',
-        change: (root) => writeFile(join(root, 'evals/eval.yml'), 'spec: 2\n'),
+        change: (root) => writeFile(join(root, 'evals/eval.yml'), 'spec: 3\n'),
     },
     {
         code: 'EVAL_PROMPT_MISSING',
