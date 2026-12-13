@@ -1,0 +1,547 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://workbenches.dev/schemas/eval/v2/result.schema.json",
+    "title": "Spec 2 evaluation result",
+    "$ref": "#/$defs/result",
+    "$defs": {
+        "text": { "type": "string", "minLength": 1 },
+        "nullableText": { "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+        "portable": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/|[A-Za-z]:|.*\\\\|.*(?:^|/)\\.\\.(?:/|$))[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "key": { "anyOf": [{ "$ref": "#/$defs/portable" }, { "type": "null" }] },
+        "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "image": {
+            "anyOf": [
+                { "type": "string", "pattern": "^(?:[^\\s]+@)?sha256:[a-f0-9]{64}$" },
+                { "type": "null" }
+            ]
+        },
+        "number": { "type": "number", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "positive": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "nullableNumber": {
+            "anyOf": [{ "$ref": "#/$defs/number" }, { "type": "null" }]
+        },
+        "score": {
+            "anyOf": [
+                { "type": "number", "minimum": 0, "maximum": 1 },
+                { "type": "null" }
+            ]
+        },
+        "sum": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["total", "known"],
+            "properties": {
+                "total": { "$ref": "#/$defs/nullableNumber" },
+                "known": { "$ref": "#/$defs/number" }
+            }
+        },
+        "charge": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["billing", "cost", "estimate"],
+            "properties": {
+                "billing": { "enum": ["api", "subscription", "none"] },
+                "cost": { "$ref": "#/$defs/nullableNumber" },
+                "estimate": { "$ref": "#/$defs/nullableNumber" }
+            }
+        },
+        "route": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider", "nativeProvider", "nativeModel"],
+            "properties": {
+                "provider": { "$ref": "#/$defs/text" },
+                "nativeProvider": { "$ref": "#/$defs/text" },
+                "nativeModel": { "$ref": "#/$defs/text" },
+                "authenticationMethod": { "$ref": "#/$defs/text" }
+            }
+        },
+        "setup": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "name",
+                "kind",
+                "reference",
+                "version",
+                "digest",
+                "runner",
+                "runner_version",
+                "model",
+                "route",
+                "image",
+                "swaps"
+            ],
+            "properties": {
+                "name": { "$ref": "#/$defs/name" },
+                "kind": { "enum": ["self", "release", "candidate", "plain"] },
+                "reference": { "$ref": "#/$defs/portable" },
+                "version": { "$ref": "#/$defs/nullableText" },
+                "digest": { "$ref": "#/$defs/digest" },
+                "runner": { "$ref": "#/$defs/text" },
+                "runner_version": { "$ref": "#/$defs/text" },
+                "model": { "$ref": "#/$defs/text" },
+                "route": { "$ref": "#/$defs/route" },
+                "image": { "$ref": "#/$defs/image" },
+                "swaps": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "model": { "$ref": "#/$defs/text" },
+                        "instructions": { "$ref": "#/$defs/portable" },
+                        "runner_config": { "$ref": "#/$defs/portable" },
+                        "skills": {
+                            "type": "array",
+                            "items": { "$ref": "#/$defs/portable" }
+                        }
+                    }
+                }
+            }
+        },
+        "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "source", "optional"],
+            "properties": {
+                "id": { "$ref": "#/$defs/text" },
+                "source": { "enum": ["script", "judge"] },
+                "optional": { "type": "boolean" }
+            }
+        },
+        "answer": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "source", "optional", "pass", "evidence"],
+            "properties": {
+                "id": { "$ref": "#/$defs/text" },
+                "source": { "enum": ["script", "judge"] },
+                "optional": { "type": "boolean" },
+                "pass": { "type": "boolean" },
+                "note": { "$ref": "#/$defs/nullableText" },
+                "reason": { "$ref": "#/$defs/nullableText" },
+                "evidence": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+            }
+        },
+        "case": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "digest", "starting_commit", "proving", "steps"],
+            "properties": {
+                "name": { "$ref": "#/$defs/name" },
+                "digest": { "$ref": "#/$defs/digest" },
+                "starting_commit": {
+                    "anyOf": [
+                        { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+                        { "type": "null" }
+                    ]
+                },
+                "proving": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["status", "reason"],
+                    "properties": {
+                        "status": { "enum": ["passed", "failed", "broken", "not_run"] },
+                        "reason": { "$ref": "#/$defs/nullableText" }
+                    }
+                },
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["prompt", "checks"],
+                        "properties": {
+                            "prompt": { "$ref": "#/$defs/text" },
+                            "checks": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/check" }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "step": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "answers",
+                "ended",
+                "agent",
+                "judge",
+                "tokens",
+                "time_ms",
+                "rejected_permissions",
+                "work",
+                "final_reply",
+                "transcript",
+                "tool_output"
+            ],
+            "properties": {
+                "answers": { "type": "array", "items": { "$ref": "#/$defs/answer" } },
+                "ended": { "$ref": "#/$defs/text" },
+                "agent": { "$ref": "#/$defs/charge" },
+                "judge": { "$ref": "#/$defs/charge" },
+                "tokens": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "input",
+                        "output",
+                        "cache_read",
+                        "cache_write",
+                        "reasoning",
+                        "judge_input",
+                        "judge_output"
+                    ],
+                    "properties": {
+                        "input": { "$ref": "#/$defs/count" },
+                        "output": { "$ref": "#/$defs/count" },
+                        "cache_read": { "$ref": "#/$defs/count" },
+                        "cache_write": { "$ref": "#/$defs/count" },
+                        "reasoning": { "$ref": "#/$defs/count" },
+                        "judge_input": { "$ref": "#/$defs/count" },
+                        "judge_output": { "$ref": "#/$defs/count" }
+                    }
+                },
+                "time_ms": { "$ref": "#/$defs/number" },
+                "rejected_permissions": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/text" }
+                },
+                "work": {
+                    "anyOf": [
+                        { "type": "null" },
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["key", "omitted"],
+                            "properties": {
+                                "key": { "$ref": "#/$defs/portable" },
+                                "omitted": {
+                                    "type": "array",
+                                    "items": { "$ref": "#/$defs/portable" }
+                                }
+                            }
+                        }
+                    ]
+                },
+                "final_reply": { "$ref": "#/$defs/key" },
+                "transcript": { "$ref": "#/$defs/key" },
+                "tool_output": { "$ref": "#/$defs/key" }
+            }
+        },
+        "attempt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "case",
+                "setup",
+                "number",
+                "tries",
+                "status",
+                "reason",
+                "steps"
+            ],
+            "properties": {
+                "case": { "$ref": "#/$defs/name" },
+                "setup": { "$ref": "#/$defs/name" },
+                "number": { "$ref": "#/$defs/positive" },
+                "tries": { "$ref": "#/$defs/count" },
+                "status": { "enum": ["graded", "ungraded", "broken", "not_run"] },
+                "reason": { "$ref": "#/$defs/nullableText" },
+                "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } }
+            },
+            "anyOf": [
+                {
+                    "properties": {
+                        "status": { "const": "graded" },
+                        "steps": { "type": "array", "minItems": 1 }
+                    }
+                },
+                {
+                    "properties": {
+                        "status": { "enum": ["ungraded", "broken", "not_run"] },
+                        "reason": { "$ref": "#/$defs/text" }
+                    }
+                }
+            ]
+        },
+        "setupSummary": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "setup",
+                "score",
+                "passed",
+                "graded",
+                "yes",
+                "checks",
+                "cost",
+                "agent_cost",
+                "judge_cost",
+                "agent_estimate",
+                "judge_estimate",
+                "subscription",
+                "cost_per_pass",
+                "median_time_ms"
+            ],
+            "properties": {
+                "setup": { "$ref": "#/$defs/name" },
+                "score": { "$ref": "#/$defs/score" },
+                "passed": { "$ref": "#/$defs/count" },
+                "graded": { "$ref": "#/$defs/count" },
+                "yes": { "$ref": "#/$defs/count" },
+                "checks": { "$ref": "#/$defs/count" },
+                "cost": { "$ref": "#/$defs/sum" },
+                "agent_cost": { "$ref": "#/$defs/sum" },
+                "judge_cost": { "$ref": "#/$defs/sum" },
+                "agent_estimate": { "$ref": "#/$defs/sum" },
+                "judge_estimate": { "$ref": "#/$defs/sum" },
+                "subscription": { "type": "boolean" },
+                "cost_per_pass": { "$ref": "#/$defs/nullableNumber" },
+                "median_time_ms": { "$ref": "#/$defs/nullableNumber" }
+            }
+        },
+        "comparison": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "setup",
+                "baseline",
+                "verdict",
+                "reason",
+                "paired_cases",
+                "omitted_cases",
+                "up",
+                "down",
+                "stayed",
+                "difference",
+                "p_value",
+                "adjusted_p",
+                "method",
+                "draws",
+                "minimum_changed_cases",
+                "disagreement"
+            ],
+            "properties": {
+                "setup": { "$ref": "#/$defs/name" },
+                "baseline": { "$ref": "#/$defs/name" },
+                "verdict": { "enum": ["better", "worse", "unclear"] },
+                "reason": { "$ref": "#/$defs/nullableText" },
+                "paired_cases": { "$ref": "#/$defs/count" },
+                "omitted_cases": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/name" }
+                },
+                "up": { "$ref": "#/$defs/count" },
+                "down": { "$ref": "#/$defs/count" },
+                "stayed": { "$ref": "#/$defs/count" },
+                "difference": { "type": "number", "minimum": -1, "maximum": 1 },
+                "p_value": { "type": "number", "minimum": 0, "maximum": 1 },
+                "adjusted_p": { "type": "number", "minimum": 0, "maximum": 1 },
+                "method": { "enum": ["exact", "monte-carlo"] },
+                "draws": { "$ref": "#/$defs/count" },
+                "seed": { "$ref": "#/$defs/count" },
+                "minimum_changed_cases": { "$ref": "#/$defs/positive" },
+                "disagreement": { "type": "boolean" }
+            }
+        },
+        "checkCounts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["setup", "passed", "graded"],
+            "properties": {
+                "setup": { "$ref": "#/$defs/name" },
+                "passed": { "$ref": "#/$defs/count" },
+                "graded": { "$ref": "#/$defs/count" }
+            }
+        },
+        "summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "attempts",
+                "setups",
+                "cases",
+                "checks",
+                "comparisons",
+                "changes",
+                "cost",
+                "agent_cost",
+                "judge_cost",
+                "count_order_differs"
+            ],
+            "properties": {
+                "attempts": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["case", "setup", "number", "score", "passed"],
+                        "properties": {
+                            "case": { "$ref": "#/$defs/name" },
+                            "setup": { "$ref": "#/$defs/name" },
+                            "number": { "$ref": "#/$defs/positive" },
+                            "score": { "$ref": "#/$defs/score" },
+                            "passed": {
+                                "anyOf": [{ "type": "boolean" }, { "type": "null" }]
+                            }
+                        }
+                    }
+                },
+                "setups": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/setupSummary" }
+                },
+                "cases": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["case", "setups"],
+                        "properties": {
+                            "case": { "$ref": "#/$defs/name" },
+                            "setups": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["setup", "score", "graded", "passed"],
+                                    "properties": {
+                                        "setup": { "$ref": "#/$defs/name" },
+                                        "score": { "$ref": "#/$defs/score" },
+                                        "graded": { "$ref": "#/$defs/count" },
+                                        "passed": { "$ref": "#/$defs/count" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["case", "step", "id", "setups"],
+                        "properties": {
+                            "case": { "$ref": "#/$defs/name" },
+                            "step": { "$ref": "#/$defs/positive" },
+                            "id": { "$ref": "#/$defs/text" },
+                            "setups": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/checkCounts" }
+                            }
+                        }
+                    }
+                },
+                "comparisons": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/comparison" }
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["case", "step", "id", "setup", "kind", "reason"],
+                        "properties": {
+                            "case": { "$ref": "#/$defs/name" },
+                            "step": { "$ref": "#/$defs/positive" },
+                            "id": { "$ref": "#/$defs/text" },
+                            "setup": { "$ref": "#/$defs/name" },
+                            "kind": { "enum": ["now_failing", "fixed"] },
+                            "reason": { "$ref": "#/$defs/nullableText" }
+                        }
+                    }
+                },
+                "cost": { "$ref": "#/$defs/sum" },
+                "agent_cost": { "$ref": "#/$defs/sum" },
+                "judge_cost": { "$ref": "#/$defs/sum" },
+                "count_order_differs": { "type": "boolean" }
+            }
+        },
+        "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "spec",
+                "id",
+                "engine_version",
+                "started_at",
+                "ended_at",
+                "status",
+                "options",
+                "setups",
+                "baseline",
+                "cases",
+                "attempts",
+                "summary"
+            ],
+            "properties": {
+                "spec": { "const": 2 },
+                "id": { "$ref": "#/$defs/text" },
+                "engine_version": { "$ref": "#/$defs/text" },
+                "started_at": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+                },
+                "ended_at": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+                        },
+                        { "type": "null" }
+                    ]
+                },
+                "status": { "enum": ["running", "completed", "cancelled", "failed"] },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["trials", "parallel", "max_cost", "runtime"],
+                    "properties": {
+                        "trials": { "$ref": "#/$defs/positive" },
+                        "parallel": { "$ref": "#/$defs/positive" },
+                        "max_cost": { "$ref": "#/$defs/nullableNumber" },
+                        "runtime": { "enum": ["local", "docker"] }
+                    }
+                },
+                "setups": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/setup" }
+                },
+                "baseline": {
+                    "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+                },
+                "judge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["model", "route", "image", "instructions_version"],
+                    "properties": {
+                        "model": { "$ref": "#/$defs/text" },
+                        "route": { "$ref": "#/$defs/route" },
+                        "image": { "$ref": "#/$defs/image" },
+                        "instructions_version": { "$ref": "#/$defs/text" }
+                    }
+                },
+                "cases": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/case" }
+                },
+                "attempts": { "type": "array", "items": { "$ref": "#/$defs/attempt" } },
+                "summary": { "$ref": "#/$defs/summary" }
+            }
+        }
+    }
+}
