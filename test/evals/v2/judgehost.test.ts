@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { YAML } from 'bun';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
@@ -62,6 +62,9 @@ test('blind fresh sessions can damage only their own copy and retain bounded evi
     const retained = join(cli.root, 'kept');
     await writeFile(join(finished, 'app.txt'), 'finished');
     await writeFile(join(finished, 'added.txt'), 'new file');
+    await writeFile(join(finished, '.gitignore'), 'node_modules\n');
+    await mkdir(join(finished, 'node_modules'));
+    await writeFile(join(finished, 'node_modules/dependency.js'), 'installed');
     await writeFile(join(output, 'handed.txt'), 'author output');
     const archive = new EvalV2Archive(retained);
     const saved = await archive.write('work', finished, output);
@@ -159,6 +162,16 @@ test('blind fresh sessions can damage only their own copy and retain bounded evi
                     expect(diff).toContain('+finished');
                     expect(diff).toContain('+new file');
                     expect(diff).toContain('-removed file');
+                    expect(diff).not.toContain('installed');
+                    expect(
+                        await readFile(
+                            join(
+                                runtime.workspaceDirectory,
+                                'node_modules/dependency.js'
+                            ),
+                            'utf8'
+                        )
+                    ).toBe('installed');
                     expect(await git.exited).toBe(0);
                     expect(
                         await readFile(runtime.environment.REPLY ?? '', 'utf8')

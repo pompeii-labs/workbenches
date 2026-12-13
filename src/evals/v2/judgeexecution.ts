@@ -134,7 +134,9 @@ export class EvalV2JudgeExecution {
                             ending.reason
                         ))
                 )
-                    throw new Error(`Judge session ended: ${ending.reason}`);
+                    throw new Error(
+                        `Judge session ended: ${ending.reason ?? 'failed'}`
+                    );
             };
             await Promise.race([perform(), deadline]);
         } catch (error) {

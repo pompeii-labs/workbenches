@@ -155,6 +155,7 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
         return result;
     }
 
+    /** Shows new files in the judge's diff. Ignored ones, such as installed dependencies, stay on disk only. */
     private async intent(directory: string): Promise<void> {
         const options = {
             cwd: directory,
@@ -168,7 +169,10 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
             stdout: 'pipe' as const,
             stderr: 'ignore' as const,
         };
-        const listing = Bun.spawn(['git', 'ls-files', '--others', '-z'], options);
+        const listing = Bun.spawn(
+            ['git', 'ls-files', '--others', '--exclude-standard', '-z'],
+            options
+        );
         const paths = new Uint8Array(await new Response(listing.stdout).arrayBuffer());
         if (await listing.exited)
             throw new Error('Cannot list finished files for judge diff.');
@@ -179,7 +183,6 @@ export class EvalV2JudgeHost implements EvalV2JudgeSession {
                 '--literal-pathspecs',
                 'add',
                 '--intent-to-add',
-                '--force',
                 '--pathspec-from-file=-',
                 '--pathspec-file-nul',
             ],

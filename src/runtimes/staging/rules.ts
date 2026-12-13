@@ -63,7 +63,7 @@ export class TransferRules {
     }
 
     validateSymlink(check: SymlinkCheck): void {
-        const { parent, link, displayPath, root } = check;
+        const { link, displayPath } = check;
         if (isAbsolute(link)) {
             throw new Error(
                 `Absolute symlink is not allowed in ${this.provider} transfer: ${displayPath}`
