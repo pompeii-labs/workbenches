@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WORKBENCH_EVENT_TYPES, type WorkbenchEvent } from '../runs/events.js';
+import { RunStore } from '../runs/store.js';
 import { WorkerPartProcesses } from './partprocesses.js';
 import { isRecord } from './protocol.js';
 
@@ -28,6 +29,11 @@ export class WorkerPartState {
     readonly directory: string;
     readonly session: string;
     readonly eventId: string;
+    /**
+     * Labels this operation's containers. The home's cleanup removes containers
+     * in its own scope that belong to no stored run, so these have their own.
+     */
+    readonly run: { id: string; scope: string };
 
     constructor(home: string, id: string) {
         this.session = /^wp_[a-f0-9]{64}$/.test(id)
@@ -37,6 +43,7 @@ export class WorkerPartState {
             throw new Error('Invalid execution id');
         this.directory = join(home, 'executions', this.session.slice(3));
         this.eventId = `wb_${this.session.slice(3)}`;
+        this.run = { id: this.eventId, scope: RunStore.scope(this.directory) };
     }
 
     async status(): Promise<WorkerPartStatus | undefined> {

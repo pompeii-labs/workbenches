@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EvalFolder } from '../../src/evals/folder.js';
 import { ProcessProbe } from '../../src/processes/probe.js';
+import { RunStore } from '../../src/runs/store.js';
+import { DockerManagedContainers } from '../../src/runtimes/docker/containers.js';
 import { WorkerParts } from '../../src/workers/parts.js';
 import { WorkerPartState } from '../../src/workers/partstate.js';
 import { parseServerMessage } from '../../src/workers/protocol.js';
@@ -233,8 +235,11 @@ test('container liveness is checked only during native execution, never download
         expect(await parts.containerExists(state.session)).toBe(false);
         await state.save({ ...status, container: false });
         expect(await parts.containerExists(state.session)).toBeUndefined();
-        expect(calls).toEqual([state.session]);
-        expect(state.eventId).toMatch(/^wb_[a-z0-9]{20,64}$/);
+        expect(calls).toEqual([state.run.id]);
+        expect(DockerManagedContainers.labels(state.run)).toContain(
+            `dev.workbenches.run=${state.run.id}`
+        );
+        expect(state.run.scope).not.toBe(RunStore.scope(home));
         expect(parts.owns('wb_ordinarysession123456789')).toBe(false);
         expect(parts.owns('wp_ordinary')).toBe(false);
         await expect(parts.release('wp_ordinary')).resolves.toBeUndefined();

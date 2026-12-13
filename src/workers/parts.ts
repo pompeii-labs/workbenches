@@ -153,9 +153,9 @@ export class WorkerParts {
     }
 
     async containerExists(session: string): Promise<boolean | undefined> {
-        if (!(await new WorkerPartState(this.home, session).status())?.container)
-            return undefined;
-        return this.containers?.exists(session);
+        const state = new WorkerPartState(this.home, session);
+        if (!(await state.status())?.container) return undefined;
+        return this.containers?.exists(state.run.id);
     }
 
     async release(id: string): Promise<void> {
@@ -164,7 +164,7 @@ export class WorkerParts {
         for (const cleanup of [
             async () => {
                 if ((await state.status())?.runtime === 'docker')
-                    await this.containers?.remove(state.session);
+                    await this.containers?.remove(state.run.id);
             },
             () => new EvalFolder(join(state.directory, 'files')).remove(),
             () => new EvalFolder(join(state.directory, 'output')).remove(),

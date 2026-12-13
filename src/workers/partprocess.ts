@@ -138,10 +138,7 @@ export class WorkerPartProcess {
                                     prepare: (request) =>
                                         provider.prepare({
                                             ...request,
-                                            run: {
-                                                id: state.session,
-                                                scope: this.home,
-                                            },
+                                            run: state.run,
                                         }),
                                 };
                             },

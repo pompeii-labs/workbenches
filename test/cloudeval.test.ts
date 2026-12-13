@@ -317,6 +317,8 @@ test('a worker plan names the worker, has no sandbox hours and sends the slug', 
     expect(result.code).toBe(0);
     expect(result.stderr).toContain('Worker build-box, docker, 1 at a time');
     expect(result.stderr).not.toContain('sandbox hours');
+    expect(result.stderr).toContain('your own sign-in on build-box');
+    expect(result.stderr.split('Setups')[1]).not.toContain('through');
     expect(requests[1]?.body).toMatchObject({ worker: 'build-box' });
 });
 test('accepted start retries with the same idempotency key', async () => {

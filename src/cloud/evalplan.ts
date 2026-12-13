@@ -53,6 +53,11 @@ export class CloudEvalPlanning {
                 : [
                       `  At most ${plan.sandbox_hours.toFixed(1)} sandbox hours, if every session runs to its time limit`,
                   ]),
+            ...(plan.worker
+                ? [
+                      `  Agents use your own sign-in on ${plan.worker.slug} when there is one, else the organization's keys`,
+                  ]
+                : []),
             '',
             'Setups',
             ...plan.setups.flatMap((setup) => {
@@ -70,7 +75,7 @@ export class CloudEvalPlanning {
                             : setup.reference;
                 return [
                     `  ${setup.name.padEnd(width)}${source}${swaps.length ? ` with ${swaps.join('; ')}` : ''}${setup.name === plan.baseline ? ' (baseline)' : ''}`,
-                    `  ${''.padEnd(width)}${setup.runner}, ${setup.model} through ${setup.route.provider}`,
+                    `  ${''.padEnd(width)}${setup.runner}, ${setup.model}${plan.worker ? '' : ` through ${setup.route.provider}`}`,
                 ];
             }),
             ...(plan.comparison_reason ? ['', plan.comparison_reason] : []),
