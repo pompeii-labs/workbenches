@@ -3,7 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
 
-test('the CLI calibrates finished examples, runs measurements and honors the calibration cap', async () => {
+/** A Workbench with one judged case, and the file its fake runner notes each session in. */
+async function judged() {
     const cli = await CliFixture.create();
     const evals = join(cli.packageDirectory, 'evals');
     await rm(evals, { recursive: true, force: true });
@@ -58,17 +59,32 @@ input.on('close', () => process.exit(0));
 `,
         { mode: 0o700 }
     );
+    const sessions = async () =>
+        (await readFile(marker, 'utf8')).trim().split('\n').length;
+    return { cli, sessions };
+}
+
+test('the CLI calibrates finished examples', async () => {
+    const { cli, sessions } = await judged();
     const result = await cli.run(['eval', 'example', '--calibrate', '--yes', '--json']);
     expect(result.code).toBe(0);
     expect(result.stderr).toContain('Calibration: 3 judge sessions');
     expect(result.stdout).not.toContain('needs the judge');
     expect(result.stdout).toContain('"passed":true');
     expect(result.stdout).toContain('"instructionsVersion":"1"');
-    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(3);
+    expect(await sessions()).toBe(3);
+});
+
+test('the CLI calibrates before it runs measurements', async () => {
+    const { cli, sessions } = await judged();
     const normal = await cli.run(['eval', 'example', '--yes']);
     expect(normal.code).toBe(0);
     expect(normal.stdout).toContain('Score');
-    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(9);
+    expect(await sessions()).toBe(6);
+});
+
+test('the CLI honors the calibration cap', async () => {
+    const { cli, sessions } = await judged();
     const capped = await cli.run([
         'eval',
         'example',
@@ -81,5 +97,5 @@ input.on('close', () => process.exit(0));
     expect(capped.code).toBe(1);
     expect(capped.stdout).toContain('cost cap or unknown cost');
     expect(capped.stdout).toContain('"passed":false');
-    expect((await readFile(marker, 'utf8')).trim().split('\n')).toHaveLength(10);
+    expect(await sessions()).toBe(1);
 });
