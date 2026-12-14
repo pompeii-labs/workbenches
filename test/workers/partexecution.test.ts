@@ -36,7 +36,7 @@ for (const kind of ['agent', 'judge'] as const) {
                 const result = await host.execution.run(
                     part,
                     'Work',
-                    0.005,
+                    ending === 'timeout' ? 0.005 : 1,
                     controller.signal
                 );
                 expect(result).toMatchObject({ ended: ending });
