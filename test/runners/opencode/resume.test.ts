@@ -318,6 +318,44 @@ describe('OpenCode turn resume', () => {
         await session.close();
     });
 
+    test('an answer OpenCode never took does not hold up the requests behind it', async () => {
+        const server = new FakeOpenCodeServer();
+        const host = new RecordingHost();
+        const session = await start(server, host);
+        const waiting = ['perm_first', 'perm_second'].map((id) => ({
+            id,
+            sessionID: 'ses_native_1',
+            permission: 'external_directory',
+            patterns: ['/outside/*'],
+            always: [],
+        }));
+        server.onPrompt = () => {
+            server.emit('session.status', { status: { type: 'busy' } });
+            for (const request of waiting) server.emit('permission.asked', request);
+        };
+        // OpenCode freezes with the first answer on its way.
+        server.permissionReplyGate = new Promise(() => {});
+        const turn = session.prompt('work').catch((error: Error) => error);
+        for (let tries = 0; tries < 200 && !server.permissionReplies.length; tries++) {
+            await Bun.sleep(1);
+        }
+        expect(host.permissions).toEqual(['perm_first']);
+        server.pendingPermissions = waiting;
+        server.transcript = [
+            { info: { id: server.currentInputMessageId(), role: 'user' }, parts: [] },
+        ];
+        server.failEventStream();
+        expect(String(await turn)).toContain('OpenCode event stream failed');
+
+        server.permissionReplyGate = undefined;
+        server.onPermissionReply = () => {
+            if (server.permissionReplies.length === 3) server.completeTurn('done');
+        };
+        await session.resumeTurn();
+        expect(host.permissions).toEqual(['perm_first', 'perm_first', 'perm_second']);
+        await session.close();
+    });
+
     test('a fresh session replays the whole turn', async () => {
         const server = new FakeOpenCodeServer();
         server.transcript = finishedTranscript('msg_input_1');
