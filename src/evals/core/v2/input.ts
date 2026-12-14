@@ -7,7 +7,7 @@ export class EvalV2Input {
     constructor(
         readonly files: EvalFiles,
         readonly root: string,
-        private readonly parseYaml: (text: string) => unknown
+        readonly parseYaml: (text: string) => unknown
     ) {}
 
     fail(

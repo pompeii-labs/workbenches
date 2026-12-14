@@ -222,7 +222,7 @@ export class EvalV2Setups {
     private async packageSkills(directory: string): Promise<string[]> {
         const path = join(directory, 'workbench.yml');
         const source = await this.input.yaml(path);
-        const parser = new WorkbenchManifestParser();
+        const parser = new WorkbenchManifestParser(this.input.parseYaml);
         const invalid = (error: unknown) =>
             this.input.fail(
                 path,

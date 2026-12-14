@@ -61,8 +61,8 @@ const runners = RunnerRegistry.standard();
 export const firstRunner = runners.list()[1]?.name ?? '';
 export const secondRunner = runners.list()[0]?.name ?? '';
 export const thirdRunner = runners.list()[2]?.name ?? '';
-export function load(files: PackageFiles) {
-    return new EvalV2Format(files, YAML.parse, runners).load('package');
+export function load(files: PackageFiles, parse = YAML.parse) {
+    return new EvalV2Format(files, parse, runners).load('package');
 }
 export function read(files: PackageFiles) {
     return new EvalReader(files, YAML.parse, runners).load('package');

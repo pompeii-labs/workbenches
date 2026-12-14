@@ -264,6 +264,12 @@ test('all four Workbench swaps, empty skills, patches, image and semantic versio
         workbench: 'self',
         skills: ['local'],
     });
+    const parsed: string[] = [];
+    await load(files, (text) => {
+        parsed.push(text);
+        return YAML.parse(text);
+    });
+    expect(parsed).toContain('name: local\ndescription: Example');
 });
 
 const invalidConfigs: Array<[unknown, string, string?]> = [
