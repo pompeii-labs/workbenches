@@ -55,14 +55,30 @@ export class TransferRules {
         }
     }
 
+    /**
+     * The `pyvenv.cfg` that must sit next to this link for it to be a virtual
+     * environment's Python, which always points at the machine's own one.
+     */
+    static environmentFile(path: string, link: string): string | undefined {
+        const match = /^(.+\/)?bin\/python[\d.]*$/.exec(path);
+        return match && isAbsolute(link) ? `${match[1] ?? ''}pyvenv.cfg` : undefined;
+    }
+
+    /** Whether the link is absolute or climbs out of its root. */
+    leaves({ parent, link, root }: SymlinkCheck): boolean {
+        return (
+            isAbsolute(link) || !!(root && !this.contains(root, resolve(parent, link)))
+        );
+    }
+
     validateSymlink(check: SymlinkCheck): void {
-        const { parent, link, displayPath, root } = check;
+        const { link, displayPath } = check;
         if (isAbsolute(link)) {
             throw new Error(
                 `Absolute symlink is not allowed in ${this.provider} transfer: ${displayPath}`
             );
         }
-        if (root && !this.contains(root, resolve(parent, link))) {
+        if (this.leaves(check)) {
             throw new Error(
                 `Escaping symlink is not allowed in ${this.provider} transfer: ${displayPath}`
             );

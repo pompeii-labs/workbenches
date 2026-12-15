@@ -184,30 +184,29 @@ wb upgrade
 
 ### Evaluate a Workbench
 
-Evals run on the author's own machine, locally or in Docker. `--runtime local|docker` selects a manifest-declared runtime; otherwise the first declared `local` or `docker` runtime is selected in manifest order. An undeclared selection gets the existing unknown-runtime error. Explicit E2B or Daytona selections, and packages without a supported runtime, fail with `EVAL_RUNTIME_UNSUPPORTED` before preparation, image pulls, agent calls, or judge calls.
-
-`wb eval <alias>` measures packaged cases using `evals/eval.yml` (`spec: 1`). It defaults to three trials per case and arm, comparing the Workbench with its own plain model. The plan shows total agent runs and requires confirmation; automation supplies `--yes`. `--json` emits one final JSON document with the plan on stderr. Results are pinned and saved under an eval id in the Workbench data directory.
-
-`wb eval init [package]` creates `evals/eval.yml` and an executable example check with a passing reference and an empty failing start. Use a local package directory or `.#name`; omitted input defaults to `.` like `wb validate`. Saved aliases and remote sources are refused. `init` takes precedence over a saved alias named `init`. Existing `evals/` is refused with `EVAL_INIT_EXISTS` and nothing written. The output lists created paths and commands to edit the example and calibrate a saved alias.
-
-`--env-file <path>` loads declared and provider environment bindings from a dotenv file; repeatable `--env NAME=value` overrides those bindings, taking precedence over the file and inherited environment. These invocation-only values apply to all arms, every trial, and judge route resolution, never to checks or reports.
-
 ```sh
 wb eval init .#core
-wb eval project-core --yes
-wb eval project-core --case add-greeting --case fix-total --trials 3 --parallel 2 --max-cost 5 --json --yes
-wb eval project-core --vs deepseek/deepseek-v4-pro --vs qwen/qwen3.8 --yes
+wb eval project-core --dry-run
 wb eval project-core --calibrate --yes
-wb eval project-core --runtime docker --yes
+wb eval project-core --max-cost 10 --yes
+wb eval project-core --case add-greeting --setup next --trials 3 --parallel 2 --json --yes
+wb eval example/core@1.0.0 --cloud --max-cost 10 --yes
+wb eval example/core@1.0.0 --cloud --worker build-box --max-cost 10 --yes
+wb eval show [id] [--case <name>] [--setup <name>] [--failures] [--json]
+wb eval show --cloud [--json]
+wb eval open <id> --case <name> --setup <name> [--trial <n>] [--to <folder>]
+wb eval rm <id> --yes
+wb eval rm --older-than 30d --yes
+wb eval cancel <wbe_id>
 ```
 
-`--case` and `--vs provider/model` are repeatable. `--vs` replaces configured comparison models; `--no-compare` disables plain arms and conflicts with `--vs`. The Workbench always runs. `--trials`, `--parallel`, `--max-cost`, `--runtime`, and `--split train|holdout|all` override `eval.yml` run settings. Defaults are 3 trials, parallelism 1, no cap, first declared local/Docker runtime, and all splits. The cap stops new trials once recorded cost reaches it; active trials may overshoot. Calibration checks references and fixtures without agent calls; rubric cases still call the judge. See [EVALS.md](../EVALS.md).
+`init`, `show`, `open`, `rm` and `cancel` are commands even when a saved Workbench has that name. To evaluate such an alias, add a run option such as `--dry-run`, `--trials` or `--yes`.
 
-Each captured trial gets a color-free human transcript under the result directory's `transcripts/<case>/`, including recovery turns. Trial records include its relative `transcript` path, and Failures rows show the first failing trial's transcript. Infrastructure retries keep separate files. Judge calls are excluded. See [result layout](../EVALS.md#results-and-statistics).
+Evals run locally or in Docker, on the first of these the package declares. Other runtimes fail with `EVAL_RUNTIME_UNSUPPORTED` before anything is spent. `--cloud` runs a pushed version on workbenches.dev instead. It refuses local paths, aliases, `--runtime`, `--env`, `--env-file` and `--calibrate`. `--worker` runs it on one of your organization's machines. Ctrl-C then stops watching, not the eval. `show --cloud` lists the newest cloud evals. `show`, `open` and `rm` take local and cloud IDs, `cancel` only cloud ones.
 
-Per-arm pass rates use 95% Wilson intervals. Each model comparison pairs case pass rates and uses a two-sided sign-flip permutation test, exact up to 20 differing cases and seeded Monte Carlo above that. Multiple p-values use Holm adjustment. Significance requires adjusted p below 0.05. The minimum differing case count is derived from the attainable p-value, six for one comparison. Reports show failures and notes for every arm. Calibration's plan lists checks, judge calls, and cap without agent trials.
+Without a terminal, or with `--json`, starting requires `--yes`. `--json` writes one document to stdout and everything else to stderr. Evals with `spec: 1` were removed in 1.13.0 and are refused.
 
-Measurement exits 1 for unrecovered infrastructure failures, not a before-work failure whose retry graded the same case, arm, model, and trial number. Failed work and cap-stopped partial measurements otherwise exit 0. Calibration exits 0 only when every selected case passes; failed or cap-blocked calibration exits 1. Planning/execution errors and declining the plan exit 1, missing authentication/runtime credentials can exit 3, and SIGINT exits 130. See [eval execution](../EVALS.md#calibration-and-exit-codes).
+Measuring exits 0 whatever it finds, 1 when an attempt stayed broken or the eval was refused, and 130 after a cancel. `--calibrate` exits 1 when a case isn't proven. See [EVALS.md](../EVALS.md).
 
 ### Run a task
 
@@ -636,7 +635,7 @@ wb wait wb_... --run --after 42 --timeout 120 --json
 
 `wait` prints one snapshot with state, sequence, final response and usage, outcome ID, and pending permission/question/authentication requests. It returns the first completed turn after the cursor, even if queued work starts immediately. `turn_completed` means that turn replied, not that execution or runtime cleanup finished. Repeat with `--after` set to the returned `sequence` to observe the next boundary or final `completed` result. Without a cursor, observation starts at the beginning of that run. See [Exit codes](#exit-codes). A timeout or interrupted wait never cancels the run. Waiting does not attach a controlling client, start authentication, or keep a runtime alive.
 
-`answer` resolves only a currently reported request ID. `allow` grants a permission once; `deny` rejects it. Multiple questions accept JSON string arrays, such as `[["First option"],["Second option"]]`. Use `--response-file`, `--stdin`, or `--reject` when appropriate. Authentication requests expose the runner's URL and instructions, never a credential-submission channel. `ps --json` includes `state`, `needs_input`, and pending requests. Native runner capabilities still apply: these commands do not invent permissions or questions for a harness that does not support them.
+`answer` resolves only a currently reported request ID. `allow` grants a permission once; `deny` rejects it. Multiple questions accept JSON string arrays, such as `[["First option"],["Second option"]]`. Use `--response-file`, `--stdin`, or `--reject` when appropriate. Authentication requests expose the runner's URL and instructions, never a credential-submission channel. `ps --json` includes `state`, `needs_input`, and pending requests; local results also include `usage_total`, preserving any `cost_unknown: true` marker. Native runner capabilities still apply: these commands do not invent permissions or questions for a harness that does not support them.
 
 Run and session data is never removed by `wb clean` until `--apply` is passed. The default policy selects terminal, non-resumable sessions and obsolete run history older than 30 days. Active runs are never eligible. Native resumable context and its latest run are protected unless `--include-sessions` is also passed. Repository sessions also retain all earlier attempt outcomes needed for cumulative delivery until the session is removed. To explicitly clear all terminal history, including resumable context, use `wb clean --older-than 0s --include-sessions --apply`. `--json` returns the same preview or result as a machine-readable report, including byte counts and protected resources.
 
@@ -839,7 +838,7 @@ These are the exact fields of the stable `--json` results. Additive fields may a
 - `outcome_id`, `error`, `interrupted`, `repository`, and `delivery` are present only when they apply.
 - `state` is one of `starting`, `running`, `idle`, `turn_completed`, `completed`, `failed`, `cancelled`, `needs_input`, or `timeout`.
 - Each `pending_requests` entry is `{id, kind, sequence, details}`, where `kind` is `permission`, `question`, or `authentication`.
-- `usage` is the delta since `--after` (0 by default) and `usage_total` is the run total. Both carry a `kind` of `delta` or `total`, and the token counts and `cost_usd` the runner reported.
+- `usage` is the delta since `--after` (0 by default) and `usage_total` is the run total. Both carry a `kind` of `delta` or `total`, and the token counts and `cost_usd` the runner reported. Optional `cost_unknown: true` marks unread charges in that interval or total; a numeric cost alongside it is a lower bound.
 
 **`wb send --json` and `wb answer --json`** print `{session_id, run_id, input_id, after_sequence, receipt?}` on success. `receipt` is `{version: 1, id, kind, outcome, resolved_at, disposition?, error?}`. A failure prints `{error: {code, message}}`, or `{receipt, error}` when the run rejected the input.
 

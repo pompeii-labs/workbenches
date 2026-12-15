@@ -95,7 +95,7 @@ class FinalEventRenderer implements EventRenderer {
 class HumanEventRenderer implements EventRenderer {
     private readonly colors: Colors;
     private readonly markdown: TerminalMarkdownStream;
-    private readonly usage: Record<string, number> = {};
+    private readonly usage: Record<string, number | true> = {};
     private inAnswer = false;
     private workspace = '';
     private deliveryFailed = false;
@@ -221,8 +221,10 @@ class HumanEventRenderer implements EventRenderer {
         if (event.type === 'usage.updated') {
             for (const [key, value] of Object.entries(record(event.data) ?? {})) {
                 if (typeof value === 'number') {
-                    this.usage[key] = (this.usage[key] ?? 0) + value;
+                    this.usage[key] = Number(this.usage[key] ?? 0) + value;
                 }
+                if (key === 'cost_unknown' && value === true)
+                    this.usage.cost_unknown = true;
             }
             return;
         }
@@ -420,14 +422,20 @@ function styledToolLabel(data: unknown, workspace: string, colors: Colors): stri
 
 function summaryLabel(
     duration: string | undefined,
-    usage: Record<string, number>,
+    usage: Record<string, number | true>,
     colors: Colors
 ): string {
     const tokens = usage.total_tokens;
     const cost = usage.cost_usd;
     const details: string[] = duration ? [duration] : [];
     if (typeof tokens === 'number') details.push(`${tokens.toLocaleString()} tokens`);
-    if (typeof cost === 'number') details.push(`$${cost.toFixed(4)}`);
+    if (usage.cost_unknown)
+        details.push(
+            typeof cost === 'number' && cost > 0
+                ? `at least $${cost.toFixed(4)}`
+                : 'cost unknown'
+        );
+    else if (typeof cost === 'number') details.push(`$${cost.toFixed(4)}`);
     return details.length ? colors.dim(` · ${details.join(' · ')}`) : '';
 }
 

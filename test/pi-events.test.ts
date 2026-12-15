@@ -3,6 +3,28 @@ import { describe, expect, test } from 'bun:test';
 import { PiEventAdapter } from '../src/runners/pi/events.js';
 
 describe('Pi JSON event normalization', () => {
+    test('missing native message cost is unknown, but a reported zero stays zero', () => {
+        for (const cost of [undefined, { total: 0 }]) {
+            const adapter = new PiEventAdapter();
+            expect(
+                adapter.consume({
+                    type: 'message_end',
+                    message: { role: 'assistant', usage: { input: 1, cost } },
+                }).events
+            ).toEqual([
+                {
+                    type: 'usage.updated',
+                    data: {
+                        kind: 'delta',
+                        input_tokens: 1,
+                        ...(cost === undefined
+                            ? { cost_unknown: true }
+                            : { cost_usd: 0 }),
+                    },
+                },
+            ]);
+        }
+    });
     test('reports every provider spelling of the output limit as length', () => {
         for (const stopReason of ['length', 'max_tokens']) {
             const adapter = new PiEventAdapter();

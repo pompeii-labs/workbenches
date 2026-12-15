@@ -1,0 +1,285 @@
+{
+    "version": "2.2.2",
+    "source": "packages/schema/src/session-event.ts: Tool, Compaction; packages/schema/src/tool.ts: Content",
+    "events": [
+        {
+            "type": "session.inbox.delivered",
+            "created": 90,
+            "data": { "sessionID": "ses_root", "inboxID": "msg_input" }
+        },
+        {
+            "type": "session.step.started",
+            "created": 95,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "model": { "providerID": "test", "modelID": "test" }
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 100,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "shell",
+                "name": "shell"
+            }
+        },
+        {
+            "type": "session.tool.input.delta",
+            "created": 101,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "shell",
+                "delta": "{\"command\":\"printf planted-"
+            }
+        },
+        {
+            "type": "session.tool.input.delta",
+            "created": 102,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "shell",
+                "delta": "secret-value\"}"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 103,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "shell",
+                "input": { "command": "printf planted-secret-value" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 104,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "read",
+                "name": "read"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 105,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "read",
+                "input": { "path": "example.txt" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.success",
+            "created": 110,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "read",
+                "content": [
+                    { "type": "text", "text": "file content: planted-secret-value" }
+                ],
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.success",
+            "created": 120,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "shell",
+                "content": [{ "type": "text", "text": "planted-secret-value" }],
+                "metadata": { "exit": 0, "truncated": true },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 121,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "denied",
+                "name": "shell"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 122,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "denied",
+                "input": { "command": "exit 1" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.failed",
+            "created": 130,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_1",
+                "id": "denied",
+                "error": { "type": "permission", "message": "Permission rejected" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.step.started",
+            "created": 131,
+            "data": {
+                "sessionID": "ses_child",
+                "assistantMessageID": "msg_child",
+                "model": { "providerID": "test", "modelID": "test" }
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 132,
+            "data": {
+                "sessionID": "ses_child",
+                "assistantMessageID": "msg_child",
+                "id": "mcp",
+                "name": "mcp__files__read"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 133,
+            "data": {
+                "sessionID": "ses_child",
+                "assistantMessageID": "msg_child",
+                "id": "mcp",
+                "input": { "path": "example.txt" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.success",
+            "created": 140,
+            "data": {
+                "sessionID": "ses_child",
+                "assistantMessageID": "msg_child",
+                "id": "mcp",
+                "content": [{ "type": "text", "text": "child file content" }],
+                "executed": true
+            }
+        },
+        {
+            "type": "session.compaction.started",
+            "created": 141,
+            "data": { "sessionID": "ses_root", "reason": "auto" }
+        },
+        {
+            "type": "session.step.started",
+            "created": 142,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "model": { "providerID": "test", "modelID": "test" }
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 143,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "edit",
+                "name": "edit"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 144,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "edit",
+                "input": { "path": "example.txt", "oldText": "old", "newText": "new" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.success",
+            "created": 150,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "edit",
+                "content": [{ "type": "text", "text": "edited" }],
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 151,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "failure",
+                "name": "read"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 152,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "failure",
+                "input": { "path": "missing.txt" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.failed",
+            "created": 155,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "failure",
+                "error": { "type": "unknown", "message": "File not found" },
+                "content": [{ "type": "text", "text": "partial output" }],
+                "executed": true
+            }
+        },
+        {
+            "type": "session.tool.input.started",
+            "created": 160,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "unfinished",
+                "name": "shell"
+            }
+        },
+        {
+            "type": "session.tool.called",
+            "created": 161,
+            "data": {
+                "sessionID": "ses_root",
+                "assistantMessageID": "msg_2",
+                "id": "unfinished",
+                "input": { "command": "sleep 60" },
+                "executed": true
+            }
+        },
+        {
+            "type": "session.execution.interrupted",
+            "created": 162,
+            "data": { "sessionID": "ses_root" }
+        }
+    ]
+}

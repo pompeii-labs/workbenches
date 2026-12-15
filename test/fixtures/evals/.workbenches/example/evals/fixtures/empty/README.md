@@ -1,1 +1,0 @@
-An empty starting project.

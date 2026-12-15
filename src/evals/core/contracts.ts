@@ -1,42 +1,64 @@
-export type EvalSplit = 'train' | 'holdout';
-export type EvalArm = 'workbench' | 'plain';
-
-export interface JudgeCriterion {
-    id: string;
-    weight: number;
-    description: string;
+export interface EvalRunners {
+    find(name: string): unknown;
 }
 
-export interface EvalRubric {
-    criteria: JudgeCriterion[];
-    body: string;
+export interface EvalWorkbench {
+    workbench: string;
+    model?: string;
+    instructions?: string;
+    skills?: string[];
+    runner_config?: string;
 }
 
-export interface EvalCase {
+export interface EvalMember extends EvalWorkbench {
     name: string;
-    split: EvalSplit;
-    directory: string;
-    prompt: string;
-    check: string;
-    checkFiles?: string[];
-    fixture?: string;
-    reference?: string;
-    timeoutMinutes: number;
-    rubric?: EvalRubric;
-    compare?: { image: string };
 }
+
+export type EvalSetup = (
+    | EvalWorkbench
+    | { runner: string; model: string; runner_config?: string; image?: string }
+) & { team?: EvalMember[] };
+
+export type EvalCheck = (
+    | { run: string; id?: string }
+    | { judge: string; id: string }
+) & { optional: boolean };
+
+export type EvalCaseWorkspace =
+    | { fixture: string }
+    | { repository: string; commit: string };
+
+export type EvalAnswer = { commit: string } | { patch: string };
+
+export interface EvalStep {
+    prompt: string;
+    checks: EvalCheck[];
+    timeoutMinutes: number;
+}
+
+export type EvalCase = {
+    name: string;
+    directory: string;
+    workspace?: EvalCaseWorkspace;
+    timeoutMinutes: number;
+} & (
+    | {
+          prompt: string;
+          checks: EvalCheck[];
+          solution?: EvalAnswer;
+          mistake?: EvalAnswer;
+      }
+    | { steps: EvalStep[] }
+);
 
 export interface EvalDefinition {
-    spec: 1;
+    spec: 2;
     directory: string;
-    judge?: { model: string };
-    run?: {
-        trials?: number;
-        parallel?: number;
-        max_cost?: number;
-        runtime?: 'local' | 'docker';
-        split?: EvalSplit | 'all';
-    };
-    compare?: false | { models?: string[]; image?: string };
+    setups?: Record<string, EvalSetup>;
+    baseline?: string;
+    trials: number;
+    parallel: number;
+    max_cost?: number;
+    judge?: { model: string; runner?: string; image?: string };
     cases: EvalCase[];
 }

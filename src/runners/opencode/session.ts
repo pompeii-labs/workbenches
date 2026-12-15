@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { RuntimeCredentialFiles } from '../../runtimes/contracts.js';
 import type { RunnerContext } from '../context/files.js';
 import { runtimeContext } from '../context/runtime.js';
+import { ToolRecords } from '../records.js';
 import type {
     RunnerInput,
     RunnerInputDelivery,
@@ -19,11 +20,16 @@ import { openCodeParts } from './input.js';
 import { buildOpenCodeServerInvocation } from './invocation.js';
 import { record, string } from './json.js';
 import { OpenCodeMcpStartup } from './mcp.js';
+import { OpenCodeModelList } from './modellist.js';
 import { type OpenCodeProgress, TurnProgress } from './progress.js';
 import { TurnRecovery } from './recovery.js';
 import { OpenCodeInputRequests } from './requests.js';
 import { OpenCodeEventRouter } from './router.js';
-import type { OpenCodeFetch, OpenCodeServerLauncher } from './server.js';
+import type {
+    OpenCodeFetch,
+    OpenCodeServerBinding,
+    OpenCodeServerLauncher,
+} from './server.js';
 import { OpenCodeServer } from './server.js';
 import { OpenCodeSessionState } from './state.js';
 import { withTimeout } from './timing.js';
@@ -56,10 +62,16 @@ export class OpenCodeServerSession implements RunnerSession {
     private readonly recovery: TurnRecovery;
     private readonly watchdog: StreamWatchdog;
     private credentials: OpenCodeV2Credentials | undefined;
+    private readonly records: ToolRecords | undefined;
 
     constructor(options: OpenCodeServerSessionOptions) {
         this.options = options;
-        this.emitted = new TurnProgress(options.host);
+        this.records = ToolRecords.create(options.host);
+        this.records?.addEnvironment(
+            options.environment,
+            options.workbench.manifest.env
+        );
+        this.emitted = new TurnProgress(options.host, this.records);
         // Put refreshed attempt facts beside the first resumed user input.
         this.runtimeReminder =
             options.context && options.session?.nativeSessionId
@@ -75,8 +87,13 @@ export class OpenCodeServerSession implements RunnerSession {
             fetch: options.fetch,
             password: options.password,
             startupTimeoutMs: options.startupTimeoutMs,
+            toolDiagnostics: Boolean(this.records),
         });
-        const children = new OpenCodeChildren(this.server, () => this.state.sessionId);
+        const children = new OpenCodeChildren(
+            this.server,
+            () => this.state.sessionId,
+            this.records
+        );
         this.router = new OpenCodeEventRouter(
             this.server,
             options.host,
@@ -107,25 +124,37 @@ export class OpenCodeServerSession implements RunnerSession {
     }
 
     async start(): Promise<void> {
-        await this.server.start(
-            (password, binding) =>
-                buildOpenCodeServerInvocation(
-                    this.options.workbench,
-                    password,
-                    this.options.environment,
-                    this.options.configDirectory,
-                    this.options.workspaceDirectory,
-                    this.options.configuration.model,
-                    this.options.nativeConfigFile,
-                    this.options.session
-                        ? join(this.options.session.directory, 'opencode.sqlite')
-                        : undefined,
-                    binding,
-                    this.options.context,
-                    this.options.nativeDatabase ?? true
-                ),
-            (error) => this.state.fail(error)
-        );
+        const credentials = this.options.credentials;
+        if (credentials)
+            await this.records?.loadSecrets(() =>
+                credentials.read('opencode/auth.json')
+            );
+        const invocation = (password: string, binding: OpenCodeServerBinding) => {
+            this.records?.addSecrets(password);
+            return buildOpenCodeServerInvocation(
+                this.options.workbench,
+                password,
+                this.options.environment,
+                this.options.configDirectory,
+                this.options.workspaceDirectory,
+                this.options.configuration.model,
+                this.options.nativeConfigFile,
+                this.options.session
+                    ? join(this.options.session.directory, 'opencode.sqlite')
+                    : undefined,
+                binding,
+                this.options.context,
+                this.options.nativeDatabase ?? true
+            );
+        };
+        const onFailure = (error: Error) => this.state.fail(error);
+        await this.server.start(invocation, onFailure);
+        if (!this.server.isV2 && !this.options.progress && (await this.lacksModel()))
+            await this.server.restart(
+                (...server) => OpenCodeModelList.refreshed(invocation(...server)),
+                onFailure,
+                this.options.startupTimeoutMs + OpenCodeModelList.downloadMs
+            );
 
         if (!this.server.isV2 && this.options.globalConfiguration) {
             const directory = await this.options.globalConfiguration();
@@ -169,6 +198,15 @@ export class OpenCodeServerSession implements RunnerSession {
             this.options.startupTimeoutMs
         );
         if (this.server.isV2) await new OpenCodeMcpStartup(this.server).wait();
+    }
+
+    private async lacksModel(): Promise<boolean> {
+        const { providerID, modelID } = parseModel(this.options.configuration.model);
+        if (!modelID) return false;
+        return new OpenCodeModelList(this.server, this.options.startupTimeoutMs).lacks(
+            providerID,
+            modelID
+        );
     }
 
     private async openNativeSession(): Promise<void> {

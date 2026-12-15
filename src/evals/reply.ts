@@ -20,6 +20,7 @@ type ReportedUsage = Record<(typeof SOURCES)[number][1], number>;
  */
 export interface EvalUsage {
     cost: number | null;
+    cost_unknown?: true;
     input: number;
     cache_read: number;
     cache_write: number;
@@ -44,6 +45,7 @@ export class EvalReply {
     private turnUsage = empty();
     private readonly reported = empty();
     private costReported = false;
+    private costUnknown = false;
     failed = false;
     subscription = false;
     route: { model: string; provider: string; method: string } | undefined;
@@ -74,6 +76,7 @@ export class EvalReply {
             this.text.set(id, (this.text.get(id) ?? '') + data.text);
         }
         if (event.type !== 'usage.updated') return;
+        if (data.cost_unknown === true) this.costUnknown = true;
         for (const [source, target] of SOURCES) {
             const value = data[source];
             if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
@@ -94,9 +97,10 @@ export class EvalReply {
         const used = input + reported.output > 0;
         return {
             cost:
-                this.subscription || (used && !this.costReported)
+                this.subscription || this.costUnknown || (used && !this.costReported)
                     ? null
                     : reported.cost,
+            ...(!this.subscription && this.costUnknown ? { cost_unknown: true } : {}),
             input,
             cache_read: reported.cache_read,
             cache_write: reported.cache_write,

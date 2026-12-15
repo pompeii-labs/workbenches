@@ -1,3 +1,4 @@
+import type { RuntimeCredentialFiles } from '../../runtimes/contracts.js';
 import type {
     RunnerSession,
     RunnerSessionAdapter,
@@ -12,6 +13,7 @@ import { ClaudeCodeSession } from './session.js';
 
 /** What a session needs from staging, routing, and the runtime before it starts. */
 export interface PreparedClaudeCodeSession {
+    credentials?: RuntimeCredentialFiles | undefined;
     paths: ClaudeCodeStagedPaths;
     /** The `--settings` value: a settings file or its JSON text. */
     settings: string;

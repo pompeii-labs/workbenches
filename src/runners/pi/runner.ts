@@ -174,6 +174,7 @@ class PreparedPiRunner implements PreparedRunner {
             {
                 context: this.#staged.context.remap((path) => runtime.pathFor(path)),
                 configDirectory: runtime.pathFor(this.#staged.directory),
+                ...(runtime.credentials ? { credentials: runtime.credentials } : {}),
                 spawn: (command, spawnOptions): SpawnedPi =>
                     new StdinProcess(runtime).open(
                         { command, cwd: spawnOptions.cwd, env: spawnOptions.env },

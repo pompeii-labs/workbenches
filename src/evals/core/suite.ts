@@ -1,253 +1,135 @@
-import type { EvalArm, EvalCase, EvalDefinition } from './contracts.js';
+import { EvalBudget } from './budget.js';
 import { WorkbenchError } from './error.js';
-import { EvalJudgeFailure } from './judgefailure.js';
-import type { EvalCalibrationResult, EvalTrial } from './result.js';
+import type { EvalOrder } from './order.js';
+import type { EvalCharge, EvalResultAttempt } from './resulttypes.js';
 
-export interface EvalTrialHost {
-    trial(
-        entry: EvalCase,
-        arm: EvalArm,
-        trial: number,
-        model?: string
-    ): Promise<EvalTrial>;
-    calibrate(entry: EvalCase): Promise<{
-        referencePassed: boolean;
-        fixturePassed: boolean;
-        referenceJudgeScore?: number;
-        judgeCost?: number | null;
-        judgeInputTokens?: number;
-        judgeOutputTokens?: number;
-    }>;
+export interface EvalAttemptHost {
+    run(
+        slot: ReturnType<EvalOrder['at']>,
+        tries: number,
+        charge: (charge: EvalCharge, call: string) => void,
+        signal?: AbortSignal
+    ): Promise<{ attempt: EvalResultAttempt; beforeWork: boolean }>;
 }
 
-export interface EvalSelection {
-    cases?: string[];
-    split?: 'train' | 'holdout' | 'all';
-    models?: string[];
-    trials?: number;
-    parallel?: number;
-    maxCost?: number;
+export interface EvalSuiteStore {
+    save(
+        attempts: EvalResultAttempt[],
+        status: 'running' | 'completed' | 'cancelled' | 'failed',
+        ended: string | null
+    ): Promise<void>;
 }
 
-export interface EvalJob {
-    entry: EvalCase;
-    arm: EvalArm;
-    model?: string;
-    trial: number;
-}
-
-export function selectCases(
-    definition: EvalDefinition,
-    options: EvalSelection
-): EvalCase[] {
-    if (options.split && !['train', 'holdout', 'all'].includes(options.split))
-        throw new WorkbenchError('EVAL_OPTIONS_INVALID', 'Invalid split');
-    if (
-        options.trials !== undefined &&
-        (!Number.isSafeInteger(options.trials) || options.trials < 1)
-    )
-        throw new WorkbenchError(
-            'EVAL_OPTIONS_INVALID',
-            'trials must be a positive integer'
-        );
-    if (
-        options.parallel !== undefined &&
-        (!Number.isSafeInteger(options.parallel) || options.parallel < 1)
-    )
-        throw new WorkbenchError(
-            'EVAL_OPTIONS_INVALID',
-            'parallel must be a positive integer'
-        );
-    if (
-        options.maxCost !== undefined &&
-        (!Number.isFinite(options.maxCost) || options.maxCost < 0)
-    )
-        throw new WorkbenchError(
-            'EVAL_OPTIONS_INVALID',
-            'max-cost must be a nonnegative number'
-        );
-    const cases = definition.cases.filter(
-        (entry) =>
-            (!options.split ||
-                options.split === 'all' ||
-                entry.split === options.split) &&
-            (!options.cases?.length || options.cases.includes(entry.name))
-    );
-    for (const name of options.cases ?? [])
-        if (!cases.some((entry) => entry.name === name))
-            throw new WorkbenchError('EVAL_CASE_UNKNOWN', `No selected case: ${name}`);
-    if (!cases.length)
-        throw new WorkbenchError('EVAL_CASES_EMPTY', 'No cases selected');
-    if (
-        !Number.isSafeInteger(
-            cases.length * (options.trials ?? 3) * (1 + (options.models?.length ?? 1))
-        )
-    )
-        throw new WorkbenchError('EVAL_OPTIONS_INVALID', 'Trial count is too large');
-    return cases;
-}
-
-/** Computes a slot lazily so a large, capped plan never allocates all its jobs. */
-export function evalJob(
-    cases: EvalCase[],
-    options: EvalSelection,
-    index: number
-): EvalJob {
-    const models = options.models ?? [''];
-    const arms = 1 + models.length;
-    const perCase = arms * (options.trials ?? 3);
-    const entry = cases[Math.floor(index / perCase)];
-    if (!entry)
-        throw new WorkbenchError(
-            'EVAL_SCHEDULE_INVALID',
-            'Trial selection was inconsistent'
-        );
-    const arm = index % arms;
-    const model = models[arm - 1];
-    return {
-        entry,
-        arm: arm === 0 ? 'workbench' : 'plain',
-        ...(model ? { model } : {}),
-        trial: Math.floor((index % perCase) / arms) + 1,
-    };
-}
-
-/** Owns scheduling and the one permitted retry before any agent work. */
+/** Owns scheduling, shared spending and prework recovery without assuming a host. */
 export class EvalSuite {
+    private readonly budget: EvalBudget;
+    private readonly rows = new Map<number, EvalResultAttempt>();
+    private readonly streaks = new Map<string, { reason: string; count: number }>();
+    private next = 0;
+    private writes = Promise.resolve();
+
     constructor(
-        private readonly definition: EvalDefinition,
-        private readonly host: Pick<EvalTrialHost, 'trial' | 'calibrate'>
-    ) {}
-
-    select(options: EvalSelection): EvalCase[] {
-        return selectCases(this.definition, options);
+        private readonly order: EvalOrder,
+        private readonly parallel: number,
+        private readonly host: EvalAttemptHost,
+        private readonly store: EvalSuiteStore,
+        private readonly clock: () => string,
+        maximum?: number
+    ) {
+        if (!Number.isSafeInteger(parallel) || parallel < 1)
+            throw new WorkbenchError(
+                'EVAL_OPTIONS_INVALID',
+                'Parallel attempts must be a positive integer'
+            );
+        this.budget = new EvalBudget(maximum);
     }
 
-    async run(
-        options: EvalSelection
-    ): Promise<{ trials: EvalTrial[]; capReached: boolean }> {
-        const cases = this.select(options);
-        const jobs =
-            cases.length * (1 + (options.models?.length ?? 1)) * (options.trials ?? 3);
-        const trials: EvalTrial[] = [];
-        let next = 0;
-        let cost = 0;
-        let capReached = false;
-        const worker = async () => {
-            while (next < jobs) {
-                if (options.maxCost !== undefined && cost >= options.maxCost) {
-                    capReached = true;
-                    break;
-                }
-                const job = evalJob(cases, options, next++);
-                const result = await this.host.trial(
-                    job.entry,
-                    job.arm,
-                    job.trial,
-                    job.model
-                );
-                trials.push(result);
-                // The cap can count only the cost runners report.
-                cost += (result.agent_cost ?? 0) + (result.judge_cost ?? 0);
-                if (
-                    result.infra_failure &&
-                    ['runner', 'runtime'].includes(result.infra_failure.phase) &&
-                    result.infra_failure.before_work === true
-                ) {
-                    if (options.maxCost !== undefined && cost >= options.maxCost) {
-                        capReached = true;
-                        continue;
-                    }
-                    const retry = await this.host.trial(
-                        job.entry,
-                        job.arm,
-                        job.trial,
-                        job.model
-                    );
-                    trials.push(retry);
-                    cost += (retry.agent_cost ?? 0) + (retry.judge_cost ?? 0);
-                }
-            }
-        };
-        await Promise.all(
-            Array.from({ length: Math.min(options.parallel ?? 1, jobs) }, worker)
+    async run(signal?: AbortSignal) {
+        await this.save('running');
+        const workers = await Promise.allSettled(
+            Array.from({ length: Math.min(this.parallel, this.order.attempts) }, () =>
+                this.worker(signal)
+            )
         );
-        trials.sort(
-            (left, right) =>
-                left.case.localeCompare(right.case) ||
-                left.arm.localeCompare(right.arm) ||
-                left.model.localeCompare(right.model) ||
-                left.trial - right.trial
-        );
-        return { trials, capReached };
-    }
-
-    async calibrate(options: EvalSelection): Promise<EvalCalibrationResult[]> {
-        const cases = this.select(options);
-        for (const entry of cases)
-            if (!entry.reference)
-                throw new WorkbenchError(
-                    'EVAL_REFERENCE_MISSING',
-                    `${entry.name} has no reference/`
-                );
-        const results: EvalCalibrationResult[] = [];
-        let cost = 0;
-        for (const entry of cases) {
-            try {
-                if (
-                    entry.rubric &&
-                    options.maxCost !== undefined &&
-                    cost >= options.maxCost
+        const failure = workers.find((row) => row.status === 'rejected');
+        const status = signal?.aborted ? 'cancelled' : failure ? 'failed' : 'completed';
+        for (let index = 0; index < this.order.attempts; index++) {
+            if (this.rows.has(index)) continue;
+            this.rows.set(
+                index,
+                this.skipped(
+                    index,
+                    signal?.aborted ? 'Evaluation cancelled' : 'Evaluation interrupted'
                 )
-                    throw new WorkbenchError(
-                        'EVAL_COST_LIMIT',
-                        'Calibration cost cap reached before grading this case'
-                    );
-                const value = await this.host.calibrate(entry);
-                cost += value.judgeCost ?? 0;
-                results.push({
-                    case: entry.name,
-                    passed:
-                        value.referencePassed &&
-                        !value.fixturePassed &&
-                        (!entry.rubric ||
-                            (value.referenceJudgeScore !== undefined &&
-                                value.referenceJudgeScore >= 0.8)),
-                    reference_passed: value.referencePassed,
-                    fixture_passed: value.fixturePassed,
-                    judge_cost: value.judgeCost === undefined ? 0 : value.judgeCost,
-                    judge_tokens: {
-                        input: value.judgeInputTokens ?? 0,
-                        output: value.judgeOutputTokens ?? 0,
-                    },
-                    ...(value.referenceJudgeScore !== undefined
-                        ? { reference_judge_score: value.referenceJudgeScore }
-                        : {}),
-                });
-            } catch (error) {
-                const judge = error instanceof EvalJudgeFailure;
-                const failedCost = judge ? error.cost : 0;
-                cost += failedCost ?? 0;
-                results.push({
-                    case: entry.name,
-                    passed: false,
-                    reference_passed: null,
-                    fixture_passed: null,
-                    judge_cost: failedCost,
-                    judge_tokens: {
-                        input: judge ? error.inputTokens : 0,
-                        output: judge ? error.outputTokens : 0,
-                    },
-                    infra_failure: {
-                        phase: judge ? 'judge' : 'check',
-                        message:
-                            error instanceof WorkbenchError
-                                ? error.message
-                                : 'Calibration infrastructure failed',
-                    },
-                });
-            }
+            );
         }
-        return results;
+        await this.save(status);
+        if (failure?.status === 'rejected') throw failure.reason;
+        return { status, attempts: this.attempts() };
+    }
+
+    private async worker(signal?: AbortSignal): Promise<void> {
+        while (this.next < this.order.attempts && !signal?.aborted) {
+            const index = this.next++;
+            const slot = this.order.at(index);
+            const streak = this.streaks.get(slot.setup);
+            const reason =
+                streak && streak.count >= 3 ? streak.reason : this.budget.reason;
+            if (reason) {
+                this.rows.set(index, this.skipped(index, reason));
+                await this.save('running');
+                continue;
+            }
+            let result: Awaited<ReturnType<EvalAttemptHost['run']>> | undefined;
+            for (let tries = 1; tries <= 2; tries++) {
+                result = await this.host.run(
+                    slot,
+                    tries,
+                    (charge, call) => this.budget.charge(charge, call),
+                    signal
+                );
+                result.attempt.tries = tries;
+                if (!result.beforeWork || tries === 2 || signal?.aborted) break;
+            }
+            if (!result) throw new Error('Attempt returned no result');
+            if (result.beforeWork) {
+                const streak = this.streaks.get(slot.setup);
+                const reason = result.attempt.reason ?? 'Attempt broke before work';
+                this.streaks.set(slot.setup, {
+                    reason,
+                    count: streak?.reason === reason ? streak.count + 1 : 1,
+                });
+            } else this.streaks.delete(slot.setup);
+            this.rows.set(index, result.attempt);
+            await this.save('running');
+        }
+    }
+
+    private skipped(index: number, reason: string): EvalResultAttempt {
+        const slot = this.order.at(index);
+        return {
+            case: slot.entry.name,
+            setup: slot.setup,
+            number: slot.trial,
+            tries: 0,
+            status: 'not_run',
+            reason,
+            steps: [],
+        };
+    }
+
+    private attempts(): EvalResultAttempt[] {
+        return [...this.rows]
+            .sort(([left], [right]) => left - right)
+            .map(([, row]) => row);
+    }
+
+    private save(
+        status: 'running' | 'completed' | 'cancelled' | 'failed'
+    ): Promise<void> {
+        const rows = this.attempts();
+        const ended = status === 'running' ? null : this.clock();
+        this.writes = this.writes.then(() => this.store.save(rows, status, ended));
+        return this.writes;
     }
 }

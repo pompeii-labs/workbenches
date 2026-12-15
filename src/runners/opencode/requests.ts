@@ -21,8 +21,10 @@ interface AlwaysPermission {
  * Answers the permission and question requests a running turn raises. Each is
  * put to the host, and the host's answer is sent back to OpenCode. A request
  * stops waiting when the turn settles, which a closing session does too, and
- * one the host had not answered is withdrawn from it. A
- * permission the host allowed "always" is remembered for the rest of the session.
+ * one the host had not answered is withdrawn from it. An answer on its way to
+ * an OpenCode that stopped responding stops waiting then too, so it holds up no
+ * later request. A permission the host allowed "always" is remembered for the
+ * rest of the session.
  */
 export class OpenCodeInputRequests {
     private readonly always: AlwaysPermission[] = [];
@@ -95,6 +97,12 @@ export class OpenCodeInputRequests {
         if (!answered) await this.host.withdrawRequest?.(id).catch(() => {});
     }
 
+    /** What `work` gives, or undefined when the turn settles before it does. */
+    private during<T>(active: ActiveTurn, work: Promise<T>): Promise<T | undefined> {
+        const settled = () => undefined;
+        return Promise.race([work, active.promise.then(settled, settled)]);
+    }
+
     private async askPermission(
         active: ActiveTurn,
         properties: Record<string, unknown>
@@ -114,29 +122,31 @@ export class OpenCodeInputRequests {
         if (
             isOutboxPermission(action, resources, this.environment.WORKBENCH_OUTPUT_DIR)
         ) {
-            await this.reply(id, 'allow_once');
+            const replied = await this.during(active, this.reply(id, 'allow_once'));
+            if (replied === undefined) await this.abandon(id, true);
             return;
         }
         if (this.isAlwaysAllowed(sessionId, action, resources)) return;
         const always = stringArray(properties.always);
-        const decision = await Promise.race([
+        const decision = await this.during(
+            active,
             this.host.requestPermission({
                 id,
                 action,
                 resources,
                 message: permissionMessage(action, resources),
                 allowAlways: always.length > 0,
-            }),
-            active.promise.then(
-                () => undefined,
-                () => undefined
-            ),
-        ]);
+            })
+        );
         if (!decision || this.stale(active)) {
             await this.abandon(id, decision !== undefined);
             return;
         }
-        const replied = await this.reply(id, decision);
+        const replied = await this.during(active, this.reply(id, decision));
+        if (replied === undefined) {
+            await this.abandon(id, true);
+            return;
+        }
         if (replied && decision === 'allow_always') {
             this.always.push({
                 sessionId,
@@ -159,44 +169,38 @@ export class OpenCodeInputRequests {
             this.stale(active)
         )
             return;
+        const path = `/question/${encodeURIComponent(id)}`;
+        const send = async (reply: Promise<boolean>) => {
+            if ((await this.during(active, reply)) === undefined)
+                await this.abandon(id, true);
+        };
         let questions: RunnerQuestionPrompt[];
         try {
             questions = this.questions.fromNative(properties.questions);
         } catch (error) {
-            await this.server
-                .replyQuestion(`/question/${encodeURIComponent(id)}/reject`)
-                .catch(() => false);
+            await send(this.server.replyQuestion(`${path}/reject`)).catch(() => {});
             throw error;
         }
-        const response = await Promise.race([
-            this.host.requestQuestion({ id, questions }),
-            active.promise.then(
-                () => undefined,
-                () => undefined
-            ),
-        ]);
+        const response = await this.during(
+            active,
+            this.host.requestQuestion({ id, questions })
+        );
         if (!response || this.stale(active)) {
             await this.abandon(id, response !== undefined);
             return;
         }
         if (response.outcome === 'rejected') {
-            await this.server.replyQuestion(
-                `/question/${encodeURIComponent(id)}/reject`
-            );
+            await send(this.server.replyQuestion(`${path}/reject`));
             return;
         }
         let answers: string[][];
         try {
             answers = this.questions.answers(questions, response);
         } catch (error) {
-            await this.server
-                .replyQuestion(`/question/${encodeURIComponent(id)}/reject`)
-                .catch(() => false);
+            await send(this.server.replyQuestion(`${path}/reject`)).catch(() => {});
             throw error;
         }
-        await this.server.replyQuestion(`/question/${encodeURIComponent(id)}/reply`, {
-            answers,
-        });
+        await send(this.server.replyQuestion(`${path}/reply`, { answers }));
     }
 
     private reply(id: string, decision: RunnerPermissionDecision): Promise<boolean> {

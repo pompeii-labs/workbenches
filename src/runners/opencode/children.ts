@@ -1,4 +1,5 @@
 import type { WorkbenchEventDraft } from '../../runs/events.js';
+import type { ToolRecords } from '../records.js';
 import { OpenCodeEventAdapter } from './events.js';
 import { record, string } from './json.js';
 import type { OpenCodeServer } from './server.js';
@@ -9,7 +10,8 @@ export class OpenCodeChildren {
 
     constructor(
         private readonly server: OpenCodeServer,
-        private readonly root: () => string | undefined
+        private readonly root: () => string | undefined,
+        private readonly records?: ToolRecords
     ) {}
 
     async observe(info: Record<string, unknown> | undefined): Promise<void> {
@@ -47,7 +49,8 @@ export class OpenCodeChildren {
     consume(
         type: string,
         properties: Record<string, unknown>,
-        sessionId: string
+        sessionId: string,
+        recordTools = true
     ): WorkbenchEventDraft[] {
         if (type !== 'message.part.updated') return [];
         const part = record(properties.part);
@@ -56,15 +59,18 @@ export class OpenCodeChildren {
             return [];
         let adapter = this.adapters.get(sessionId);
         if (!adapter) {
-            adapter = new OpenCodeEventAdapter();
+            adapter = new OpenCodeEventAdapter(this.records, sessionId);
             this.adapters.set(sessionId, adapter);
         }
         return adapter
-            .consume({
-                type: partType === 'tool' ? 'tool_use' : 'step_finish',
-                sessionID: sessionId,
-                part,
-            })
+            .consume(
+                {
+                    type: partType === 'tool' ? 'tool_use' : 'step_finish',
+                    sessionID: sessionId,
+                    part,
+                },
+                recordTools
+            )
             .events.filter((draft) => draft.type !== 'turn.completed')
             .map((draft) => {
                 const id = string(draft.data.id);

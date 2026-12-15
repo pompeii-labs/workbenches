@@ -55,6 +55,7 @@ export interface OpenCodeServerOptions {
     fetch: OpenCodeFetch;
     password: () => string;
     startupTimeoutMs: number;
+    toolDiagnostics?: boolean;
     /** Aborted when the server closes. A host or test may keep it to observe the server. */
     abort?: AbortController;
 }
@@ -88,13 +89,14 @@ export class OpenCodeServer {
     private streamActivity = 0;
     private v2 = false;
     private release: string | undefined;
-    private readonly v2Events = new OpenCodeV2Events();
+    private readonly v2Events: OpenCodeV2Events;
     private mcpStatus = Promise.withResolvers<void>();
     private readonly oauthMethods = new Map<string, string[]>();
     private readonly oauthAttempts = new Map<string, string>();
 
     constructor(options: OpenCodeServerOptions) {
         this.options = options;
+        this.v2Events = new OpenCodeV2Events(options.toolDiagnostics);
         this.abort = options.abort ?? new AbortController();
     }
 
@@ -103,7 +105,8 @@ export class OpenCodeServer {
             password: string,
             binding: OpenCodeServerBinding
         ) => RunnerInvocation,
-        onFailure: (error: Error) => void
+        onFailure: (error: Error) => void,
+        startupTimeoutMs = this.options.startupTimeoutMs
     ): Promise<void> {
         const password = this.options.password();
         if (!password) throw new Error('OpenCode server password must not be empty');
@@ -122,9 +125,10 @@ export class OpenCodeServer {
         const timeout = setTimeout(
             () =>
                 ready.reject(new Error('OpenCode server did not become ready in time')),
-            this.options.startupTimeoutMs
+            startupTimeoutMs
         );
         void child.exited.then((code) => {
+            if (this.child !== child) return;
             const error = new Error(
                 new RunnerProcessExit('OpenCode server').message(code)
             );
@@ -159,6 +163,16 @@ export class OpenCodeServer {
         } finally {
             clearTimeout(timeout);
         }
+    }
+
+    /** Stops the server without reporting its end as a failure, then starts another. */
+    async restart(...start: Parameters<OpenCodeServer['start']>): Promise<void> {
+        const previous = this.child;
+        this.child = undefined;
+        this.url = undefined;
+        previous?.kill();
+        await Promise.allSettled([this.stdoutLoop, this.stderrLoop, previous?.exited]);
+        await this.start(...start);
     }
 
     /**

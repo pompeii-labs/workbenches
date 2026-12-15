@@ -1,39 +1,91 @@
-export { EvalAssessment, type EvalAssessmentResult } from './assessment.js';
+export { EvalBudget } from './budget.js';
+export { EvalComparisonTest } from './comparison.js';
 export type {
-    EvalArm,
+    EvalAnswer,
     EvalCase,
+    EvalCaseWorkspace,
+    EvalCheck,
     EvalDefinition,
-    EvalRubric,
-    EvalSplit,
-    JudgeCriterion,
+    EvalMember,
+    EvalRunners,
+    EvalSetup,
+    EvalStep,
+    EvalWorkbench,
 } from './contracts.js';
-export { EvalDiff, type EvalDiffRuntime } from './diff.js';
 export { WorkbenchError } from './error.js';
 export type { EvalBundle, EvalFile, EvalFileDetails, EvalFiles } from './files.js';
 export { EvalFormat } from './format.js';
-export { type EvalVerdict, GradeResult } from './grade.js';
-export { EvalGrader, type EvalGradingRuntime } from './grader.js';
+export { EvalFrozenFiles } from './frozenfiles.js';
+export { EvalGrade } from './grading.js';
+export { EvalHidden } from './hidden.js';
 export {
     EvalJudge,
-    type JudgeConnection,
-    type JudgeInput,
-    type JudgeReply,
-    type JudgeResult,
-    judgePrompt,
+    type EvalJudgeGrade,
+    type EvalJudgeSession,
+    type EvalJudgeSessionResult,
 } from './judge.js';
-export { EvalJudgeFailure } from './judgefailure.js';
-export type { EvalOverrides } from './options.js';
+export { type EvalJudgeAnswer, EvalJudgeAnswers } from './judgeanswers.js';
+export { EvalJudgeInstructions } from './judgeinstructions.js';
+export { EvalJudgePrompt } from './judgeprompt.js';
+export { EvalOrder } from './order.js';
+export { prepareJudge } from './package.js';
+export { type EvalPackage, EvalPackages } from './packages.js';
+export { EvalPlain } from './plain.js';
 export {
-    type EvalDerivedPackage,
-    type EvalPackageOptions,
-    type EvalPackageSource,
-    prepareJudge,
-    preparePlain,
-} from './package.js';
-export { type EvalHostPin, EvalPlan } from './plan.js';
-export { EvalReport, type EvalStatistics } from './report.js';
-export type { EvalCalibrationResult, EvalPin, EvalTrial } from './result.js';
-export { EvalRuntime } from './runtime.js';
-export { EvalSet } from './set.js';
-export { type EvalSelection, EvalSuite, type EvalTrialHost } from './suite.js';
+    type EvalBuiltSetup,
+    type EvalInspection,
+    EvalPlanner,
+    type EvalPlanningHost,
+} from './planner.js';
+export {
+    type EvalFileSet,
+    EvalProof,
+    type EvalProofHost,
+    type EvalProofRow,
+} from './proof.js';
+export { EvalProofText } from './prooftext.js';
+export { EvalReader } from './reader.js';
+export {
+    type EvalRegistry,
+    type EvalRelease,
+    EvalResolution,
+    type EvalResolvedSetup,
+    type EvalSource,
+} from './resolution.js';
+export { EvalResult } from './result.js';
+export type {
+    EvalCharge,
+    EvalComparison,
+    EvalResultAnswer,
+    EvalResultAttempt,
+    EvalResultCase,
+    EvalResultCheck,
+    EvalResultData,
+    EvalResultDocument,
+    EvalResultSetup,
+    EvalResultStep,
+    EvalSetupSummary,
+    EvalSum,
+    EvalSummary,
+} from './resulttypes.js';
+export {
+    type EvalScriptAnswer,
+    type EvalScriptExecution,
+    type EvalScriptGrade,
+    type EvalScriptProblem,
+    EvalScripts,
+} from './scripts.js';
+export { type EvalOverrides, EvalSelection } from './selection.js';
+export {
+    type EvalCommit,
+    type EvalCommits,
+    EvalStarting,
+    type EvalTree,
+} from './starting.js';
+export {
+    type EvalAttemptHost,
+    EvalSuite,
+    type EvalSuiteStore,
+} from './suite.js';
+export { EvalSummaryBuilder } from './summary.js';
 export { EvalWorkspace } from './workspace.js';

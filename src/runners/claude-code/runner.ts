@@ -357,6 +357,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             settings: access.settings,
             additionalDirectories: access.directories,
             routeEnvironment: route.environment,
+            credentials: target.credentials,
             openRouterKey: route.openRouterKey,
             secureStorageDirectory: route.secureStorageDirectory,
             scrubSubprocessEnvironment: this.#scrubs(target),
@@ -408,6 +409,7 @@ export class PreparedClaudeCodeRunner implements PreparedRunner {
             answersPrompts: options.answersPrompts,
             session: options.session,
             maxTurns: this.#staged.maxTurns,
+            streamsReplies: options.route.openRouterKey !== undefined,
             secureStorageDirectory: options.route.secureStorageDirectory,
             scrubSubprocessEnvironment: this.#scrubs(target),
         });

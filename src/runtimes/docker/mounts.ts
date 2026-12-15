@@ -16,7 +16,6 @@ interface DockerMount {
 
 export class DockerMountPlan {
     private readonly mounts: DockerMount[];
-    private readonly stagedFiles = new Set<string>();
 
     constructor(
         private readonly request: RuntimePrepareRequest,
@@ -100,35 +99,6 @@ export class DockerMountPlan {
                 throw new Error('Runtime asset paths must not contain colons');
             }
         }
-    }
-
-    async stageFiles(directory: string): Promise<string> {
-        const details = await stat(directory);
-        if (!details.isDirectory()) throw new Error('Staged files must be a directory');
-        const runtimePath = join(
-            this.pathFor(this.request.workspaceDirectory),
-            '.git',
-            `workbench-grading-${crypto.randomUUID()}`
-        );
-        this.mounts.push({
-            hostPath: resolve(directory),
-            runtimePath,
-            access: 'read-only',
-        });
-        this.stagedFiles.add(runtimePath);
-        try {
-            await this.verify();
-        } catch (error) {
-            await this.releaseFiles(runtimePath);
-            throw error;
-        }
-        return runtimePath;
-    }
-
-    async releaseFiles(directory: string): Promise<void> {
-        if (!this.stagedFiles.delete(directory)) return;
-        const index = this.mounts.findIndex((mount) => mount.runtimePath === directory);
-        if (index >= 0) this.mounts.splice(index, 1);
     }
 
     pathFor(hostPath: string): string {

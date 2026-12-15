@@ -4,7 +4,6 @@ import { YAML } from 'bun';
 import { SavedWorkbenchCatalog } from '../catalog/saved.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { WorkbenchManifestParser } from '../workbench/manifest.js';
-import { declaredRuntimeNames, selectedRuntime } from '../workbench/runtimes.js';
 import { WorkbenchSource } from '../workbench/source.js';
 import { Workbench } from '../workbench/workbench.js';
 import { WorkbenchError } from './core/error.js';
@@ -79,28 +78,14 @@ export class EvalInit {
             )
         );
         const templates = packages.map((workbench) => {
-            const runtime = selectedRuntime(evalRuntime(workbench)).name;
+            evalRuntime(workbench);
             const model = YAML.stringify(workbench.manifest.model.id).trim();
-            const docker = declaredRuntimeNames(workbench.manifest).includes('docker');
             return [
-                'spec: 1',
-                '# Trial settings, overridden by --trials, --parallel, --split, --max-cost, and --runtime.',
-                'run:',
-                '  trials: 3',
-                '  parallel: 1',
-                '  split: all',
-                '  # max_cost: 5',
-                `  # runtime: ${runtime}`,
-                '# Plain comparison models, overridden by --vs or disabled by --no-compare.',
-                'compare:',
-                '  models:',
-                `    - ${model}`,
-                ...(docker
-                    ? [
-                          `  # image: images.workbenches.dev/base/${workbench.manifest.runner}:1.0.0 # Docker only; no CLI override.`,
-                      ]
-                    : []),
-                '# Rubric judge model; no CLI override (unused without judge.md).',
+                'spec: 2',
+                '# trials: 3',
+                '# max_cost: 5',
+                '# setups: # Omit to compare this version with the last release.',
+                '#   next: { workbench: self }',
                 '# judge:',
                 `#   model: ${model}`,
                 '',
@@ -119,18 +104,22 @@ export class EvalInit {
             }
             const files = {
                 'eval.yml': yaml,
-                'train/example/prompt.md':
-                    'Create hello.txt containing exactly hello followed by a newline.\n',
-                'train/example/check':
-                    '#!/bin/sh\nset -eu\nprintf "hello\\n" | cmp -s - hello.txt\n',
-                'train/example/reference/hello.txt': 'hello\n',
+                'cases/example/case.yml': [
+                    'prompt: Create hello.txt containing exactly hello followed by a newline.',
+                    'checks:',
+                    '  - id: greeting',
+                    '    run: printf "hello\\n" | cmp -s - hello.txt',
+                    '  # - id: explanation',
+                    '  #   judge: The final reply explains what changed.',
+                    '',
+                ].join('\n'),
             };
-            await mkdir(join(root, 'train/example/reference'), { recursive: true });
+            await mkdir(join(root, 'cases/example'), { recursive: true });
             for (const [path, content] of Object.entries(files)) {
                 const target = join(root, path);
                 await writeFile(target, content, {
                     flag: 'wx',
-                    mode: path.endsWith('/check') ? 0o755 : 0o644,
+                    mode: 0o644,
                 });
                 created.push(target);
             }

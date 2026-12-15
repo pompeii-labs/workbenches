@@ -1,23 +1,42 @@
 # Trials
 
-Validation and smoke show that a package runs. `wb eval` measures whether it is worth running.
+Validation and smoke show that a package runs. `wb eval` shows whether it is worth running, and whether a change made it better. The complete guide is `EVALS.md` in the engine's repository.
 
-## Before spending
+## Write the cases
 
-Get the owner's approval and a budget before model calls. Run `wb eval init .#name` (or a local package directory) to scaffold `evals/eval.yml` and an executable example with a reference. It refuses existing evals, saved aliases, and remote sources. The generated example calibrates without edits after saving the package. Replace it with representative cases under `evals/train/` and reserve `evals/holdout/` for final measurement. Define `evals/eval.yml` with `spec: 1`; optional `run` sets `trials`, `parallel`, `max_cost`, `runtime`, and `split`. Use executable checks for required outcomes and optional `judge.md` rubrics for scored criteria. See the engine's EVALS.md for the format.
+Write three to five before you polish the instructions. `wb eval init .#name` creates `evals/` with one example, and `wb validate` checks it.
 
-## Measure
+- Use real requests in the words a person typed, with real starting files: a repository at a commit, or a small project.
+- Ask what the person would check if they received this work. Each answer is one yes or no question.
+- Use a `run` check for facts and a `judge` check for what a person would see or read. Say what to do and what must or must not happen, so there is only one way to read it.
+- A check asks for the result, never for a method or for a rule of the Workbench.
+- A correction is the best case there is. Start from the commit before the work, put the corrected work in `solution` and the first attempt in `mistake`.
+- Include a case the plain model gets wrong. If every setup passes everything, the cases teach nothing.
+- Don't use a repository the Workbench was written from or tuned on.
 
-Save the package, then run `wb eval <alias> --trials 3 --max-cost <approved-usd> --yes`. Without `--yes`, the engine asks for consent to a plan showing all arms and total agent runs. Repeat `--vs provider/model` for several comparison models, or use `--no-compare` for Workbench-only diagnosis. CLI run settings override eval defaults. `--calibrate` checks known-good references and untouched fixtures without agent calls; rubric references still call the judge.
+Without `setups`, an eval compares this version with the last release. Add setups to compare models, instructions, skills or configurations. Change one thing per setup.
 
-Every trial gets the same prompt and starting files. The engine strips plain expertise while preserving selected model connectivity and permission rules, rejects prompts, pins routes/images, and isolates grading. Docker measures expertise and runtime; local measures expertise only. A cost cap stops new trials but active work may overshoot.
+## Run it
+
+Get the owner's approval and a budget before any model call.
+
+1. `wb eval <alias> --dry-run` shows the plan and starts nothing.
+2. `wb eval <alias> --calibrate --max-cost <usd> --yes` proves the cases. The starting files and the mistake must fail, and the solution must pass. Repeat it for a new judge check: an answer that changes means the sentence is unclear.
+3. `wb eval <alias> --trials 1 --max-cost <usd> --yes` finds broken checks cheaply.
+4. `wb eval <alias> --max-cost <usd> --yes` measures it, three attempts each by default.
+
+Docker measures the expertise and its environment. Local measures only the expertise. A pushed version can also run on workbenches.dev with `--cloud`.
 
 ## Read the result
 
-`passed` means every required check scored 1. Compare pass rate and its Wilson interval, score, total spend, cost/pass, median time, and failure notes. Infrastructure failures retain cost but are excluded from pass/score denominators. A failed work trial is never rerun until it passes. Paired case permutation tests measure differences; Holm adjustment handles multiple models. The report derives the minimum differing cases needed for significance instead of declaring a winner from repeated trials on too few cases.
+Start with `wb eval show <id> --failures`, and open some of the work with `wb eval open <id> --case <case> --setup <setup>`, passes included. Check that each no is fair before you believe a number.
 
-## Iterate
+The result names a winner: most correct first, then cheapest per pass, then fastest. It is marked early until enough cases prove it, at least six for two setups. An early winner is a good guess, so also report which checks were fixed or broke. Compare cost per pass, not the price per token. Broken and ungraded attempts count in the cost and never as failures.
 
-Read each trial's `transcript` path relative to the result directory to see the color-free human run transcript, including recovery turns. Failures rows print the first failing trial's path. Infrastructure attempts keep separate files; judge calls are excluded.
+## Improve
 
-Classify each failed trial: missing rule, missing procedure/reference, gate gap, missing template/tool/binding, or a model that cannot do the work. Make the smallest general fix, never encode a case's wording or answer. Validate, smoke, and rerun affected train cases before measuring holdout. Report per-arm trials, passes, spend, cost/pass, failure causes, statistical uncertainty, changes made, and what still fails.
+Find the cause of each failure: a missing rule, a missing procedure or reference, a gap in the gate, a missing template or tool, or a model that can't do the work. Make the smallest general fix. Never copy a case's wording or answer into the package. Remove what doesn't help: a setup without a skill shows what that skill is worth.
+
+Then run the whole eval again. Never rerun one attempt until it passes, and never mix versions in one number. Report the winner, passes, score, cost per pass, what was fixed, what broke, and what still fails.
+
+`wb eval` no longer runs evals with `spec: 1`. Rewrite one as `spec: 2` with `wb eval init` as the model.

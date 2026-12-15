@@ -1,385 +1,134 @@
 import { join } from '../../runners/files/paths.js';
-import { WorkbenchManifestParser } from '../../workbench/manifest.js';
-import { declaredRuntimeNames } from '../../workbench/runtimes.js';
-import { EvalCheckFiles } from './checkfiles.js';
-import type { EvalCase, EvalDefinition, EvalRubric, EvalSplit } from './contracts.js';
-import { WorkbenchError } from './error.js';
+import { EvalCases } from './cases.js';
+import type { EvalDefinition, EvalRunners } from './contracts.js';
 import type { EvalFiles } from './files.js';
-import { EvalPlainImage } from './plainimage.js';
+import { EvalInput } from './input.js';
+import { EvalSetups } from './setups.js';
 
-/** Loads the independently versioned authoring contract without preparing a runtime. */
+/** Reads spec 2 without resolving references or preparing attempts. */
 export class EvalFormat {
     constructor(
         private readonly files: EvalFiles,
-        private readonly parseYaml: (text: string) => unknown
+        private readonly parseYaml: (text: string) => unknown,
+        private readonly runners: EvalRunners
     ) {}
 
-    async load(packageDirectory: string): Promise<EvalDefinition | undefined> {
-        const directory = join(packageDirectory, 'evals');
-        if (!(await this.directory(directory))) return undefined;
-        const path = join(directory, 'eval.yml');
-        if (!(await this.file(path)))
-            this.fail('EVAL_CONFIG_MISSING', 'evals/ requires eval.yml');
-        const config = await this.yaml(path);
-        if (!record(config))
-            this.fail('EVAL_CONFIG_INVALID', 'eval.yml must be a mapping');
-        if (config.spec !== 1)
-            this.fail('EVAL_VERSION_UNSUPPORTED', 'Expected spec: 1');
-        if (
-            Object.keys(config).some(
-                (key) => !['spec', 'run', 'judge', 'compare'].includes(key)
-            )
-        )
-            this.fail('EVAL_CONFIG_INVALID', 'Unknown eval.yml field');
-        let judge: { model: string } | undefined;
-        if (config.judge !== undefined) {
-            if (
-                !record(config.judge) ||
-                Object.keys(config.judge).some((key) => key !== 'model') ||
-                typeof config.judge.model !== 'string' ||
-                !/^[^\s/]+\/[^\s]+$/.test(config.judge.model)
-            )
-                this.fail('EVAL_CONFIG_INVALID', 'judge.model must be provider/model');
-            judge = { model: config.judge.model };
-        }
-        const run = this.run(config.run);
-        const compare = this.compare(config.compare);
-        const cases: EvalCase[] = [];
-        await new EvalCheckFiles(this.files, [
-            join(directory, 'check-files'),
-        ]).validate();
-        const names = new Set<string>();
-        for (const split of ['train', 'holdout'] satisfies EvalSplit[]) {
-            const splitDirectory = join(directory, split);
-            if (!(await this.directory(splitDirectory))) continue;
-            for (const name of (await this.files.list(splitDirectory)).toSorted()) {
-                if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name))
-                    this.fail('EVAL_CASE_NAME_INVALID', `Invalid case name: ${name}`);
-                if (names.has(name))
-                    this.fail(
-                        'EVAL_CASE_DUPLICATE',
-                        `Case exists in both splits: ${name}`
-                    );
-                names.add(name);
-                const entry = await this.loadCase(directory, split, name);
-                if (entry.rubric && !judge)
-                    this.fail(
-                        'EVAL_JUDGE_MODEL_MISSING',
-                        `${name} has judge.md but no judge.model`
-                    );
-                cases.push(entry);
-            }
-        }
-        const manifestPath = join(packageDirectory, 'workbench.yml');
-        if (await this.file(manifestPath)) {
-            const manifest = new WorkbenchManifestParser().parse(
-                await this.yaml(manifestPath)
-            );
-            if (run?.runtime && !declaredRuntimeNames(manifest).includes(run.runtime))
-                this.fail(
-                    'EVAL_RUNTIME_UNDECLARED',
-                    `Workbench ${manifest.name} does not declare runtime: ${run.runtime}. Declared runtimes: ${declaredRuntimeNames(manifest).join(', ')}`
+    async load(packageDirectory: string): Promise<EvalDefinition> {
+        const root = join(packageDirectory);
+        const input = new EvalInput(this.files, root, this.parseYaml);
+        const directory = join(root, 'evals');
+        await input.tree(directory);
+        const file = join(directory, 'eval.yml');
+        const value = input.mapping(await input.yaml(file), file, '$', [
+            'spec',
+            'setups',
+            'baseline',
+            'trials',
+            'parallel',
+            'max_cost',
+            'judge',
+        ]);
+        if (value.spec !== 2)
+            input.fail(file, 'spec', 'use spec: 2', 'EVAL_VERSION_UNSUPPORTED');
+        for (const name of ['train', 'holdout', 'check-files'])
+            if (await input.stat(join(directory, name)))
+                input.fail(
+                    `evals/${name}`,
+                    name,
+                    name === 'check-files'
+                        ? 'move hidden check files into the case folder or shared/'
+                        : 'move cases into cases/',
+                    'EVAL_PATH_INVALID'
                 );
-            for (const image of [compare, ...cases.map((entry) => entry.compare)]) {
-                if (image === false || image === undefined || image.image === undefined)
-                    continue;
-                if (
-                    declaredRuntimeNames(manifest).includes('local') &&
-                    !declaredRuntimeNames(manifest).includes('docker')
-                )
-                    this.fail(
-                        'EVAL_PLAIN_IMAGE_UNSUPPORTED',
-                        'compare.image is not supported on the local runtime; the comparison measures expertise only, not the runtime.'
-                    );
-                EvalPlainImage.validate(image.image, manifest.runner);
-            }
+        for (const name of ['cases', 'fixtures', 'shared', 'variants', 'candidates']) {
+            const path = join(directory, name);
+            const details = await input.stat(path);
+            if (details && details.kind !== 'directory')
+                input.fail(path, name, 'use a folder', 'EVAL_PATH_INVALID');
+        }
+        const setups = await new EvalSetups(input, directory, this.runners).read(
+            value.setups,
+            file
+        );
+        let baseline: string | undefined;
+        if (value.baseline !== undefined) {
+            baseline = input.name(value.baseline, file, 'baseline');
+            if (!setups || !Object.hasOwn(setups, baseline))
+                input.fail(file, 'baseline', 'name a setup declared in setups');
+        }
+        const trials = this.positive(value.trials, 3, input, file, 'trials');
+        const parallel = this.positive(value.parallel, 1, input, file, 'parallel');
+        const max_cost = value.max_cost;
+        if (
+            max_cost !== undefined &&
+            (typeof max_cost !== 'number' || !Number.isFinite(max_cost) || max_cost < 0)
+        )
+            input.fail(file, 'max_cost', 'use a finite nonnegative number');
+        let judge: EvalDefinition['judge'];
+        if (value.judge !== undefined) {
+            const config = input.mapping(value.judge, file, 'judge', [
+                'model',
+                'runner',
+                'image',
+            ]);
+            if (
+                config.runner !== undefined &&
+                (typeof config.runner !== 'string' || !this.runners.find(config.runner))
+            )
+                input.fail(file, 'judge.runner', 'name an installed runner');
+            if (
+                config.image !== undefined &&
+                (typeof config.image !== 'string' ||
+                    !config.image.trim() ||
+                    /\s/.test(config.image))
+            )
+                input.fail(file, 'judge.image', 'use a Workbench image reference');
+            judge = {
+                model: input.model(config.model, file, 'judge.model'),
+                ...(typeof config.runner === 'string' ? { runner: config.runner } : {}),
+                ...(typeof config.image === 'string' ? { image: config.image } : {}),
+            };
+        }
+        const cases = await new EvalCases(input, directory).load();
+        for (const entry of cases) {
+            const lists =
+                'steps' in entry
+                    ? entry.steps.map((step) => step.checks)
+                    : [entry.checks];
+            if (
+                !judge &&
+                lists.some((checks) => checks.some((check) => 'judge' in check))
+            )
+                input.fail(
+                    join(entry.directory, 'case.yml'),
+                    'checks.judge',
+                    'add judge.model to evals/eval.yml',
+                    'EVAL_JUDGE_MODEL_MISSING'
+                );
         }
         return {
-            spec: 1,
+            spec: 2,
             directory,
+            trials,
+            parallel,
             cases,
+            ...(setups ? { setups } : {}),
+            ...(baseline ? { baseline } : {}),
+            ...(typeof max_cost === 'number' ? { max_cost } : {}),
             ...(judge ? { judge } : {}),
-            ...(run ? { run } : {}),
-            ...(compare !== undefined ? { compare } : {}),
         };
     }
 
-    private async loadCase(
-        root: string,
-        split: EvalSplit,
-        name: string
-    ): Promise<EvalCase> {
-        const directory = join(root, split, name);
-        if (!(await this.directory(directory)))
-            this.fail('EVAL_CASE_INVALID', `${split}/${name} must be a directory`);
-        if (!(await this.file(join(directory, 'prompt.md'))))
-            this.fail('EVAL_PROMPT_MISSING', `${name} requires prompt.md`);
-        const check = join(directory, 'check');
-        const checkFile = await this.file(check);
-        if (!checkFile) this.fail('EVAL_CHECK_MISSING', `${name} requires check`);
-        if ((checkFile.mode & 0o111) === 0)
-            this.fail('EVAL_CHECK_NOT_EXECUTABLE', `${name}/check must be executable`);
-        const checkFiles = [join(root, 'check-files'), join(directory, 'check-files')];
-        await new EvalCheckFiles(this.files, checkFiles).validate();
-        const configPath = join(directory, 'case.yml');
-        const config = (await this.file(configPath)) ? await this.yaml(configPath) : {};
-        if (
-            !record(config) ||
-            Object.keys(config).some(
-                (key) => !['fixture', 'timeout_minutes', 'compare'].includes(key)
-            )
-        )
-            this.fail('EVAL_CASE_INVALID', `${name}: invalid case.yml`);
-        if (
-            config.timeout_minutes !== undefined &&
-            (typeof config.timeout_minutes !== 'number' ||
-                !Number.isFinite(config.timeout_minutes) ||
-                config.timeout_minutes <= 0)
-        )
-            this.fail('EVAL_CASE_INVALID', `${name}: timeout_minutes must be positive`);
-        const local = await this.directory(join(directory, 'fixture'));
-        let fixture: string | undefined;
-        if (config.fixture !== undefined) {
-            if (local)
-                this.fail(
-                    'EVAL_FIXTURE_CONFLICT',
-                    `${name}: fixture/ and case.yml fixture are mutually exclusive`
-                );
-            if (
-                typeof config.fixture !== 'string' ||
-                !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(config.fixture)
-            )
-                this.fail('EVAL_CASE_INVALID', `${name}: invalid fixture name`);
-            fixture = join(root, 'fixtures', config.fixture);
-            if (!(await this.directory(fixture)))
-                this.fail(
-                    'EVAL_FIXTURE_UNKNOWN',
-                    `${name}: unknown shared fixture ${config.fixture}`
-                );
-        } else if (local) fixture = join(directory, 'fixture');
-        const reference = (await this.directory(join(directory, 'reference')))
-            ? join(directory, 'reference')
-            : undefined;
-        const rubricPath = join(directory, 'judge.md');
-        const rubric = (await this.file(rubricPath))
-            ? this.rubric(await this.text(rubricPath), name)
-            : undefined;
-        const compare = this.image(config.compare);
-        return {
-            name,
-            split,
-            directory,
-            prompt: await this.text(join(directory, 'prompt.md')),
-            check,
-            checkFiles,
-            timeoutMinutes:
-                typeof config.timeout_minutes === 'number'
-                    ? config.timeout_minutes
-                    : 10,
-            ...(fixture ? { fixture } : {}),
-            ...(reference ? { reference } : {}),
-            ...(rubric ? { rubric } : {}),
-            ...(compare ? { compare } : {}),
-        };
+    private positive(
+        value: unknown,
+        fallback: number,
+        input: EvalInput,
+        file: string,
+        key: string
+    ): number {
+        if (value === undefined) return fallback;
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+            input.fail(file, key, 'use a positive integer');
+        return value;
     }
-
-    private image(value: unknown): { image: string } | undefined {
-        if (value === undefined) return undefined;
-        if (!record(value) || Object.keys(value).some((key) => key !== 'image'))
-            this.fail(
-                'EVAL_PLAIN_IMAGE_UNSUPPORTED',
-                'Custom plain images are not supported yet; compare must contain a platform base image.'
-            );
-        return { image: EvalPlainImage.validate(value.image) };
-    }
-
-    private compare(value: unknown): EvalDefinition['compare'] {
-        if (value === undefined || value === false) return value;
-        if (
-            !record(value) ||
-            Object.keys(value).some((key) => !['models', 'image'].includes(key))
-        )
-            this.fail('EVAL_CONFIG_INVALID', 'Invalid compare configuration');
-        let models: string[] | undefined;
-        if (value.models !== undefined) {
-            if (
-                !Array.isArray(value.models) ||
-                !value.models.length ||
-                value.models.some(
-                    (model) =>
-                        typeof model !== 'string' || !/^[^\s/]+\/[^\s]+$/.test(model)
-                ) ||
-                new Set(value.models).size !== value.models.length
-            )
-                this.fail(
-                    'EVAL_CONFIG_INVALID',
-                    'compare.models must be unique provider/model ids'
-                );
-            models = value.models;
-        }
-        return {
-            ...(models ? { models } : {}),
-            ...(value.image !== undefined
-                ? { image: EvalPlainImage.validate(value.image) }
-                : {}),
-        };
-    }
-
-    private run(value: unknown): EvalDefinition['run'] {
-        if (value === undefined) return undefined;
-        if (
-            !record(value) ||
-            Object.keys(value).some(
-                (key) =>
-                    !['trials', 'parallel', 'max_cost', 'runtime', 'split'].includes(
-                        key
-                    )
-            )
-        )
-            this.fail('EVAL_CONFIG_INVALID', 'Invalid run configuration');
-        for (const key of ['trials', 'parallel']) {
-            const number = value[key];
-            if (
-                number !== undefined &&
-                (typeof number !== 'number' ||
-                    !Number.isSafeInteger(number) ||
-                    number < 1)
-            )
-                this.fail(
-                    'EVAL_CONFIG_INVALID',
-                    `run.${key} must be a positive integer`
-                );
-        }
-        if (
-            value.max_cost !== undefined &&
-            (typeof value.max_cost !== 'number' ||
-                !Number.isFinite(value.max_cost) ||
-                value.max_cost < 0)
-        )
-            this.fail('EVAL_CONFIG_INVALID', 'run.max_cost must be nonnegative');
-        if (
-            value.runtime !== undefined &&
-            value.runtime !== 'local' &&
-            value.runtime !== 'docker'
-        )
-            this.fail(
-                'EVAL_RUNTIME_UNSUPPORTED',
-                'Evals run locally or in Docker, never in E2B or Daytona. Declare a local or docker runtime, or select one with --runtime.'
-            );
-        if (
-            value.split !== undefined &&
-            value.split !== 'train' &&
-            value.split !== 'holdout' &&
-            value.split !== 'all'
-        )
-            this.fail('EVAL_CONFIG_INVALID', 'Invalid run.split');
-        return {
-            ...(typeof value.trials === 'number' ? { trials: value.trials } : {}),
-            ...(typeof value.parallel === 'number' ? { parallel: value.parallel } : {}),
-            ...(typeof value.max_cost === 'number' ? { max_cost: value.max_cost } : {}),
-            ...(value.runtime === 'local' || value.runtime === 'docker'
-                ? { runtime: value.runtime }
-                : {}),
-            ...(value.split === 'all' ||
-            value.split === 'train' ||
-            value.split === 'holdout'
-                ? { split: value.split }
-                : {}),
-        };
-    }
-
-    private rubric(text: string, name: string): EvalRubric {
-        const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
-        if (!match)
-            this.fail(
-                'EVAL_JUDGE_INVALID',
-                `${name}: judge.md requires YAML frontmatter`
-            );
-        let value: unknown;
-        try {
-            value = this.parseYaml(match[1] ?? '');
-        } catch {
-            this.fail('EVAL_JUDGE_INVALID', `${name}: invalid judge frontmatter`);
-        }
-        if (
-            !record(value) ||
-            Object.keys(value).some((key) => key !== 'criteria') ||
-            !Array.isArray(value.criteria) ||
-            value.criteria.length === 0 ||
-            !(match[2] ?? '').trim()
-        )
-            this.fail(
-                'EVAL_JUDGE_INVALID',
-                `${name}: criteria and rubric body are required`
-            );
-        const criteria: EvalRubric['criteria'] = [];
-        const ids = new Set<string>();
-        for (const criterion of value.criteria) {
-            if (
-                !record(criterion) ||
-                Object.keys(criterion).some(
-                    (key) => !['id', 'weight', 'description'].includes(key)
-                ) ||
-                typeof criterion.id !== 'string' ||
-                !criterion.id.trim() ||
-                ids.has(criterion.id) ||
-                typeof criterion.weight !== 'number' ||
-                !Number.isFinite(criterion.weight) ||
-                criterion.weight <= 0 ||
-                typeof criterion.description !== 'string' ||
-                !criterion.description.trim()
-            )
-                this.fail(
-                    'EVAL_JUDGE_INVALID',
-                    `${name}: invalid or duplicate criterion`
-                );
-            ids.add(criterion.id);
-            criteria.push({
-                id: criterion.id,
-                weight: criterion.weight,
-                description: criterion.description,
-            });
-        }
-        return { criteria, body: match[2] ?? '' };
-    }
-
-    private async yaml(path: string): Promise<unknown> {
-        try {
-            return this.parseYaml(await this.text(path));
-        } catch {
-            return this.fail('EVAL_YAML_INVALID', `Invalid YAML: ${path}`);
-        }
-    }
-
-    private async file(path: string) {
-        const details = await this.files.stat(path).catch(() => undefined);
-        if (details?.kind === 'symlink')
-            this.fail(
-                'EVAL_PATH_INVALID',
-                `Eval metadata must not be a symlink: ${path}`
-            );
-        return details?.kind === 'file' ? details : undefined;
-    }
-
-    private async directory(path: string): Promise<boolean> {
-        const details = await this.files.stat(path).catch(() => undefined);
-        if (details?.kind === 'symlink')
-            this.fail(
-                'EVAL_PATH_INVALID',
-                `Eval directories must not be symlinks: ${path}`
-            );
-        return details?.kind === 'directory';
-    }
-
-    private async text(path: string): Promise<string> {
-        return new TextDecoder().decode(await this.files.read(path));
-    }
-
-    private fail(code: string, message: string): never {
-        throw new WorkbenchError(code, message);
-    }
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

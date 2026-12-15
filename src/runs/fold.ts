@@ -6,6 +6,7 @@ import type { StoredRunStatus } from './store.js';
 /** Folded event state, cached in the database with the last event it covers. */
 export interface RunFoldState {
     cost_usd: number;
+    cost_unknown?: true;
     last_activity_at?: string;
     activity: RunActivity;
     open_tools: Record<string, { title: string; started_at: string }>;
@@ -44,6 +45,7 @@ export class RunFold {
         const id = typeof data.id === 'string' ? data.id : undefined;
         switch (event.type) {
             case 'usage.updated':
+                if (data.cost_unknown === true) fold.cost_unknown = true;
                 if (data.kind === 'delta' && typeof data.cost_usd === 'number') {
                     fold.cost_usd += data.cost_usd;
                 }

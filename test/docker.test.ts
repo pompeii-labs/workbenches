@@ -1415,6 +1415,41 @@ describe('Docker runtime provider', () => {
         ).toBeTrue();
     });
 
+    test('removes the container of a run whose signal was cancelled', async () => {
+        const fixture = await createFixture({
+            image: 'ghcr.io/example/lux:0.1.0',
+        });
+        const commands: string[][] = [];
+        const mockedDocker = dockerMock(commands);
+        const controller = new AbortController();
+        const exited = Promise.withResolvers<number>();
+        const runtime = await new DockerRuntimeProvider({
+            host: new NodeHost(),
+            findExecutable: () => '/usr/bin/docker',
+            async command(command, options) {
+                options?.signal?.throwIfAborted();
+                if (command[1] === 'container' && command[2] === 'rm')
+                    exited.resolve(137);
+                return mockedDocker(command);
+            },
+            // The container ignores the polite stop, so only its removal ends it.
+            spawn() {
+                return { exited: exited.promise, kill() {} };
+            },
+        }).prepare({ ...request(fixture), signal: controller.signal });
+        await runtime.preflight();
+        const process = runtime.launch({
+            command: ['opencode', 'serve'],
+            cwd: runtime.workspaceDirectory,
+            env: runtime.environment,
+        });
+
+        controller.abort();
+        runtime.cancel(process);
+        expect(await process.exited).toBe(137);
+        await expect(runtime.cleanup()).resolves.toBeUndefined();
+    });
+
     test('waits for an in-progress container removal to finish', async () => {
         const fixture = await createFixture({
             image: 'ghcr.io/example/lux:0.1.0',

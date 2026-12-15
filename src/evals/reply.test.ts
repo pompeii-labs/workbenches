@@ -1,6 +1,29 @@
 import { expect, test } from 'bun:test';
 import { EvalReply } from './reply.js';
 
+test('an unread charge poisons the attempt cost across turns, not subscription billing', () => {
+    for (const partial of [undefined, 0.12]) {
+        const reply = new EvalReply();
+        reply.consume({
+            type: 'usage.updated',
+            data: { kind: 'delta', cost_usd: 0.2 },
+        });
+        reply.consume({ type: 'turn.started', data: {} });
+        reply.consume({
+            type: 'usage.updated',
+            data: {
+                kind: 'delta',
+                ...(partial === undefined ? {} : { cost_usd: partial }),
+                cost_unknown: true,
+            },
+        });
+        expect(reply.usage).toMatchObject({ cost: null, cost_unknown: true });
+        reply.subscription = true;
+        expect(reply.usage.cost).toBeNull();
+        expect(reply.usage).not.toHaveProperty('cost_unknown');
+    }
+});
+
 test('keeps the recovered final turn and counts usage and late charges across turns', () => {
     const reply = new EvalReply();
     reply.consume({

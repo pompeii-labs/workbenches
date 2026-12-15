@@ -1,0 +1,4 @@
+prompt: Create a greeting.
+checks:
+  - id: greeting
+    run: test -f greeting.txt

@@ -87,9 +87,9 @@ A package must live at `.workbenches/<name>/` in a repository; the engine refuse
 
 Review the package against [references/review.md](references/review.md) before calling it a draft. A review that finds nothing on a first pass did not look.
 
-### 9. Trial it against the raw model
+### 9. Prove it with an eval
 
-Register the package once with `wb save ./.workbenches/<name> --as <alias>`. A local registration is live: every new run reads the current files, so edit and rerun without saving again (no `-f`). Run the same representative tasks with the package and without it, on the same model, several attempts each. Grade blind against hard pass or fail checks, ideally with a separate grader. Report how many worked and the cost per working result, not cost per run. Read the transcripts of every failure, trace each to a reusable cause in the package, fix the contract, increment the version, and rerun. Never encode a benchmark task, one user's wording, or a known answer into the package. Trials spend money: get the owner's approval and a budget first. Method and accounting are in [references/trials.md](references/trials.md).
+Register the package once with `wb save ./.workbenches/<name> --as <alias>`. A local registration is live: every new run reads the current files, so edit and rerun without saving again (no `-f`). Write three to five real cases in `evals/`, then let `wb eval` compare this version with the last one, or with the same model without the package. Report passes and the cost per pass, not the cost per run. Trace every failure to a reusable cause in the package, fix that, increment the version, and run the whole eval again. Never encode a case, one user's wording, or a known answer into the package. Evals spend money: get the owner's approval and a budget first. Method and accounting are in [references/trials.md](references/trials.md).
 
 ## Anti-patterns
 

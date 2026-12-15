@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Connection } from '../src/database/connection.js';
 import { ProcessProbe } from '../src/processes/probe.js';
 import { renderStatusLine } from '../src/rendering/status-line.js';
+import { RunFold } from '../src/runs/fold.js';
 import type { WorkbenchEvent, WorkbenchEventType } from '../src/runs/index.js';
 import { RunStore } from '../src/runs/index.js';
 import { type RunStatus, RunStatusReader } from '../src/runs/status.js';
@@ -23,6 +24,23 @@ afterEach(async () => {
 });
 
 describe('run status', () => {
+    test('loads a cached fold written before the optional unknown-cost field existed', async () => {
+        const { connection, reader, run, write } = await runningFixture();
+        const old = { ...RunFold.empty().state, cost_usd: 0.12 };
+        expect(old).not.toHaveProperty('cost_unknown');
+        connection.run(
+            'INSERT INTO run_status (run_id, last_event, fold) VALUES (?, ?, ?)',
+            run.id,
+            0,
+            JSON.stringify(old)
+        );
+        expect((await reader.read(run)).cost_usd).toBe(0.12);
+        await write(['usage.updated', { kind: 'delta', cost_unknown: true }]);
+        expect(await reader.read(run)).toMatchObject({
+            cost_usd: 0.12,
+            cost_unknown: true,
+        });
+    });
     test('folds cost, plan, steps, activity, and open input from the event log', async () => {
         const { reader, run, write } = await runningFixture();
         await write(

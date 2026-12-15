@@ -29,7 +29,11 @@ const SHADES = [208, 214, 215, 214];
 export function renderStatusLine(run: RunStatus, options: StatusLineOptions): string {
     const c = palette(options.color);
     const name = clean(run.workbench, 32);
-    const cost = `$${run.cost_usd.toFixed(2)}`;
+    const cost = run.cost_unknown
+        ? run.cost_usd > 0
+            ? `at least $${run.cost_usd.toFixed(2)}`
+            : 'cost unknown'
+        : `$${run.cost_usd.toFixed(2)}`;
     const elapsed = duration(
         options.now - Date.parse(run.started_at ?? run.dispatched_at)
     );

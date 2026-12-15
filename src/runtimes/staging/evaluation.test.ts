@@ -19,8 +19,8 @@ test('remote package and Git-listed workspace transfer selection both exclude ev
     expect(excluded).toContain('evals');
     source.git.files = async () => [
         'instructions.md',
-        'evals/train/add-greeting/check',
-        'evals/holdout/fix-total/prompt.md',
+        'evals/eval.yml',
+        'evals/cases/add-greeting/case.yml',
     ];
     expect(
         await plan.selectPaths({ hostPath: root, kind: 'workspace' }, [], [])

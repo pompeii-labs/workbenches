@@ -25,7 +25,6 @@ import type {
 } from '../contracts.js';
 import { RuntimeError } from '../error.js';
 import { runnerExecutable } from '../runner.js';
-import { StagedRuntimeFiles } from '../staging/files.js';
 import { PortableWorkspace } from '../staging/portable.js';
 import type { DockerClient } from './client.js';
 import { DockerManagedContainers } from './containers.js';
@@ -42,6 +41,9 @@ import {
 } from './credentials.js';
 import { DockerContainerEnvironment } from './environment.js';
 import type { DockerMountPlan } from './mounts.js';
+
+/** Longest wait for Docker to force-remove one container. */
+const REMOVAL_TIMEOUT_MS = 30_000;
 
 export interface DockerRuntimeOptions {
     request: RuntimePrepareRequest;
@@ -204,14 +206,6 @@ export class DockerRuntime implements PreparedRuntime {
         );
     }
 
-    async stageFiles(directory: string): Promise<StagedRuntimeFiles> {
-        this.assertAvailable('launch');
-        return new StagedRuntimeFiles(
-            await this.options.mounts.stageFiles(directory),
-            this.options.mounts
-        );
-    }
-
     async interact(invocation: RunnerInvocation): Promise<number> {
         this.assertAvailable('launch');
         const [entrypoint, ...args] = invocation.command;
@@ -350,10 +344,12 @@ export class DockerRuntime implements PreparedRuntime {
         if (failure) throw failure;
     }
 
-    captureWorkspace(directory: string) {
+    captureWorkspace(directory: string, onOmitted: (path: string) => void = () => {}) {
         return new PortableWorkspace().copy(
             this.options.request.workspaceDirectory,
-            directory
+            directory,
+            onOmitted,
+            this.workspaceDirectory
         );
     }
 
@@ -500,24 +496,21 @@ export class DockerRuntime implements PreparedRuntime {
     }
 
     private async removeContainer(name: string): Promise<void> {
-        const result = await this.options.client.run([
-            this.options.client.executable,
-            'container',
-            'rm',
-            '--force',
-            name,
-        ]);
+        // Its own limit replaces the run's signal: a cancelled run still cleans up.
+        const options = { signal: AbortSignal.timeout(REMOVAL_TIMEOUT_MS) };
+        const result = await this.options.client.run(
+            [this.options.client.executable, 'container', 'rm', '--force', name],
+            options
+        );
         if (
             result.stderr.includes('removal of container') &&
             result.stderr.includes('already in progress')
         ) {
             for (let attempt = 0; attempt < 80; attempt += 1) {
-                const inspected = await this.options.client.run([
-                    this.options.client.executable,
-                    'container',
-                    'inspect',
-                    name,
-                ]);
+                const inspected = await this.options.client.run(
+                    [this.options.client.executable, 'container', 'inspect', name],
+                    options
+                );
                 if (inspected.code !== 0) return;
                 await Bun.sleep(25);
             }

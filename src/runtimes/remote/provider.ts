@@ -29,17 +29,14 @@ export abstract class RemoteProvider implements RuntimeProvider {
     abstract prepare(request: RuntimePrepareRequest): Promise<PreparedRuntime>;
 
     /** Checks the request and plans where its assets go in the sandbox. */
-    protected async bind(
-        request: RuntimePrepareRequest,
-        assets = this.assets
-    ): Promise<PathPlan> {
+    protected async bind(request: RuntimePrepareRequest): Promise<PathPlan> {
         try {
             this.requirements.check(request.workbench);
         } catch (error) {
             throw RuntimeError.from(this.name, 'prepare', error);
         }
         const paths = new PathPlan(request, this.rules);
-        await paths.verify(assets);
+        await paths.verify(this.assets);
         new WorkbenchPreflight({
             environment: paths.environment(),
         }).checkConfiguration(paths.remap(request.workbench));

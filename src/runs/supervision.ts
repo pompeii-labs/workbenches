@@ -152,6 +152,8 @@ class RunObservation {
     private usage: Record<string, unknown> = {};
     private readonly usageTotal: Record<string, number> = {};
     private readonly usageAfter: Record<string, number> = {};
+    private costUnknown = false;
+    private costUnknownAfter = false;
     private outcomeId: string | undefined;
     private error: string | undefined;
     private readonly pending = new Map<string, PendingRunRequest>();
@@ -196,6 +198,14 @@ class RunObservation {
             this.answer += text(data.text);
         }
         if (event.type === 'usage.updated') {
+            if (data.cost_unknown === true) {
+                this.costUnknown = true;
+                if (
+                    this.afterSequence !== undefined &&
+                    event.sequence > this.afterSequence
+                )
+                    this.costUnknownAfter = true;
+            }
             for (const [key, value] of Object.entries(data)) {
                 if (typeof value === 'number' && Number.isFinite(value)) {
                     const delta =
@@ -276,9 +286,14 @@ class RunObservation {
             final: this.answer.trimEnd(),
             usage:
                 this.afterSequence === undefined
-                    ? { ...this.usage, kind: 'total' }
+                    ? {
+                          ...this.usage,
+                          kind: 'total',
+                          ...(this.costUnknown ? { cost_unknown: true } : {}),
+                      }
                     : {
                           kind: 'delta',
+                          ...(this.costUnknownAfter ? { cost_unknown: true } : {}),
                           ...Object.fromEntries(
                               Object.keys(this.usageTotal).map((key) => [
                                   key,
@@ -286,7 +301,11 @@ class RunObservation {
                               ])
                           ),
                       },
-            usage_total: { ...this.usageTotal, kind: 'total' },
+            usage_total: {
+                ...this.usageTotal,
+                kind: 'total',
+                ...(this.costUnknown ? { cost_unknown: true } : {}),
+            },
             ...(outcomeId ? { outcome_id: outcomeId } : {}),
             ...(this.error ? { error: this.error } : {}),
             pending_requests: pending,
