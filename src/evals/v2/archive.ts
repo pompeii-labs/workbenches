@@ -27,7 +27,9 @@ export class EvalV2Archive {
         name: string,
         workspace: string,
         output: string,
-        links: string[] = []
+        links: string[] = [],
+        /** Keeps installed packages too, for a copy that checks will run in. */
+        installed = false
     ): Promise<EvalV2ArchiveRecord> {
         if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid archive name');
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -51,7 +53,7 @@ export class EvalV2Archive {
         );
         void transfer.catch(() => undefined);
         try {
-            await this.entries(pack, workspace, output, omitted);
+            await this.entries(pack, workspace, output, omitted, installed);
             pack.finalize();
             await transfer;
             if (bytes > this.maximumBytes) {
@@ -69,7 +71,13 @@ export class EvalV2Archive {
         }
     }
 
-    unpack(path: string, target: string, signal?: AbortSignal): Promise<void> {
+    /** Returns the virtual environment links it left out, unless checks need them. */
+    unpack(
+        path: string,
+        target: string,
+        signal?: AbortSignal,
+        installed = false
+    ): Promise<string[]> {
         return new EvalV2ArchiveReader(this.maximumBytes).unpack(
             path,
             target,
@@ -77,11 +85,16 @@ export class EvalV2Archive {
                 work: 'workspace',
                 output: 'output',
             },
-            signal
+            signal,
+            installed
         );
     }
 
-    unpackHidden(path: string, target: string, signal?: AbortSignal): Promise<void> {
+    unpackHidden(
+        path: string,
+        target: string,
+        signal?: AbortSignal
+    ): Promise<string[]> {
         return new EvalV2ArchiveReader(this.maximumBytes).unpack(
             path,
             target,
@@ -99,7 +112,8 @@ export class EvalV2Archive {
         pack: tar.Pack,
         workspace: string,
         output: string,
-        omitted: string[]
+        omitted: string[],
+        installed: boolean
     ): Promise<void> {
         for (const [prefix, root] of [
             ['work', workspace],
@@ -127,15 +141,11 @@ export class EvalV2Archive {
                         const entry = await lstat(child);
                         if (
                             prefix === 'work' &&
+                            !installed &&
                             entry.isDirectory() &&
                             (name === 'node_modules' ||
                                 name === '__pycache__' ||
-                                (await lstat(join(child, 'pyvenv.cfg')).catch(
-                                    (error: NodeJS.ErrnoException) => {
-                                        if (error.code !== 'ENOENT') throw error;
-                                        return undefined;
-                                    }
-                                )))
+                                (await this.isFile(join(child, 'pyvenv.cfg'))))
                         ) {
                             omitted.push(`${path}/${name}`);
                             continue;
@@ -144,13 +154,18 @@ export class EvalV2Archive {
                     }
                 } else if (details.isSymbolicLink()) {
                     const link = await readlink(source);
-                    links.set(path.slice(prefix.length + 1), link);
-                    new TransferRules('Eval archive').validateSymlink({
-                        root,
-                        parent: dirname(source),
-                        link,
-                        displayPath: path,
-                    });
+                    const name = path.slice(prefix.length + 1);
+                    const environment =
+                        prefix === 'work' && TransferRules.environmentFile(name, link);
+                    if (!environment || !(await this.isFile(join(root, environment)))) {
+                        links.set(name, link);
+                        new TransferRules('Eval archive').validateSymlink({
+                            root,
+                            parent: dirname(source),
+                            link,
+                            displayPath: path,
+                        });
+                    }
                     await this.entry(pack, {
                         name: path,
                         type: 'symlink',
@@ -173,6 +188,14 @@ export class EvalV2Archive {
             await walk(root, prefix);
             new EvalV2Links().check(links);
         }
+    }
+
+    private async isFile(path: string): Promise<boolean> {
+        const found = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error;
+            return undefined;
+        });
+        return found?.isFile() ?? false;
     }
 
     private entry(pack: tar.Pack, header: tar.Headers): Promise<void> {

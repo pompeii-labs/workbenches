@@ -7,6 +7,8 @@ const seed = { kind: 'empty' };
 const parts = [
     { kind: 'agent', start: seed },
     { kind: 'scripts', work: url, hidden: url, checks: [{ id: 'yes', run: 'true' }] },
+    { kind: 'scripts', start: seed, hidden: url, checks: [{ run: 'true' }] },
+    { kind: 'scripts', start: seed, patch: url, hidden: url, checks: [] },
     { kind: 'judge', start: seed, work: url, hidden: url },
 ];
 const parse = (evalPart: unknown, workspace: unknown = null) =>
@@ -48,6 +50,10 @@ describe('worker eval assignment', () => {
                 { kind: 'repository', url, ref: 'main', credential: 4 },
             ].map((start) => ({ kind: 'agent', start })),
             { kind: 'scripts', work: url, hidden: url },
+            { kind: 'scripts', hidden: url, checks: [] },
+            { kind: 'scripts', start: seed, work: url, hidden: url, checks: [] },
+            { kind: 'scripts', work: url, patch: url, hidden: url, checks: [] },
+            { kind: 'scripts', start: seed, patch: 'bad', hidden: url, checks: [] },
             ...[
                 null,
                 {},

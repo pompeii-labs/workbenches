@@ -43,7 +43,8 @@ export const evalCommand = defineCommand({
         cloud: {
             type: 'boolean',
             default: false,
-            description: 'Plan and run on workbenches.dev using wb login',
+            description:
+                'Plan and run on workbenches.dev using wb login; with show, list the newest evals there',
         },
         worker: {
             type: 'string',

@@ -147,11 +147,12 @@ test('report is exact plain text and hostile reasons cannot change layout', () =
     const report = new EvalV2Report(EvalV2Result.build(input));
     expect(report.text()).toBe(
         [
-            "next against last (0.1.0): can't tell yet",
-            '1 changed case; at least 6 are needed to settle this.',
+            'Winner: next (early)',
+            'It passed the most attempts.',
+            "Early, because 1 case can't rule out luck. That takes at least 6.",
             '',
             '              Score   Passed  Cost per pass  Median time',
-            'next          1 of 1  1 of 1  $0.20          1 min',
+            'next          1 of 1  1 of 1  $0.10          1 min',
             'last (0.1.0)  0 of 1  0 of 1  no passes      1 min',
             '',
             'Now failing',

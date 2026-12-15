@@ -112,8 +112,9 @@ export class CloudEvalFiles {
                 );
             }
             const restored = join(temporary, 'restored');
+            let left: string[];
             try {
-                await new EvalV2Archive(temporary).unpack(archive, restored);
+                left = await new EvalV2Archive(temporary).unpack(archive, restored);
             } catch (error) {
                 throw new Error(
                     CloudEvalPlanning.clean(
@@ -125,7 +126,10 @@ export class CloudEvalFiles {
             }
             if (existing) await rmdir(target);
             await rename(restored, target);
-            return { path: target, omitted: attempt.steps.at(-1)?.omitted ?? [] };
+            return {
+                path: target,
+                omitted: [...(attempt.steps.at(-1)?.omitted ?? []), ...left],
+            };
         } finally {
             await new EvalFolder(temporary).remove();
         }

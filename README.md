@@ -17,7 +17,7 @@ An eval gives the same real requests to several setups, such as this version, th
 ```sh
 wb eval init .#core                  # creates evals/ with one example case
 wb eval core --dry-run               # shows the plan, starts nothing
-wb eval core --max-cost 10           # runs it and says what got better or worse
+wb eval core --max-cost 10           # runs it and names the winner
 wb eval show <id> --failures         # what didn't pass, and why
 wb eval example/core --cloud --max-cost 10   # runs a pushed version on workbenches.dev
 ```

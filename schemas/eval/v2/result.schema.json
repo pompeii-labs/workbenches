@@ -380,10 +380,35 @@
                 "graded": { "$ref": "#/$defs/count" }
             }
         },
+        "winner": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["setup", "reason", "early"],
+            "properties": {
+                "setup": {
+                    "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+                },
+                "reason": {
+                    "enum": [
+                        "passes",
+                        "score",
+                        "cost",
+                        "time",
+                        "one_setup",
+                        "no_passes",
+                        "different_cases",
+                        "unknown_cost",
+                        "tie"
+                    ]
+                },
+                "early": { "type": "boolean" }
+            }
+        },
         "summary": {
             "type": "object",
             "additionalProperties": false,
             "required": [
+                "winner",
                 "attempts",
                 "setups",
                 "cases",
@@ -396,6 +421,7 @@
                 "count_order_differs"
             ],
             "properties": {
+                "winner": { "$ref": "#/$defs/winner" },
                 "attempts": {
                     "type": "array",
                     "items": {

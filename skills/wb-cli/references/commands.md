@@ -48,11 +48,12 @@ An eval compares setups of a Workbench, such as this version, the last one and a
 | `wb eval init .#name` | Create `evals/` with one example case. |
 | `wb eval <alias> --dry-run` | Show the plan. Starts nothing. |
 | `wb eval <alias> --calibrate --yes` | Prove the cases with their scripts and the judge, without agents. |
-| `wb eval <alias> --max-cost <usd> --yes` | Run it here, locally or in Docker, and print what got better or worse. |
+| `wb eval <alias> --max-cost <usd> --yes` | Run it here, locally or in Docker, and name the winner. |
 | `wb eval org/name[@version] --cloud --max-cost <usd> --yes` | Run a pushed version on workbenches.dev. Ctrl-C stops watching, not the eval. |
 | `wb eval show [id] [--failures]` | Print a result. Add `--case` or `--setup` for every answer with its evidence. |
+| `wb eval show --cloud` | List the newest evals on workbenches.dev with their IDs. |
 | `wb eval open <id> --case <case> --setup <setup> [--to <folder>]` | Restore an attempt's finished files. |
-| `wb eval rm <id> --yes` | Remove a local result and its files. Also `--older-than 30d`. |
+| `wb eval rm <id> --yes` | Remove a result and its files. A cloud eval goes for the whole organization. `--older-than 30d` covers local ones. |
 | `wb eval cancel <wbe_id>` | Stop a cloud eval. |
 
 Narrow a run with repeated `--case` and `--setup`, and change it with `--trials`, `--parallel` and `--runtime local|docker`. `--json` prints one document on stdout and needs `--yes`. A finished measurement exits 0 whatever it found, 1 when an attempt stayed broken or the eval was refused.

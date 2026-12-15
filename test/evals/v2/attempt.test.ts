@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+    mkdir,
+    readFile,
+    readlink,
+    rm,
+    stat,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { YAML } from 'bun';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
@@ -378,18 +386,39 @@ test('later steps keep ignored dependencies untracked and hand full tool records
 
 test('a link outside the workspace is left out and listed, and the attempt still finishes', async () => {
     const f = await fixture(async (directory, _prompt, host) => {
-        await mkdir(join(directory, '.venv/bin'), { recursive: true });
-        await symlink('/usr/bin/python3', join(directory, '.venv/bin/python'));
+        await symlink('/usr/bin', join(directory, 'tools'));
         await writeFile(join(directory, 'answer.py'), 'print("finished")');
         await host.emit({ type: 'output.text', data: { text: 'Finished' } });
     });
     const result = await f.attempt().run(undefined, async (step) => {
-        expect(step.archive?.omitted).toEqual(['work/.venv/bin/python']);
+        expect(step.archive?.omitted).toEqual(['work/tools']);
         expect(await readFile(join(step.files, 'answer.py'), 'utf8')).toBe(
             'print("finished")'
         );
     });
     expect(result.steps).toHaveLength(1);
+    await f.clean();
+});
+
+test("checks get a virtual environment's Python, and a lookalike link does not pass", async () => {
+    const f = await fixture(async (directory, _prompt, host) => {
+        for (const folder of ['.venv/bin', 'other/bin'])
+            await mkdir(join(directory, folder), { recursive: true });
+        await writeFile(join(directory, '.venv/pyvenv.cfg'), 'home = /usr/bin');
+        for (const folder of ['.venv', 'other'])
+            await symlink('/usr/bin/python3', join(directory, folder, 'bin/python'));
+        await symlink('python', join(directory, '.venv/bin/python3'));
+        await host.emit({ type: 'output.text', data: { text: 'Finished' } });
+    });
+    await f.attempt().run(undefined, async (step) => {
+        expect(await readlink(join(step.files, '.venv/bin/python'))).toBe(
+            '/usr/bin/python3'
+        );
+        expect(step.archive?.omitted.sort()).toEqual([
+            'work/.venv',
+            'work/other/bin/python',
+        ]);
+    });
     await f.clean();
 });
 

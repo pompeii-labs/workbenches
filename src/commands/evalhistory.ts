@@ -11,11 +11,12 @@ export const evalHistoryCommand = defineCommand({
     meta: {
         name: 'eval history',
         description:
-            'Show, open or remove local results; show, open or cancel wbe_ IDs on workbenches.dev',
+            'Show, open or remove local results and wbe_ IDs on workbenches.dev, and cancel wbe_ IDs',
     },
     args: {
         operation: { type: 'positional', required: true },
         id: { type: 'positional', required: false },
+        cloud: { type: 'boolean', default: false },
         case: { type: 'string' },
         setup: { type: 'string' },
         trial: { type: 'string' },
@@ -37,6 +38,15 @@ export const evalHistoryCommand = defineCommand({
                 args.id,
                 args
             );
+            return;
+        }
+        if (args.cloud) {
+            if (args.operation !== 'show' || args.id)
+                throw new WorkbenchError(
+                    'EVAL_OPTIONS_INVALID',
+                    'wb eval show --cloud lists the newest evals on workbenches.dev; every other command takes a cloud eval ID (wbe_...)'
+                );
+            await new EvalCloudCommand(CloudClient.from(data)).list(args.json);
             return;
         }
         if (args.operation === 'cancel')

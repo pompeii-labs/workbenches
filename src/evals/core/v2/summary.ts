@@ -7,6 +7,7 @@ import type {
     EvalV2Sum,
     EvalV2Summary,
 } from './resulttypes.js';
+import { EvalV2WinnerPick } from './winner.js';
 
 /** Computes the stored numbers once, without clocks, execution or storage. */
 export class EvalV2SummaryBuilder {
@@ -46,6 +47,8 @@ export class EvalV2SummaryBuilder {
             );
             const passed = graded.filter((row) => this.grade(row).passed).length;
             const spend = this.spend(rows);
+            const agent = spend.agent_cost.total;
+            const estimate = spend.agent_estimate.total;
             return {
                 setup: name,
                 score: this.mean(
@@ -61,8 +64,8 @@ export class EvalV2SummaryBuilder {
                 checks: answers.length,
                 ...spend,
                 cost_per_pass:
-                    passed && spend.cost.total !== null
-                        ? spend.cost.total / passed
+                    passed && agent !== null && estimate !== null
+                        ? (agent + estimate) / passed
                         : null,
                 median_time_ms: this.median(
                     graded.map((row) =>
@@ -140,6 +143,7 @@ export class EvalV2SummaryBuilder {
             .map((row) => row.setup);
         const spend = this.spend(this.data.attempts);
         return {
+            winner: new EvalV2WinnerPick(this.data, cases, setups).run(),
             attempts,
             setups,
             cases,

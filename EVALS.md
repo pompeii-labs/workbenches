@@ -58,10 +58,10 @@ judge: { model: openai/gpt-6.2-sol }
 | Key | Use |
 | --- | --- |
 | `setups` | The setups to compare. Without it, this version runs against the last different release, or against its own model without the Workbench when there is none |
-| `baseline` | The setup the others are compared with. Without it, nothing is called better or worse |
+| `baseline` | The setup the others are compared with, check by check. Without it, the result still names a winner |
 | `trials` | Attempts per case and setup. Default 3 |
 | `parallel` | Attempts at the same time. Default 1 |
-| `max_cost` | Stops starting new work at this many dollars, for agents and judge together |
+| `max_cost` | Stops starting new work at this many dollars, for agents and judge together. Optional |
 | `judge` | `{ model, runner, image }`. The model is required when a check uses `judge` |
 
 ### A Workbench setup
@@ -186,13 +186,17 @@ Local runs share your machine. Temporary copies keep the work apart, but they ar
 
 ## Read the result
 
+The report starts with the winner. Correctness decides first: the setup that passed the most attempts, then the higher score. When setups tie on both, the lower cost per pass wins. Prices within 10% of the cheapest count as the same, and then the faster setup wins. A win is marked early until enough cases show it is unlikely to be luck. That takes at least six cases for two setups, and more when you compare more.
+
+Nothing wins when nothing passed, when the setups weren't all graded on the same cases, or when the most correct setups tie and a price is unknown.
+
 - **Passed** counts attempts where every required check got a yes.
 - **Score** is the average share of yes answers, first per case and then over the cases. Optional checks count.
-- **Cost per pass** is everything a setup spent, failed attempts included, divided by its passes.
+- **Cost per pass** is what a setup's agents spent, failed attempts included, divided by its passes. The judge's cost is left out, because the setup didn't cause it. Work on a subscription counts at API prices.
 - **Now failing** and **Fixed** list the checks that got worse or better than the baseline, with a reason.
 - **Broken**, **Ungraded** and **Not run** attempts are listed apart. They count in the cost and never in a score.
 
-A setup is called better or worse only when the difference is unlikely to be luck. That takes at least six changed cases, and more when several setups are compared. With fewer, the report says it can't tell yet. Use the list of changed checks then, not the score.
+A setup is called better or worse than the baseline only when the difference in score is unlikely to be luck. Until then, use the list of changed checks, not the score.
 
 Read every failure before you trust a number, and look at some passes. When a Workbench changes, run the whole eval again.
 
@@ -209,7 +213,7 @@ wb eval rm --older-than 30d
 
 Every attempt's finished files, outcome, reply, transcript and full tool output are kept in the Workbench home until `wb eval rm`, readable only by you. The files are a `.tar.gz` with `work/` and `output/`, which `open` restores as `workspace/` and `output/`.
 
-`node_modules`, `__pycache__` and Python virtual environments are left out and listed. Checks still see them, except links that point outside the workspace. Finished work above 1 GiB compressed isn't kept, and the attempt is still graded. A judge's screenshots are kept up to 20 files and 20 MiB per step.
+`node_modules`, `__pycache__` and Python virtual environments are left out and listed. Checks still see them. Links that point outside the workspace are left out for checks too, except a virtual environment's link to its Python. Finished work above 1 GiB compressed isn't kept, and the attempt is still graded. A judge's screenshots are kept up to 20 files and 20 MiB per step.
 
 ## Run on workbenches.dev
 
@@ -217,22 +221,24 @@ Every attempt's finished files, outcome, reply, transcript and full tool output 
 
 ```sh
 wb eval example/expert@1.0.0 --cloud --max-cost 20
+wb eval show --cloud                  # the newest 20, with their IDs
 wb eval show <id>
 wb eval open <id> --case example --setup next
 wb eval cancel <id>
+wb eval rm <id>
 ```
 
-It takes `--case`, `--setup`, `--trials`, `--parallel`, `--max-cost`, `--worker`, `--dry-run`, `--yes` and `--json`, and needs a cap here or in `eval.yml`. Push a local package with `wb push` first. Without a version it uses the latest release.
+It takes `--case`, `--setup`, `--trials`, `--parallel`, `--max-cost`, `--worker`, `--dry-run`, `--yes` and `--json`. Push a local package with `wb push` first. Without a version it uses the latest release.
 
 With `--worker <name>`, every session runs on one of your organization's own machines instead, without sandbox hours. The worker must be online, run `wb` 1.13.0 or later, and have one runtime, Docker or local, that fits every setup. Agents use your own sign-in on that machine when there is one, and the judge uses the organization's key.
 
-The eval doesn't need your terminal. After Ctrl-C or a lost connection it goes on, and `show` finds it again. `show`, `open` and `cancel` recognize a cloud eval by its `wbe_` id. Results and files stay on workbenches.dev until you `open` them.
+The eval doesn't need your terminal. After Ctrl-C or a lost connection it goes on, and `show` finds it again. `show`, `open`, `cancel` and `rm` recognize a cloud eval by its `wbe_` id. Results and files stay on workbenches.dev until someone in the organization removes them with `rm`.
 
 ## The result document
 
 `--json`, and `result.json` in the Workbench home, follow the [result schema](schemas/eval/v2/result.schema.json). The schemas for `eval.yml` and `case.yml` are [next to it](schemas/eval/v2/).
 
-It records what is needed to check or repeat the eval: the Workbench and engine versions, every setup's package digest, runner, model, route and image, every case's digest and starting commit, the options, every attempt with its answers, evidence, cost, tokens and time, and the summary. Unknown costs are `null`, never 0. `known` next to a `null` total holds the part that is known. Comparisons use a paired permutation test over cases, with Holm's correction for several setups, at 0.05.
+It records what is needed to check or repeat the eval: the Workbench and engine versions, every setup's package digest, runner, model, route and image, every case's digest and starting commit, the options, every attempt with its answers, evidence, cost, tokens and time, and the summary. Unknown costs are `null`, never 0. `known` next to a `null` total holds the part that is known. `summary.winner` names the winning setup, or `null`, with the reason and whether it is early. Its test covers whatever beat each other setup, and counts every pair of setups. Comparisons with the baseline use a paired permutation test over cases, with Holm's correction for several setups, at 0.05.
 
 Host folders, values of declared variables and values that look like credentials are hidden. Transcripts, replies and files are named by keys and kept apart.
 

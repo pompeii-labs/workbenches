@@ -19,7 +19,7 @@ import { seedModelCatalogFixture } from './model-catalog-fixture.js';
 
 let home: string;
 let server: Bun.Server<undefined>;
-let requests: { path: string; body: unknown }[];
+let requests: { method: string; path: string; body: unknown }[];
 let response: Record<string, unknown>;
 let planned: Record<string, unknown>;
 let reads: number;
@@ -77,7 +77,7 @@ beforeEach(async () => {
             );
             const body: unknown =
                 request.method === 'POST' ? await request.json() : undefined;
-            requests.push({ path, body });
+            requests.push({ method: request.method, path, body });
             if (apiError)
                 return Response.json(
                     { error: { code: 'refused', message: 'The eval cannot run.' } },
@@ -186,7 +186,7 @@ test('cloud plan, confirmation, start and report use the real command', async ()
     const result = await cli(['example/expert@1.0.0', '--cloud', '--yes']);
     expect(result.code).toBe(0);
     expect(result.stderr).toContain('Eval plan: 1 case, 1 setup, 1 attempt each');
-    expect(result.stdout).toContain('No baseline, so no verdict');
+    expect(result.stdout).toContain('No baseline, so no changed-check lists');
     expect(result.stdout).toContain(evalId);
     expect(requests).toHaveLength(2);
     expect(requests[1]?.body).toMatchObject({
@@ -262,12 +262,12 @@ test('unchanged polls stay quiet and reads are at least three seconds apart', as
     expect((readTimes[1] ?? 0) - (readTimes[0] ?? 0)).toBeGreaterThanOrEqual(3_000);
     expect(result.stderr.match(/attempts done/g)).toHaveLength(1);
 }, 15_000);
-test('no cap, including JSON mode, starts nothing', async () => {
+test('an eval without a cap says so in its plan and starts', async () => {
     planned.max_cost_usd = null;
     const result = await cli(['example/expert', '--cloud', '--yes', '--json']);
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('--max-cost <USD>');
-    expect(requests).toHaveLength(1);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain('no cost cap');
+    expect(requests).toHaveLength(2);
 });
 test('dry run prints a plan, without requiring confirmation or starting', async () => {
     const result = await cli(['example/expert', '--cloud', '--dry-run', '--json']);
@@ -403,16 +403,41 @@ test('show on a running eval does not wait or copy history', async () => {
     expect(requests).toHaveLength(2);
     expect(await readdir(home)).not.toContain('evals');
 });
-test('cancel is service-only and rm is local-only', async () => {
+test('cancel is service-only', async () => {
     response = evaluation('cancelled');
     expect((await cli(['cancel', evalId])).stdout).toContain('cancelled');
     expect(requests[0]?.path).toBe(`/v1/evals/${evalId}/cancel`);
     requests.length = 0;
-    expect((await cli(['rm', evalId, '--yes'])).stderr).toContain('only removes local');
     expect((await cli(['cancel', localResult().id])).stderr).toContain(
         'local evaluations run in the foreground'
     );
     expect(requests).toHaveLength(0);
+});
+test('rm deletes a cloud eval only once it is confirmed', async () => {
+    const refused = await cli(['rm', evalId]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('requires --yes');
+    expect(requests.some(({ method }) => method === 'DELETE')).toBeFalse();
+    const result = await cli(['rm', evalId, '--yes']);
+    expect(result.stdout).toContain(`Removed ${evalId}`);
+    expect(requests.at(-1)).toMatchObject({
+        method: 'DELETE',
+        path: `/v1/evals/${evalId}`,
+    });
+});
+test('show --cloud lists the newest evals with their Workbench', async () => {
+    const { plan: _, result: __, ...row } = evaluation();
+    response = { evals: [row, { ...row, version: null }], next: null };
+    const line = `${evalId}  2026-12-01 00:00 UTC  completed  example/expert`;
+    expect((await cli(['show', '--cloud'])).stdout).toBe(`${line}@1.0.0\n${line}\n`);
+    expect(JSON.parse((await cli(['show', '--cloud', '--json'])).stdout)).toEqual(
+        response.evals
+    );
+    response = { evals: [], next: null };
+    expect((await cli(['show', '--cloud'])).stdout).toContain('No evaluations');
+    expect((await cli(['rm', '--cloud', '--older-than', '1d'])).stderr).toContain(
+        'takes a cloud eval ID'
+    );
 });
 test('unknown extra fields at every result level work and JSON retains them', async () => {
     const document = cloudResult();

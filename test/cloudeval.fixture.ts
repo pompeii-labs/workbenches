@@ -200,6 +200,8 @@ export function evaluation(status = 'completed') {
         stop_reason: null,
         workbench_id: 'fake-workbench',
         version_id: 'fake-version',
+        workbench: 'example/expert',
+        version: '1.0.0' as string | null,
         created_at: '2026-12-01T00:00:00Z',
         plan: plan(),
         result: status === 'running' || status === 'queued' ? null : cloudResult(),

@@ -1,8 +1,11 @@
 import { cp, lstat, readlink } from 'node:fs/promises';
-import { dirname, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { TransferRules } from './rules.js';
 
-/** Copies finished host workspace files on disk, preserving only contained symlinks. */
+/**
+ * Copies finished host workspace files on disk, preserving only contained
+ * symlinks and a virtual environment's link to its Python.
+ */
 export class PortableWorkspace {
     private readonly rules = new TransferRules('Workspace hand-off');
 
@@ -31,6 +34,16 @@ export class PortableWorkspace {
                         displayPath: name,
                         root: source,
                     };
+                    const environment = TransferRules.environmentFile(name, link.link);
+                    if (
+                        environment &&
+                        (
+                            await lstat(join(source, environment)).catch(
+                                () => undefined
+                            )
+                        )?.isFile()
+                    )
+                        return true;
                     if (onOmitted && this.rules.leaves(link)) {
                         onOmitted(name);
                         return false;

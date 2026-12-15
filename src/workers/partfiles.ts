@@ -24,7 +24,9 @@ export class WorkerPartFiles {
 
     static check(api: string, part: WorkerEval): void {
         const origin = new URL(api).origin;
-        const urls = part.kind === 'agent' ? [] : [part.work, part.hidden];
+        const urls = part.kind === 'agent' ? [] : [part.hidden];
+        if ('work' in part) urls.push(part.work);
+        if ('patch' in part && part.patch) urls.push(part.patch);
         if ('start' in part && part.start.kind === 'archive') urls.push(part.start.url);
         for (const url of urls) {
             const address = new URL(url);
@@ -95,7 +97,7 @@ export class WorkerPartFiles {
             });
             const archive = new EvalV2Archive(this.root, this.maximumBytes);
             if (hidden) await archive.unpackHidden(path, target, transferSignal);
-            else await archive.unpack(path, target, transferSignal);
+            else await archive.unpack(path, target, transferSignal, true);
             transferSignal.throwIfAborted();
             return target;
         } catch (error) {

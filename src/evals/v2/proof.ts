@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { RepositoryCredentials } from '../../repositories/credentials.js';
 import type { EvalFiles } from '../core/files.js';
 import type { EvalV2Case, EvalV2Step } from '../core/v2/contracts.js';
 import { EvalV2Grade } from '../core/v2/grading.js';
@@ -9,6 +8,7 @@ import type { EvalV2FileSet, EvalV2ProofHost } from '../core/v2/proof.js';
 import type { EvalV2ScriptGrade } from '../core/v2/scripts.js';
 import type { EvalV2Starting, EvalV2Tree } from '../core/v2/starting.js';
 import type { EvalV2Grading } from './grading.js';
+import { EvalV2Patch } from './patch.js';
 import { EvalV2Staging } from './staging.js';
 import { EvalV2TreeFiles } from './treefiles.js';
 
@@ -47,9 +47,7 @@ export class EvalV2ProofFiles implements EvalV2ProofHost {
                 const path = `${entry.directory}/${answer.patch}`;
                 const patch = join(await staging.directory(), 'answer.patch');
                 await writeFile(patch, await this.files.read(path));
-                await this.git(directory, ['init', '--quiet', '--template='], path);
-                await this.git(directory, ['apply', '--check', '--', patch], path);
-                await this.git(directory, ['apply', '--', patch], path);
+                await new EvalV2Patch(patch, path).apply(directory);
             }
             const step = 'steps' in entry ? entry.steps[0] : entry;
             if (!step) throw new Error(`Case ${entry.name} has no first step`);
@@ -90,32 +88,5 @@ export class EvalV2ProofFiles implements EvalV2ProofHost {
                 if (!failed) throw error;
             });
         }
-    }
-
-    private async git(cwd: string, args: string[], path: string) {
-        const child = Bun.spawn(
-            [
-                'git',
-                '-c',
-                'core.hooksPath=/dev/null',
-                '-c',
-                'core.fsmonitor=false',
-                ...args,
-            ],
-            {
-                cwd,
-                env: {
-                    ...new RepositoryCredentials(process.env).controlEnvironment(),
-                    GIT_CONFIG_GLOBAL: '/dev/null',
-                    GIT_CONFIG_SYSTEM: '/dev/null',
-                    GIT_CONFIG_NOSYSTEM: '1',
-                },
-                stdin: 'ignore',
-                stdout: 'ignore',
-                stderr: 'pipe',
-            }
-        );
-        const message = await new Response(child.stderr).text();
-        if (await child.exited) throw new Error(`${path}: ${message.trim()}`);
     }
 }

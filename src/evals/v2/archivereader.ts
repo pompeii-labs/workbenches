@@ -17,14 +17,17 @@ export class EvalV2ArchiveReader {
         path: string,
         target: string,
         roots: Record<string, string>,
-        signal?: AbortSignal
-    ): Promise<void> {
+        signal?: AbortSignal,
+        /** Restores each virtual environment's link to the Python of this machine. */
+        installed = false
+    ): Promise<string[]> {
         signal?.throwIfAborted();
         await mkdir(target, { mode: 0o700 });
         const extract = tar.extract();
         const paths = new Map<string, string>();
         const parents = new Set<string>();
         const links = new Map<string, string>();
+        const environments = new Map<string, string>();
         const directories = new Map<string, number>();
         const created = new Set<string>([target]);
         const ensure = async (directory: string) => {
@@ -105,13 +108,16 @@ export class EvalV2ArchiveReader {
                         link.includes('\0')
                     )
                         throw new Error(`Invalid archive link: ${name}`);
-                    rules.validateSymlink({
-                        root: join(target, root),
-                        parent: dirname(destination),
-                        link,
-                        displayPath: name,
-                    });
-                    links.set(name, link);
+                    const python =
+                        prefix === 'work' && TransferRules.environmentFile(name, link);
+                    if (!python)
+                        rules.validateSymlink({
+                            root: join(target, root),
+                            parent: dirname(destination),
+                            link,
+                            displayPath: name,
+                        });
+                    (python ? environments : links).set(name, link);
                     body.resume();
                 } else if (header.type === 'directory') {
                     await ensure(destination);
@@ -158,7 +164,14 @@ export class EvalV2ArchiveReader {
                             ])
                     )
                 );
-            for (const [name, link] of links) {
+            // A path can precede its environment, so this waits for every entry.
+            for (const [name, link] of environments)
+                if (
+                    paths.get(TransferRules.environmentFile(name, link) ?? '') !==
+                    'file'
+                )
+                    throw new Error(`Unsafe link: ${name}`);
+            for (const [name, link] of [...links, ...(installed ? environments : [])]) {
                 const root = roots[name.split('/')[0] ?? ''];
                 if (!root) throw new Error('Missing archive tree');
                 const destination = join(target, root, ...name.split('/').slice(1));
@@ -169,6 +182,7 @@ export class EvalV2ArchiveReader {
                 ([a], [b]) => b.length - a.length
             ))
                 await chmod(directory, mode);
+            return installed ? [] : [...environments.keys()];
         } catch (error) {
             extract.destroy();
             await new EvalFolder(target).remove().catch(() => undefined);

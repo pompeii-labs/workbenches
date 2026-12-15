@@ -1,4 +1,4 @@
-import type { EvalV2ProofRow } from '../core/v2/proof.js';
+import type { EvalV2ProofRow } from './proof.js';
 
 /** What a person reads after proving: each case, its example files, and why each one counts. */
 export class EvalV2ProofText {

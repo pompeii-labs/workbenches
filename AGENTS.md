@@ -116,7 +116,7 @@ Do not parse the human renderer when `--json` provides a stable machine-facing s
 
 ## Evaluate a Workbench
 
-An eval is a set of cases packaged with a Workbench, with yes or no checks answered by scripts or by a judge model that uses the finished work. `wb eval <alias>` runs every case on every setup and says which setup is better, worse, or too close to tell. Without `setups` it compares this version with the last release.
+An eval is a set of cases packaged with a Workbench, with yes or no checks answered by scripts or by a judge model that uses the finished work. `wb eval <alias>` runs every case on every setup and names the winner: most correct first, then cheapest, then fastest. A win is marked early until enough cases prove it. Without `setups` it compares this version with the last release.
 
 ```sh
 wb eval init .#core                                  # evals/eval.yml and one example case

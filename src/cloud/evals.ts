@@ -6,8 +6,17 @@ import type { CloudClient } from './client.js';
 import { type CloudEvalPlan, CloudEvalPlanning } from './evalplan.js';
 import { CloudEvalShape } from './evalshape.js';
 
-export interface CloudEval extends Record<string, unknown> {
+export interface CloudEvalListing extends Record<string, unknown> {
     id: string;
+    status: string;
+    created_at: string;
+    /** The evaluated Workbench as org/name. */
+    workbench: string;
+    /** Null when that version was deleted. */
+    version: string | null;
+}
+
+export interface CloudEval extends CloudEvalListing {
     status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
     progress: Record<
         | 'pending'
@@ -26,7 +35,6 @@ export interface CloudEval extends Record<string, unknown> {
     error?: string | null;
     workbench_id: string;
     version_id: string;
-    created_at: string;
     plan: CloudEvalPlan;
     result: EvalV2ReportDocument | null;
 }
@@ -79,6 +87,35 @@ export class CloudEvals {
         if (value.id !== id)
             throw new Error('The cloud API returned a different eval id');
         return value;
+    }
+
+    async list(): Promise<CloudEvalListing[]> {
+        const value = await this.client.request('/v1/evals?limit=20');
+        const record = RegistryClient.isRecord;
+        if (!record(value) || !Array.isArray(value.evals)) this.fail('evals');
+        return value.evals.map((row: unknown) => {
+            if (
+                !record(row) ||
+                typeof row.id !== 'string' ||
+                typeof row.status !== 'string' ||
+                typeof row.created_at !== 'string' ||
+                typeof row.workbench !== 'string' ||
+                (row.version !== null && typeof row.version !== 'string')
+            )
+                this.fail('evals');
+            return {
+                ...row,
+                id: row.id,
+                status: row.status,
+                created_at: row.created_at,
+                workbench: row.workbench,
+                version: row.version,
+            };
+        });
+    }
+
+    async remove(id: string): Promise<void> {
+        await this.client.request(this.path(id), { method: 'DELETE' });
     }
 
     async cancel(id: string): Promise<CloudEval> {
@@ -225,6 +262,8 @@ export class CloudEvals {
         if (
             typeof value.workbench_id !== 'string' ||
             typeof value.version_id !== 'string' ||
+            typeof value.workbench !== 'string' ||
+            (value.version !== null && typeof value.version !== 'string') ||
             typeof value.created_at !== 'string'
         )
             this.fail('identity');
@@ -244,6 +283,8 @@ export class CloudEvals {
             stop_reason: value.stop_reason,
             workbench_id: value.workbench_id,
             version_id: value.version_id,
+            workbench: value.workbench,
+            version: value.version,
             created_at: value.created_at,
             plan,
             result: value.result,

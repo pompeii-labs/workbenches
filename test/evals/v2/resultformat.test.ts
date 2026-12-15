@@ -242,7 +242,7 @@ test('counts gain percentages at twenty and case averages decide report order', 
     expect(report).toContain('20 of 23 (87%)');
     expect(report).not.toContain('1 of 4 (');
     expect(result.summary.setups.map((row) => row.score)).toEqual([0.5, 0.525]);
-    expect(report).toContain('Average case score decides the order');
+    expect(report).toContain('A score is the average over cases');
     expect(report.indexOf('Now failing')).toBeLessThan(report.indexOf('Fixed'));
     for (const line of report.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
 });
@@ -254,7 +254,7 @@ test('a setup without passes and a run under a minute say so', () => {
     input.attempts = [next, attempt('case0', 'last', true)];
     const report = new EvalV2Report(EvalV2Result.build(input)).text();
     expect(report).toMatch(/next +0 of 1 +0 of 1 +no passes +40 sec/);
-    expect(report).toMatch(/last \(0\.1\.0\) +1 of 1 +1 of 1 +\$0\.20 +1 min/);
+    expect(report).toMatch(/last \(0\.1\.0\) +1 of 1 +1 of 1 +\$0\.10 +1 min/);
 });
 
 test('terminal escapes, bidi, tabs and newlines stay plain in both views', () => {
@@ -306,14 +306,13 @@ test('full three-setup report pins check counts, regressions, fixes and unknown 
     );
     expect(new EvalV2Report(EvalV2Result.build(input)).text()).toBe(
         [
-            "next against last (0.1.0): can't tell yet",
-            '1 changed case; at least 7 are needed to settle this.',
-            "opus (plain) against last (0.1.0): can't tell yet",
-            '1 changed case; at least 7 are needed to settle this.',
+            'Winner: next (early)',
+            'It passed the most attempts.',
+            "Early, because 1 case can't rule out luck. That takes at least 7.",
             '',
             '              Score            Passed  Cost per pass  Median time',
-            'next          24 of 24 (100%)  3 of 3  $0.20          14 min',
-            'last (0.1.0)  23 of 24 (96%)   2 of 3  $0.30          15 min',
+            'next          24 of 24 (100%)  3 of 3  $0.10          14 min',
+            'last (0.1.0)  23 of 24 (96%)   2 of 3  $0.15          15 min',
             'opus (plain)  22 of 24 (92%)   1 of 3  unknown        10 min',
             '',
             'Now failing',

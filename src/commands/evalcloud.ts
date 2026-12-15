@@ -31,10 +31,6 @@ export class EvalCloudCommand {
             args['dry-run'] ? 'stdout' : 'stderr'
         );
         if (args['dry-run']) return;
-        if (plan.max_cost_usd === null && body.max_cost_usd === undefined)
-            throw new Error(
-                'Cloud evals require a cost cap; set max_cost in evals/eval.yml or pass --max-cost <USD>'
-            );
         if (!args.yes) {
             if (args.json || !process.stdin.isTTY || !process.stderr.isTTY)
                 throw new Error('Non-interactive eval requires --yes');
@@ -90,11 +86,44 @@ export class EvalCloudCommand {
         }
     }
 
+    /** The newest evals, for someone who no longer has an ID. */
+    async list(json: boolean): Promise<void> {
+        const evaluations = await this.evals.list();
+        if (json) {
+            this.output.text(JSON.stringify(evaluations));
+            return;
+        }
+        this.output.text(
+            evaluations
+                .map((row) =>
+                    CloudEvalPlanning.clean(
+                        `${row.id}  ${row.created_at.slice(0, 16).replace('T', ' ')} UTC  ${row.status.padEnd(9)}  ${row.workbench}${row.version ? `@${row.version}` : ''}`
+                    )
+                )
+                .join('\n') || 'No evaluations on workbenches.dev'
+        );
+    }
+
+    private async remove(id: string, yes: boolean): Promise<void> {
+        const { workbench } = await this.evals.read(id);
+        if (!yes) {
+            if (!process.stdin.isTTY || !process.stderr.isTTY)
+                throw new Error('Non-interactive removal requires --yes');
+            const accepted = await confirm({
+                message: `Delete ${CloudEvalPlanning.clean(`${id} of ${workbench}`)}, with its result and files, for everyone in the organization?`,
+            });
+            if (isCancel(accepted) || !accepted) return;
+        }
+        await this.evals.remove(id);
+        this.output.text(`Removed ${id}`);
+    }
+
     async history(
         operation: string,
         id: string,
         args: {
             json: boolean;
+            yes: boolean;
             failures?: boolean;
             case?: string | undefined;
             setup?: string | undefined;
@@ -102,11 +131,8 @@ export class EvalCloudCommand {
             to?: string | undefined;
         }
     ): Promise<void> {
-        if (operation === 'rm')
-            throw new Error(
-                'wb eval rm only removes local results; cloud evaluations stay on workbenches.dev'
-            );
-        if (operation === 'open') {
+        if (operation === 'rm') await this.remove(id, args.yes);
+        else if (operation === 'open') {
             const trial = args.trial === undefined ? undefined : Number(args.trial);
             if (trial !== undefined && (!Number.isSafeInteger(trial) || trial < 1))
                 throw new Error('--trial must be a positive integer');

@@ -17,4 +17,4 @@ Once approved:
 
 For every failed attempt, name the cause, classified as in `references/trials.md`. Propose the smallest general package fix for each class of failure. Never propose encoding a case, its wording, or its answer.
 
-Report per setup: attempts, passes, score, total spend, cost per pass, and top failure causes, then the proposed fixes. Failures and budget overruns first. Say when the verdict is that it can't tell yet. Leave no containers behind, and list what you cleaned up.
+Report the winner first, and whether it is early. Then per setup: attempts, passes, score, total spend, cost per pass, time, and top failure causes, then the proposed fixes. Never hide a failure or a budget overrun behind the winner. Leave no containers behind, and list what you cleaned up.

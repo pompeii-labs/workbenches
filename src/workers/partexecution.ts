@@ -9,10 +9,11 @@ import { EvalV2JudgeEvidence } from '../evals/v2/judgeevidence.js';
 import { EvalV2JudgeExecution } from '../evals/v2/judgeexecution.js';
 import { EvalV2JudgeWorkspace } from '../evals/v2/judgeworkspace.js';
 import { EvalV2Output } from '../evals/v2/output.js';
+import { EvalV2Patch } from '../evals/v2/patch.js';
 import { EvalWorkspace } from '../evals/workspace.js';
 import type { PreparedRuntime, RuntimePrepareRequest } from '../runtimes/contracts.js';
 import type { ResolvedWorkbench } from '../types.js';
-import type { WorkerEval } from './evalprotocol.js';
+import type { WorkerEval, WorkerEvalGraded } from './evalprotocol.js';
 import type { WorkerPartFiles } from './partfiles.js';
 import { WorkerPartRedaction } from './redaction.js';
 
@@ -60,7 +61,7 @@ export class WorkerPartExecution {
         if (part.kind !== 'scripts') await this.records([]);
         try {
             if (part.kind === 'scripts') {
-                const work = await this.files.archive(part.work, false, signal);
+                const graded = await this.graded(part, signal);
                 const hidden = await this.files.archive(part.hidden, true, signal);
                 const grade = await new EvalV2Grading(
                     this.workbench,
@@ -77,7 +78,7 @@ export class WorkerPartExecution {
                             ...(check.id ? { id: check.id } : {}),
                         })),
                     },
-                    join(work, 'workspace'),
+                    graded,
                     hidden,
                     signal,
                     part.checks.map((check) => check.timeout ?? minutes)
@@ -111,6 +112,31 @@ export class WorkerPartExecution {
         }
         await this.json('part.json', result);
         return result;
+    }
+
+    /** The files the scripts read: finished work, or a case's starting files with its answer applied. */
+    private async graded(
+        part: WorkerEvalGraded,
+        signal?: AbortSignal
+    ): Promise<string> {
+        if ('work' in part)
+            return join(
+                await this.files.archive(part.work, false, signal),
+                'workspace'
+            );
+        const start = await this.files.start(
+            part.start,
+            this.dependencies.environment,
+            signal
+        );
+        if (part.patch) {
+            const answer = await this.files.archive(part.patch, false, signal);
+            await new EvalV2Patch(
+                join(answer, 'workspace', 'answer.patch'),
+                'The answer does not apply to the starting files'
+            ).apply(start);
+        }
+        return start;
     }
 
     private async agent(
@@ -163,7 +189,8 @@ export class WorkerPartExecution {
                 'work',
                 work,
                 output,
-                finished.omitted
+                finished.omitted,
+                true
             );
             result.omitted = archive.omitted;
             if (!archive.kept)

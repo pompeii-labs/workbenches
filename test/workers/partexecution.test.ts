@@ -125,6 +125,11 @@ test('agent uses only starting files, refuses input and returns the portable wor
                 await runner.requestQuestion?.({ id: 'question', questions: [] })
             ).toEqual({ outcome: 'rejected' });
             await writeFile(join(runtime.workspaceDirectory, 'start.txt'), 'finished');
+            await mkdir(join(runtime.workspaceDirectory, 'node_modules'));
+            await writeFile(
+                join(runtime.workspaceDirectory, 'node_modules/dependency'),
+                'installed'
+            );
             await writeFile(
                 join(runtime.environment.WORKBENCH_OUTPUT_DIR ?? '', 'answer.txt'),
                 'returned'
@@ -167,6 +172,10 @@ test('agent uses only starting files, refuses input and returns the portable wor
         expect(await readFile(join(restored, 'workspace/start.txt'), 'utf8')).toBe(
             'finished'
         );
+        // The checks run in another session, from this copy.
+        expect(
+            await readFile(join(restored, 'workspace/node_modules/dependency'), 'utf8')
+        ).toBe('installed');
         expect(await readFile(join(restored, 'output/answer.txt'), 'utf8')).toBe(
             'returned'
         );
@@ -226,6 +235,58 @@ for (const [name, run, id] of [
                 'part.json',
                 'scripts.json',
             ]);
+        } finally {
+            await host.cleanup();
+            await f.clean();
+        }
+    });
+}
+
+for (const [name, patch, passed, broken] of [
+    ['starting files alone', undefined, false, null],
+    [
+        'the answer applied',
+        '--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-starting\n+solved\n',
+        true,
+        null,
+    ],
+    [
+        'an answer that does not fit',
+        '--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-other\n+solved\n',
+        null,
+        'The answer does not apply to the starting files: error:',
+    ],
+] as const) {
+    test(`scripts grade a case's own files with ${name}`, async () => {
+        const f = await PartFixture.create();
+        const host = await f.executor();
+        try {
+            const start = await f.archive({ 'source.txt': 'starting\n' });
+            const hidden = await f.hidden();
+            const run = `test ! -e .git && test ! -e answer.patch && test -f "$CASE/check.txt" && test "$(cat source.txt)" = solved`;
+            const result = await host.execution.run(
+                {
+                    kind: 'scripts',
+                    start: { kind: 'archive', url: start },
+                    ...(patch
+                        ? { patch: await f.archive({ 'answer.patch': patch }) }
+                        : {}),
+                    hidden,
+                    checks: [{ run, id: 'solved' }],
+                },
+                'Check',
+                1
+            );
+            if (broken) {
+                expect(result.broken).toStartWith(broken);
+                expect(await f.outputNames(host.output)).toEqual(['part.json']);
+                return;
+            }
+            expect(result.broken).toBeNull();
+            expect(
+                JSON.parse(await readFile(join(host.output, 'scripts.json'), 'utf8'))
+            ).toMatchObject({ passed, problems: [] });
+            expect(f.sessions).toBe(0);
         } finally {
             await host.cleanup();
             await f.clean();

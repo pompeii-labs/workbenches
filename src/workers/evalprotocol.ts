@@ -11,9 +11,22 @@ export interface WorkerEvalCheck {
     timeout?: number;
 }
 
+/** An agent's finished work, or a case's own files that show its checks tell right from wrong. */
+export type WorkerEvalGraded =
+    | { work: string }
+    | {
+          start: WorkerEvalStart;
+          /** An archive whose workspace holds only `answer.patch`. */
+          patch?: string;
+      };
+
 export type WorkerEval =
     | { kind: 'agent'; start: WorkerEvalStart }
-    | { kind: 'scripts'; work: string; hidden: string; checks: WorkerEvalCheck[] }
+    | ({
+          kind: 'scripts';
+          hidden: string;
+          checks: WorkerEvalCheck[];
+      } & WorkerEvalGraded)
     | { kind: 'judge'; start: WorkerEvalStart; work: string; hidden: string };
 
 /** Strict, credential-free diagnostics for the separately assigned execution boundary. */
@@ -34,7 +47,7 @@ export class WorkerEvalProtocol {
             };
         }
         if (part.kind === 'scripts') {
-            this.keys(part, ['kind', 'work', 'hidden', 'checks'], 'eval');
+            const graded = this.graded(part);
             if (!Array.isArray(part.checks)) throw this.bad('eval.checks');
             const ids = new Set<string>();
             const checks = part.checks.map((value: unknown) => {
@@ -70,12 +83,26 @@ export class WorkerEvalProtocol {
             });
             return {
                 kind: 'scripts',
-                work: this.url(part.work, 'eval.work'),
+                ...graded,
                 hidden: this.url(part.hidden, 'eval.hidden'),
                 checks,
             };
         }
         throw this.bad('eval.kind');
+    }
+
+    private graded(part: Record<string, unknown>): WorkerEvalGraded {
+        if (part.start === undefined) {
+            this.keys(part, ['kind', 'work', 'hidden', 'checks'], 'eval');
+            return { work: this.url(part.work, 'eval.work') };
+        }
+        this.keys(part, ['kind', 'start', 'patch', 'hidden', 'checks'], 'eval');
+        return {
+            start: this.start(part.start),
+            ...(part.patch === undefined
+                ? {}
+                : { patch: this.url(part.patch, 'eval.patch') }),
+        };
     }
 
     private start(value: unknown): WorkerEvalStart {

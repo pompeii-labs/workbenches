@@ -133,6 +133,7 @@ export interface EvalV2SetupSummary {
     agent_estimate: EvalV2Sum;
     judge_estimate: EvalV2Sum;
     subscription: boolean;
+    /** The agent's cost per pass, with subscription work at its API price. */
     cost_per_pass: number | null;
     median_time_ms: number | null;
 }
@@ -157,7 +158,26 @@ export interface EvalV2Comparison {
     disagreement: boolean;
 }
 
+/** The best setup: most passes, then score, then the agent's price, then speed. */
+export interface EvalV2Winner {
+    setup: string | null;
+    /** What decided it, or why no setup won. */
+    reason:
+        | 'passes'
+        | 'score'
+        | 'cost'
+        | 'time'
+        | 'one_setup'
+        | 'no_passes'
+        | 'different_cases'
+        | 'unknown_cost'
+        | 'tie';
+    /** True until enough cases show that the win is unlikely to be luck. */
+    early: boolean;
+}
+
 export interface EvalV2Summary {
+    winner: EvalV2Winner;
     attempts: {
         case: string;
         setup: string;

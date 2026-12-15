@@ -6,6 +6,7 @@ import type {
     EvalV2SetupSummary,
     EvalV2Sum,
 } from '../core/v2/resulttypes.js';
+import { EvalV2WinnerPick } from '../core/v2/winner.js';
 
 type EvalV2KeptFiles = Pick<
     EvalV2ResultStep,
@@ -77,7 +78,16 @@ export class EvalV2Report {
                 ),
                 ''
             );
+        lines.push(...this.winner());
         for (const comparison of summary.comparisons) {
+            // A named winner already says how sure the result is.
+            if (
+                summary.winner.setup !== null &&
+                comparison.verdict === 'unclear' &&
+                !comparison.omitted_cases.length &&
+                !comparison.disagreement
+            )
+                continue;
             const verdict =
                 comparison.verdict === 'unclear'
                     ? "can't tell yet"
@@ -111,12 +121,12 @@ export class EvalV2Report {
                 );
         }
         if (!this.document.baseline)
-            lines.push('No baseline, so no verdict or changed-check lists.');
+            lines.push('No baseline, so no changed-check lists.');
         lines.push('', ...this.table());
         if (summary.count_order_differs)
             lines.push(
                 ...this.wrap(
-                    'Average case score decides the order, not the total yes answers shown here.'
+                    'A score is the average over cases, so it can rank setups differently from the total yes answers shown here.'
                 )
             );
         if (this.document.baseline) {
@@ -292,9 +302,49 @@ export class EvalV2Report {
         return lines.join('\n').trimEnd();
     }
 
+    private winner(): string[] {
+        const { winner, cases } = this.document.summary;
+        const { setup, reason } = winner;
+        if (reason === 'one_setup') return [];
+        const reasons = {
+            passes: 'It passed the most attempts.',
+            score: 'Tied with the next best on passes per case, with a higher score.',
+            cost: 'As correct as the next best, for less.',
+            time: 'As correct as the next best at about the same price, and faster.',
+            no_passes: 'Nothing passed.',
+            different_cases: "The setups weren't all graded on the same cases.",
+            unknown_cost: 'The most correct setups are tied, and a price is unknown.',
+            tie: 'The best setups are tied on passes, score, price and time.',
+        };
+        if (setup === null) return this.wrap(`No winner. ${reasons[reason]}`);
+        const graded = cases.filter((entry) =>
+            entry.setups.some((row) => row.graded)
+        ).length;
+        const needed = EvalV2WinnerPick.minimumCases(this.document.setups.length);
+        return [
+            ...this.wrap(
+                `Winner: ${this.label(setup)}${winner.early ? ' (early)' : ''}`
+            ),
+            ...this.wrap(reasons[reason]),
+            ...(winner.early
+                ? this.wrap(
+                      graded < needed
+                          ? `Early, because ${graded} ${graded === 1 ? 'case' : 'cases'} can't rule out luck. That takes at least ${needed}.`
+                          : 'Early, because the difference could still be luck.'
+                  )
+                : []),
+        ];
+    }
+
     private table(): string[] {
-        const rows = [...this.document.summary.setups]
-            .sort((left, right) => (right.score ?? -1) - (left.score ?? -1))
+        const { winner, setups } = this.document.summary;
+        const rows = [...setups]
+            .sort(
+                (left, right) =>
+                    Number(right.setup === winner.setup) -
+                        Number(left.setup === winner.setup) ||
+                    (right.score ?? -1) - (left.score ?? -1)
+            )
             .map((row) => [
                 this.label(row.setup),
                 this.count(row.yes, row.checks),
@@ -332,16 +382,9 @@ export class EvalV2Report {
 
     private price(row: EvalV2SetupSummary): string {
         if (!row.passed) return 'no passes';
-        if (row.subscription) {
-            const estimate = row.agent_estimate.total;
-            const judge = row.judge_estimate.total;
-            return estimate === null || judge === null || row.cost.total === null
-                ? 'subscription'
-                : `$${((estimate + judge + row.cost.total) / row.passed).toFixed(2)} estimate`;
-        }
-        return row.cost_per_pass === null
-            ? 'unknown'
-            : `$${row.cost_per_pass.toFixed(2)}`;
+        if (row.agent_estimate.total === null) return 'subscription';
+        if (row.cost_per_pass === null) return 'unknown';
+        return `$${row.cost_per_pass.toFixed(2)}${row.agent_estimate.total ? ' estimate' : ''}`;
     }
 
     private money(sum: EvalV2Sum): string {

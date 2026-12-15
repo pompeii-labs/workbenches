@@ -31,12 +31,12 @@ Docker measures the expertise and its environment. Local measures only the exper
 
 Start with `wb eval show <id> --failures`, and open some of the work with `wb eval open <id> --case <case> --setup <setup>`, passes included. Check that each no is fair before you believe a number.
 
-A verdict needs at least six changed cases. With fewer, report which checks were fixed or broke, not the percentage. Compare cost per pass, not the price per token. Broken and ungraded attempts count in the cost and never as failures.
+The result names a winner: most correct first, then cheapest per pass, then fastest. It is marked early until enough cases prove it, at least six for two setups. An early winner is a good guess, so also report which checks were fixed or broke. Compare cost per pass, not the price per token. Broken and ungraded attempts count in the cost and never as failures.
 
 ## Improve
 
 Find the cause of each failure: a missing rule, a missing procedure or reference, a gap in the gate, a missing template or tool, or a model that can't do the work. Make the smallest general fix. Never copy a case's wording or answer into the package. Remove what doesn't help: a setup without a skill shows what that skill is worth.
 
-Then run the whole eval again. Never rerun one attempt until it passes, and never mix versions in one number. Report passes, score, cost per pass, what was fixed, what broke, and what still fails.
+Then run the whole eval again. Never rerun one attempt until it passes, and never mix versions in one number. Report the winner, passes, score, cost per pass, what was fixed, what broke, and what still fails.
 
 Evals with `spec: 1` still run. They use `--vs provider/model` and `train` and `holdout` folders instead of setups.

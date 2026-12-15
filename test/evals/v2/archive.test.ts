@@ -84,6 +84,79 @@ test('archive restores executable files, links, build output and returned files 
     }
 });
 
+test('a copy for checks keeps installed packages, and opening it leaves out the link to Python', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
+    try {
+        const workspace = join(root, 'workspace');
+        const output = join(root, 'output');
+        for (const path of [
+            join(workspace, 'node_modules'),
+            join(workspace, '.venv/bin'),
+            output,
+        ])
+            await mkdir(path, { recursive: true });
+        await writeFile(join(workspace, 'node_modules/a'), 'installed');
+        await symlink('/usr/bin/python3', join(workspace, '.venv/bin/python3.12'));
+        await symlink('python3.12', join(workspace, '.venv/bin/python'));
+        const archive = new EvalV2Archive(join(root, 'archives'));
+        await expect(
+            archive.write('lookalike', workspace, output, [], true)
+        ).rejects.toThrow('Absolute symlink');
+        await writeFile(join(workspace, '.venv/pyvenv.cfg'), 'home = /usr/bin');
+        const { path, omitted } = await archive.write(
+            'work',
+            workspace,
+            output,
+            [],
+            true
+        );
+        if (!path) throw new Error('Archive not kept');
+        expect(omitted).toEqual([]);
+        const graded = join(root, 'graded');
+        expect(await archive.unpack(path, graded, undefined, true)).toEqual([]);
+        expect(await readlink(join(graded, 'workspace/.venv/bin/python3.12'))).toBe(
+            '/usr/bin/python3'
+        );
+        const opened = join(root, 'opened');
+        expect(await archive.unpack(path, opened)).toEqual([
+            'work/.venv/bin/python3.12',
+        ]);
+        expect(await readFile(join(opened, 'workspace/node_modules/a'), 'utf8')).toBe(
+            'installed'
+        );
+        expect(await readdir(join(opened, 'workspace/.venv/bin'))).toEqual(['python']);
+    } finally {
+        await new EvalFolder(root).remove();
+    }
+});
+
+test('an archive cannot pass another absolute link off as an environment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
+    try {
+        const path = join(root, 'bad.gz');
+        await writeFile(
+            path,
+            gzipSync(
+                TarArchive.pack([
+                    {
+                        name: 'work/bin/python',
+                        type: 'symlink',
+                        mode: 0o777,
+                        content: new Uint8Array(),
+                        link: '/usr/bin/python3',
+                    },
+                ]).bytes
+            )
+        );
+        await expect(
+            new EvalV2Archive(root).unpack(path, join(root, 'target'), undefined, true)
+        ).rejects.toThrow('Unsafe link');
+        expect(await readdir(root)).toEqual(['bad.gz']);
+    } finally {
+        await new EvalFolder(root).remove();
+    }
+});
+
 test('archive refuses indirectly escaping links and removes partial restoration', async () => {
     const root = await mkdtemp(join(tmpdir(), 'workbench-eval-archive-'));
     try {

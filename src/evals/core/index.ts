@@ -80,6 +80,7 @@ export {
     type EvalV2ProofHost,
     type EvalV2ProofRow,
 } from './v2/proof.js';
+export { EvalV2ProofText } from './v2/prooftext.js';
 export {
     type EvalV2Registry,
     type EvalV2Release,
