@@ -133,6 +133,25 @@ export class RuntimeProviderContract {
                         await rm(join(workspace, 'leaving'));
                     }
                 }
+                // An absolute link into the workspace as the agent saw it, as Bun writes.
+                await symlink(
+                    `${runtime.workspaceDirectory}/node_modules/tool/bin.js`,
+                    join(workspace, 'node_modules/.bin/absolute')
+                );
+                const relinked = new EvalFinishedWorkspace();
+                try {
+                    const copy = await relinked.capture(runtime);
+                    expect(relinked.omitted).toEqual([]);
+                    expect(
+                        await readlink(join(copy, 'node_modules/.bin/absolute'))
+                    ).toBe('../tool/bin.js');
+                    expect(
+                        await readFile(join(copy, 'node_modules/.bin/absolute'), 'utf8')
+                    ).toBe('installed tool');
+                } finally {
+                    await relinked.cleanup();
+                    await rm(join(workspace, 'node_modules/.bin/absolute'));
+                }
                 await promisify(execFile)('mkfifo', [join(workspace, 'fifo')]);
                 const failed = new EvalFinishedWorkspace();
                 try {

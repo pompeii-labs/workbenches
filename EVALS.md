@@ -213,7 +213,7 @@ wb eval rm --older-than 30d
 
 Every attempt's finished files, outcome, reply, transcript and full tool output are kept in the Workbench home until `wb eval rm`, readable only by you. The files are a `.tar.gz` with `work/` and `output/`, which `open` restores as `workspace/` and `output/`.
 
-`node_modules`, `__pycache__` and Python virtual environments are left out and listed. Checks still see them. Links that point outside the workspace are left out for checks too, except a virtual environment's link to its Python. Finished work above 1 GiB compressed isn't kept, and the attempt is still graded. A judge's screenshots are kept up to 20 files and 20 MiB per step.
+`node_modules`, `__pycache__` and Python virtual environments are left out and listed. Checks still see them. Links that point outside the workspace are left out for checks too, except a virtual environment's link to its Python. An absolute link into the workspace, as Bun writes for a `file:` package, is kept and made relative. When a left-out link was inside a `node_modules`, that whole `node_modules` is left out, so the check's setup installs it again instead of getting half of it. Finished work above 1 GiB compressed isn't kept, and the attempt is still graded. A judge's screenshots are kept up to 20 files and 20 MiB per step.
 
 ## Run on workbenches.dev
 

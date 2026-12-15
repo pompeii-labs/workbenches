@@ -1,3 +1,4 @@
+import { WorkspaceLinks } from '../staging/links.js';
 import { quote } from '../staging/shell.js';
 import { TarArchive, type TarEntry } from '../staging/tar.js';
 import type { RemoteSandbox } from './runtime.js';
@@ -109,6 +110,11 @@ export class RemoteGrading {
             const entries = tar.entries({ maximumBytes }).flatMap((entry) => {
                 const name = entry.name.replace(/^\.\//, '').replace(/\/$/, '');
                 if (!name || name === '.') return [];
+                const inside = entry.link
+                    ? WorkspaceLinks.relink(name, entry.link, workspaceDirectory)
+                    : undefined;
+                // RemoteGrading.workspace still refuses one that climbs out.
+                if (inside !== undefined) return [{ ...entry, name, link: inside }];
                 if (entry.link && RemoteGrading.leaves(name, entry.link)) {
                     if (!name.split('/').includes('.git')) onOmitted?.(name);
                     return [];

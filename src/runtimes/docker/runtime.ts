@@ -348,7 +348,8 @@ export class DockerRuntime implements PreparedRuntime {
         return new PortableWorkspace().copy(
             this.options.request.workspaceDirectory,
             directory,
-            onOmitted
+            onOmitted,
+            this.workspaceDirectory
         );
     }
 
