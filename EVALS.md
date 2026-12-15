@@ -125,7 +125,7 @@ Quote commits. YAML reads some of them as numbers, and those are refused.
 
 Every check has `run` or `judge`. `optional: true` counts in the score and can't fail the attempt.
 
-**`run` is a command** in a copy of the finished work. Exit 0 is yes, and other exits are no. Use it for facts: it builds, the API returns the change, the file has the right rows.
+**`run` is a command** in a copy of the finished work. Exit 0 is yes, and ordinary nonzero exits are no. Exit 125 means the check could not grade, for example `bun install || exit 125`, and leaves the attempt ungraded, counting for nobody. This also applies to scripts that write `$RESULT`: exit 125 takes precedence over its contents. Use it for facts: it builds, the API returns the change, the file has the right rows.
 
 **`judge` is a sentence that is true or false.** Another model opens the finished work, runs it, uses it as a person would, and answers with its evidence. Use it for what a person would see or read. Say exactly what to do and what must or must not happen. "Typing doesn't delete it" leaves room for a click, "Select the whole block, then type. Nothing in it changes" doesn't.
 
@@ -144,7 +144,7 @@ A script can answer several checks itself. Leave out `id`, and write JSON to `$R
 { "checks": [{ "id": "builds", "pass": true, "note": "Built in 4 s", "optional": false }] }
 ```
 
-Scripts run in the evaluated Workbench's environment, whichever setup did the work. Install and build in the workspace or in `$TMPDIR`, because programs can't run from `/tmp` in Docker. A command that can't be found, runs out of time, is killed or writes an invalid `$RESULT` is a grading problem, not a no, and leaves the attempt ungraded. `timeout` applies to each command.
+Scripts run in the evaluated Workbench's environment, whichever setup did the work. Install and build in the workspace or in `$TMPDIR`, because programs can't run from `/tmp` in Docker. A command that can't be found, runs out of time, is killed or writes an invalid `$RESULT` is a grading problem, not a no, and leaves the attempt ungraded. Failure notes show the first error, failure, assertion or stack line, skipping script-exit summaries, or the last non-empty line if none matches. `timeout` applies to each command.
 
 ### The judge
 

@@ -180,6 +180,55 @@ test('judge sees cumulative starting diff, prior prompts, author reply and outpu
     expect(await readFile(counter, 'utf8')).toBe('3');
 });
 
+for (const kind of ['single', 'reported', 'ordinary'] as const) {
+    test(`${kind} check distinguishes an ungraded attempt from a no`, async () => {
+        const f = await fixture();
+        const command =
+            kind === 'reported'
+                ? `if test ! -f greeting.txt; then printf '%s' '{"checks":[{"id":"works","pass":false}]}' > "$RESULT"; exit 0; fi; printf '%s' '{"checks":[{"id":"works","pass":true}]}' > "$RESULT"; printf 'error: install failed\\nsummary\\n'; exit 125`
+                : `test -f greeting.txt || exit 1; printf 'AssertionError: expected greeting\\nerror: script "test" exited with code 1\\n'; exit ${kind === 'single' ? 125 : 1}`;
+        await writeFile(
+            join(f.packageDirectory, 'evals/cases/task/case.yml'),
+            `prompt: Work\nchecks:\n  - ${kind === 'reported' ? '' : 'id: works\n    '}run: ${JSON.stringify(command)}\n`
+        );
+        const result = await f.run(['eval', 'example', '--yes', '--json']);
+        expect(result.code, result.stderr).toBe(0);
+        const document = EvalResult.parse(result.stdout);
+        for (const attempt of document.attempts) {
+            expect(attempt.status).toBe(kind === 'ordinary' ? 'graded' : 'ungraded');
+            if (kind === 'ordinary') {
+                expect(attempt.steps[0]?.answers[0]?.pass).toBe(false);
+                expect(attempt.steps[0]?.answers[0]?.note).toBe(
+                    'AssertionError: expected greeting'
+                );
+            } else {
+                expect(attempt.reason).toContain('check reported it could not grade');
+                expect(attempt.reason).toContain(
+                    kind === 'reported'
+                        ? 'error: install failed'
+                        : 'AssertionError: expected greeting'
+                );
+                expect(attempt.steps[0]?.answers).toEqual([]);
+            }
+        }
+        expect(
+            document.summary.setups.every(
+                (row) =>
+                    row.graded === (kind === 'ordinary' ? 1 : 0) &&
+                    row.passed === 0 &&
+                    row.yes === 0
+            )
+        ).toBe(true);
+        const shown = await f.run(['eval', 'show', document.id, '--failures']);
+        expect(shown.stdout).toContain(
+            kind === 'reported'
+                ? 'error: install failed'
+                : 'AssertionError: expected greeting'
+        );
+        expect(shown.stdout).not.toContain('script "test" exited');
+    });
+}
+
 test('unresolved judge checks remain ungraded after two fresh sessions, never failed', async () => {
     const f = await fixture();
     const config = join(f.packageDirectory, 'evals/eval.yml');
