@@ -1,5 +1,5 @@
-import { EvalV2Result } from '../src/evals/core/v2/result.js';
-import type { EvalV2ResultAttempt } from '../src/evals/core/v2/resulttypes.js';
+import { EvalResult } from '../src/evals/core/result.js';
+import type { EvalResultAttempt } from '../src/evals/core/resulttypes.js';
 
 export const evalId = 'wbe_abcdefghijklmnopqrstuvwx';
 export const attemptId = '11111111-1111-4111-8111-111111111111';
@@ -22,8 +22,8 @@ export const setup = {
     image: null,
     swaps: {},
 };
-export function localResult(attempts?: EvalV2ResultAttempt[]) {
-    return EvalV2Result.build({
+export function localResult(attempts?: EvalResultAttempt[]) {
+    return EvalResult.build({
         id: 'eval_11111111-1111-4111-8111-111111111111',
         workbench: { name: 'expert', version: '1.0.0' },
         engine_version: '1',

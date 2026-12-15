@@ -2,7 +2,7 @@ import { confirm, isCancel } from '@clack/prompts';
 import { defineCommand } from 'citty';
 import { CloudClient } from '../cloud/client.js';
 import { WorkbenchError } from '../evals/core/error.js';
-import { EvalV2History } from '../evals/v2/history.js';
+import { EvalHistory } from '../evals/history.js';
 import { workbenchHome } from '../storage.js';
 import { EvalCloudCommand } from './evalcloud.js';
 import { CliPresenter } from './presenter.js';
@@ -53,7 +53,7 @@ export const evalHistoryCommand = defineCommand({
             throw new Error(
                 'wb eval cancel requires a cloud eval ID (wbe_...); local evaluations run in the foreground and stop with Ctrl-C'
             );
-        const history = new EvalV2History(workbenchHome());
+        const history = new EvalHistory(workbenchHome());
         const output = new CliPresenter({ color: false });
         const filters = {
             ...(args.case ? { case: args.case } : {}),

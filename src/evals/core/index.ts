@@ -1,91 +1,91 @@
+export { EvalBudget } from './budget.js';
+export { EvalComparisonTest } from './comparison.js';
+export type {
+    EvalAnswer,
+    EvalCase,
+    EvalCaseWorkspace,
+    EvalCheck,
+    EvalDefinition,
+    EvalMember,
+    EvalRunners,
+    EvalSetup,
+    EvalStep,
+    EvalWorkbench,
+} from './contracts.js';
 export { WorkbenchError } from './error.js';
 export type { EvalBundle, EvalFile, EvalFileDetails, EvalFiles } from './files.js';
+export { EvalFormat } from './format.js';
+export { EvalFrozenFiles } from './frozenfiles.js';
+export { EvalGrade } from './grading.js';
+export { EvalHidden } from './hidden.js';
+export {
+    EvalJudge,
+    type EvalJudgeGrade,
+    type EvalJudgeSession,
+    type EvalJudgeSessionResult,
+} from './judge.js';
+export { type EvalJudgeAnswer, EvalJudgeAnswers } from './judgeanswers.js';
+export { EvalJudgeInstructions } from './judgeinstructions.js';
+export { EvalJudgePrompt } from './judgeprompt.js';
+export { EvalOrder } from './order.js';
 export { prepareJudge } from './package.js';
+export { type EvalPackage, EvalPackages } from './packages.js';
+export { EvalPlain } from './plain.js';
+export {
+    type EvalBuiltSetup,
+    type EvalInspection,
+    EvalPlanner,
+    type EvalPlanningHost,
+} from './planner.js';
+export {
+    type EvalFileSet,
+    EvalProof,
+    type EvalProofHost,
+    type EvalProofRow,
+} from './proof.js';
+export { EvalProofText } from './prooftext.js';
 export { EvalReader } from './reader.js';
-export { EvalV2Budget } from './v2/budget.js';
-export { EvalV2ComparisonTest } from './v2/comparison.js';
+export {
+    type EvalRegistry,
+    type EvalRelease,
+    EvalResolution,
+    type EvalResolvedSetup,
+    type EvalSource,
+} from './resolution.js';
+export { EvalResult } from './result.js';
 export type {
-    EvalV2Answer,
-    EvalV2Case,
-    EvalV2Check,
-    EvalV2Definition,
-    EvalV2Member,
-    EvalV2Runners,
-    EvalV2Setup,
-    EvalV2Step,
-    EvalV2Workbench,
-    EvalV2Workspace,
-} from './v2/contracts.js';
-export { EvalV2Files } from './v2/files.js';
-export { EvalV2Format } from './v2/format.js';
-export { EvalV2Grade } from './v2/grading.js';
-export { EvalV2Hidden } from './v2/hidden.js';
+    EvalCharge,
+    EvalComparison,
+    EvalResultAnswer,
+    EvalResultAttempt,
+    EvalResultCase,
+    EvalResultCheck,
+    EvalResultData,
+    EvalResultDocument,
+    EvalResultSetup,
+    EvalResultStep,
+    EvalSetupSummary,
+    EvalSum,
+    EvalSummary,
+} from './resulttypes.js';
 export {
-    EvalV2Judge,
-    type EvalV2JudgeGrade,
-    type EvalV2JudgeSession,
-    type EvalV2JudgeSessionResult,
-} from './v2/judge.js';
-export { type EvalV2JudgeAnswer, EvalV2JudgeAnswers } from './v2/judgeanswers.js';
-export { EvalV2JudgeInstructions } from './v2/judgeinstructions.js';
-export { EvalV2JudgePrompt } from './v2/judgeprompt.js';
-export { EvalV2Order } from './v2/order.js';
-export { type EvalV2Package, EvalV2Packages } from './v2/packages.js';
-export { EvalV2Plain } from './v2/plain.js';
+    type EvalScriptAnswer,
+    type EvalScriptExecution,
+    type EvalScriptGrade,
+    type EvalScriptProblem,
+    EvalScripts,
+} from './scripts.js';
+export { type EvalOverrides, EvalSelection } from './selection.js';
 export {
-    type EvalV2BuiltSetup,
-    type EvalV2Inspection,
-    EvalV2Planner,
-    type EvalV2PlanningHost,
-} from './v2/planner.js';
+    type EvalCommit,
+    type EvalCommits,
+    EvalStarting,
+    type EvalTree,
+} from './starting.js';
 export {
-    type EvalV2FileSet,
-    EvalV2Proof,
-    type EvalV2ProofHost,
-    type EvalV2ProofRow,
-} from './v2/proof.js';
-export { EvalV2ProofText } from './v2/prooftext.js';
-export {
-    type EvalV2Registry,
-    type EvalV2Release,
-    EvalV2Resolution,
-    type EvalV2ResolvedSetup,
-    type EvalV2Source,
-} from './v2/resolution.js';
-export { EvalV2Result } from './v2/result.js';
-export type {
-    EvalV2Charge,
-    EvalV2Comparison,
-    EvalV2ResultAnswer,
-    EvalV2ResultAttempt,
-    EvalV2ResultCase,
-    EvalV2ResultCheck,
-    EvalV2ResultData,
-    EvalV2ResultDocument,
-    EvalV2ResultSetup,
-    EvalV2ResultStep,
-    EvalV2SetupSummary,
-    EvalV2Sum,
-    EvalV2Summary,
-} from './v2/resulttypes.js';
-export {
-    type EvalV2ScriptAnswer,
-    type EvalV2ScriptExecution,
-    type EvalV2ScriptGrade,
-    type EvalV2ScriptProblem,
-    EvalV2Scripts,
-} from './v2/scripts.js';
-export { type EvalV2Overrides, EvalV2Selection } from './v2/selection.js';
-export {
-    type EvalV2Commit,
-    type EvalV2Commits,
-    EvalV2Starting,
-    type EvalV2Tree,
-} from './v2/starting.js';
-export {
-    type EvalV2AttemptHost,
-    EvalV2Suite,
-    type EvalV2SuiteStore,
-} from './v2/suite.js';
-export { EvalV2SummaryBuilder } from './v2/summary.js';
+    type EvalAttemptHost,
+    EvalSuite,
+    type EvalSuiteStore,
+} from './suite.js';
+export { EvalSummaryBuilder } from './summary.js';
 export { EvalWorkspace } from './workspace.js';

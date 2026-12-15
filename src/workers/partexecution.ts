@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { EvalArchive } from '../evals/archive.js';
 import { EvalExecution, type EvalExecutionDependencies } from '../evals/execution.js';
 import { DiskEvalFiles } from '../evals/files.js';
 import { EvalFinishedWorkspace } from '../evals/finished.js';
-import { EvalV2Archive } from '../evals/v2/archive.js';
-import { EvalV2Grading } from '../evals/v2/grading.js';
-import { EvalV2JudgeEvidence } from '../evals/v2/judgeevidence.js';
-import { EvalV2JudgeExecution } from '../evals/v2/judgeexecution.js';
-import { EvalV2JudgeWorkspace } from '../evals/v2/judgeworkspace.js';
-import { EvalV2Output } from '../evals/v2/output.js';
-import { EvalV2Patch } from '../evals/v2/patch.js';
+import { EvalGrading } from '../evals/grading.js';
+import { EvalJudgeEvidence } from '../evals/judgeevidence.js';
+import { EvalJudgeExecution } from '../evals/judgeexecution.js';
+import { EvalJudgeWorkspace } from '../evals/judgeworkspace.js';
+import { EvalOutput } from '../evals/output.js';
+import { EvalPatch } from '../evals/patch.js';
 import { EvalWorkspace } from '../evals/workspace.js';
 import type { PreparedRuntime, RuntimePrepareRequest } from '../runtimes/contracts.js';
 import type { ResolvedWorkbench } from '../types.js';
@@ -63,7 +63,7 @@ export class WorkerPartExecution {
             if (part.kind === 'scripts') {
                 const graded = await this.graded(part, signal);
                 const hidden = await this.files.archive(part.hidden, true, signal);
-                const grade = await new EvalV2Grading(
+                const grade = await new EvalGrading(
                     this.workbench,
                     new DiskEvalFiles(),
                     '',
@@ -131,7 +131,7 @@ export class WorkerPartExecution {
         );
         if (part.patch) {
             const answer = await this.files.archive(part.patch, false, signal);
-            await new EvalV2Patch(
+            await new EvalPatch(
                 join(answer, 'workspace', 'answer.patch'),
                 'The answer does not apply to the starting files'
             ).apply(start);
@@ -181,11 +181,11 @@ export class WorkerPartExecution {
             const finished = new EvalFinishedWorkspace(this.root);
             const work = await finished.capture(execution.runtime);
             const output = await this.directory();
-            await new EvalV2Output(await this.directory()).capture(
+            await new EvalOutput(await this.directory()).capture(
                 execution.runtime,
                 output
             );
-            const archive = await new EvalV2Archive(this.output).write(
+            const archive = await new EvalArchive(this.output).write(
                 'work',
                 work,
                 output,
@@ -220,14 +220,14 @@ export class WorkerPartExecution {
         signal?: AbortSignal
     ): Promise<void> {
         const workspace = new EvalWorkspace(this.root, true);
-        let execution: EvalV2JudgeExecution | undefined;
+        let execution: EvalJudgeExecution | undefined;
         try {
-            const directory = await new EvalV2JudgeWorkspace(workspace).create(
+            const directory = await new EvalJudgeWorkspace(workspace).create(
                 seed,
                 finished
             );
             const outbox = await this.directory();
-            execution = new EvalV2JudgeExecution(
+            execution = new EvalJudgeExecution(
                 this.workbench,
                 directory,
                 this.runtimeDependencies(outbox, signal, hidden),
@@ -244,7 +244,7 @@ export class WorkerPartExecution {
             result.did_work = records.tools.length > 0 || execution.didWork;
             await this.records(records.tools);
             if (execution.runtime) {
-                result.notes = await new EvalV2JudgeEvidence(
+                result.notes = await new EvalJudgeEvidence(
                     join(this.output, 'evidence')
                 ).capture(execution.runtime);
             }

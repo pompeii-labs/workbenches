@@ -5,7 +5,7 @@ import { CloudEvalFiles } from '../cloud/evalfiles.js';
 import { CloudEvalPlanning } from '../cloud/evalplan.js';
 import { CloudEvalRequest } from '../cloud/evalrequest.js';
 import { type CloudEval, CloudEvals } from '../cloud/evals.js';
-import { EvalV2Report, type EvalV2ReportAttempt } from '../evals/v2/report.js';
+import { EvalReport, type EvalReportAttempt } from '../evals/report.js';
 import type { EvalCommandArguments } from './eval.js';
 import { rejectUnknownOptions } from './evaloptions.js';
 import { CliPresenter } from './presenter.js';
@@ -176,7 +176,7 @@ export class EvalCloudCommand {
         if (!evaluation.result) {
             this.output.text(
                 CloudEvalPlanning.clean(
-                    `Evaluation ${evaluation.id}: ${evaluation.status} (incomplete)${EvalV2Report.ending(evaluation)}`
+                    `Evaluation ${evaluation.id}: ${evaluation.status} (incomplete)${EvalReport.ending(evaluation)}`
                 )
             );
             if (running) {
@@ -188,7 +188,7 @@ export class EvalCloudCommand {
                         ['graded', 'ungraded', 'broken', 'not_run'].includes(status)
                     )
                     .map(
-                        (row): EvalV2ReportAttempt => ({
+                        (row): EvalReportAttempt => ({
                             case: row.case,
                             setup: row.setup,
                             number: row.trial,
@@ -207,16 +207,16 @@ export class EvalCloudCommand {
                 };
                 this.output.text(
                     args.failures
-                        ? EvalV2Report.failures(
+                        ? EvalReport.failures(
                               { id: evaluation.id, attempts },
                               selection
                           )
-                        : EvalV2Report.details({ attempts }, selection)
+                        : EvalReport.details({ attempts }, selection)
                 );
             }
             return;
         }
-        const report = new EvalV2Report(evaluation.result, {
+        const report = new EvalReport(evaluation.result, {
             ...evaluation,
             incomplete: this.evals.incomplete(evaluation),
         });

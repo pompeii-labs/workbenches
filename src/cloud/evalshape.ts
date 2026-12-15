@@ -1,5 +1,5 @@
 import schema from '../../schemas/eval/v2/result.schema.json' with { type: 'json' };
-import type { EvalV2ReportAttempt, EvalV2ReportDocument } from '../evals/v2/report.js';
+import type { EvalReportAttempt, EvalReportDocument } from '../evals/report.js';
 
 interface Shape {
     $ref?: string;
@@ -21,18 +21,18 @@ interface Shape {
 export class CloudEvalShape {
     private readonly definitions: Record<string, Shape> = schema.$defs;
 
-    read(value: unknown): value is EvalV2ReportDocument {
+    read(value: unknown): value is EvalReportDocument {
         this.check(schema, value, '$.result');
         return true;
     }
 
     /** A listed attempt carries only its steps: what was answered and left out. */
-    steps(value: unknown): EvalV2ReportAttempt['steps'] {
+    steps(value: unknown): EvalReportAttempt['steps'] {
         if (!this.attempt(value)) this.fail('$.attempt.result');
         return value.steps;
     }
 
-    private attempt(value: unknown): value is Pick<EvalV2ReportAttempt, 'steps'> {
+    private attempt(value: unknown): value is Pick<EvalReportAttempt, 'steps'> {
         const strings = { type: 'array', items: { type: 'string' } };
         this.check(
             {

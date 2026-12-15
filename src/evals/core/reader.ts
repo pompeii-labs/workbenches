@@ -1,15 +1,15 @@
 import { join } from '../../runners/files/paths.js';
+import type { EvalRunners } from './contracts.js';
 import { WorkbenchError } from './error.js';
 import type { EvalFiles } from './files.js';
-import type { EvalV2Runners } from './v2/contracts.js';
-import { EvalV2Format } from './v2/format.js';
+import { EvalFormat } from './format.js';
 
 /** Loads a package's evals, refusing formats this engine no longer reads. */
 export class EvalReader {
     constructor(
         private readonly files: EvalFiles,
         private readonly parseYaml: (text: string) => unknown,
-        private readonly runners: EvalV2Runners
+        private readonly runners: EvalRunners
     ) {}
 
     async load(directory: string) {
@@ -20,9 +20,7 @@ export class EvalReader {
                 'EVAL_VERSION_UNSUPPORTED',
                 'evals/eval.yml uses spec: 1, which was removed in 1.13.0. EVALS.md shows the spec: 2 format.'
             );
-        return new EvalV2Format(this.files, this.parseYaml, this.runners).load(
-            directory
-        );
+        return new EvalFormat(this.files, this.parseYaml, this.runners).load(directory);
     }
 
     /**

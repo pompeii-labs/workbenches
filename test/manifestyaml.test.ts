@@ -42,14 +42,14 @@ test('eval package skill selection runs with caller YAML and no Bun global', asy
             entry,
             `
 import { WorkbenchManifestParser } from ${JSON.stringify(resolve('src/workbench/manifest.ts'))};
-import { EvalV2Packages } from ${JSON.stringify(resolve('src/evals/core/v2/packages.ts'))};
+import { EvalPackages } from ${JSON.stringify(resolve('src/evals/core/packages.ts'))};
 const manifest = new WorkbenchManifestParser().parse({
     spec: 1, name: 'example', version: '1.0.0', runner: 'pi',
     model: {id: 'openai/gpt-5.6-terra'}, instructions: 'instructions.md',
     skills: ['skills/review'], runtimes: {local: {}},
 });
 const encode = (text: string) => new TextEncoder().encode(text);
-const packages = new EvalV2Packages({
+const packages = new EvalPackages({
     manifest, files: new Map([
         ['instructions.md', encode('Instructions')],
         ['skills/review/SKILL.md', encode('---\\nname: review\\ndescription: Review\\n---\\nBody')],

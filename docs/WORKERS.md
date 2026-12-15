@@ -58,7 +58,7 @@ The ordinary outcome upload implementation returns these files:
 | Scripts | `scripts.json`, `part.json` |
 | Judge | `records.ndjson`, any admitted files under `evidence/`, `part.json` |
 
-`scripts.json` is an `EvalV2ScriptGrade`, including ungraded infrastructure problems such as exit 127, a timeout or malformed `RESULT`. `records.ndjson` contains every captured `RunnerToolRecord`, one JSON object per line. Events and records redact the values of `run.start.env`, the run token, the image-pull password, the repository fetch credential and recognizable credential patterns, not ordinary inherited environment values. Judge evidence uses the local 20-file and 20-MiB admission policy. No usage summary, transcript, judge reply or agent reply is uploaded again; those already travel as normalized events.
+`scripts.json` is an `EvalScriptGrade`, including ungraded infrastructure problems such as exit 127, a timeout or malformed `RESULT`. `records.ndjson` contains every captured `RunnerToolRecord`, one JSON object per line. Events and records redact the values of `run.start.env`, the run token, the image-pull password, the repository fetch credential and recognizable credential patterns, not ordinary inherited environment values. Judge evidence uses the local 20-file and 20-MiB admission policy. No usage summary, transcript, judge reply or agent reply is uploaded again; those already travel as normalized events.
 
 ```typescript
 interface Part {

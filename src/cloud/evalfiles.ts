@@ -1,7 +1,7 @@
 import { lstat, mkdir, mkdtemp, open, readdir, rename, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { EvalArchive } from '../evals/archive.js';
 import { EvalFolder } from '../evals/folder.js';
-import { EvalV2Archive } from '../evals/v2/archive.js';
 import { RegistryClient } from '../registry/client.js';
 import type { CloudClient } from './client.js';
 import { CloudEvalAttempts } from './evalattempts.js';
@@ -114,7 +114,7 @@ export class CloudEvalFiles {
             const restored = join(temporary, 'restored');
             let left: string[];
             try {
-                left = await new EvalV2Archive(temporary).unpack(archive, restored);
+                left = await new EvalArchive(temporary).unpack(archive, restored);
             } catch (error) {
                 throw new Error(
                     CloudEvalPlanning.clean(

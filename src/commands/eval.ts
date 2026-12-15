@@ -1,9 +1,11 @@
+import { confirm, isCancel } from '@clack/prompts';
 import { YAML } from 'bun';
 import { defineCommand, runCommand } from 'citty';
 import { CloudClient } from '../cloud/client.js';
 import { WorkbenchError } from '../evals/core/error.js';
 import { EvalReader } from '../evals/core/reader.js';
 import { DiskEvalFiles } from '../evals/files.js';
+import { EvalInvocation } from '../evals/invocation.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { workbenchHome } from '../storage.js';
 import { WorkbenchResolver } from '../workbench/resolver.js';
@@ -11,7 +13,7 @@ import { EvalCloudCommand } from './evalcloud.js';
 import { evalHistoryCommand } from './evalhistory.js';
 import { evalInitCommand } from './evalinit.js';
 import { rejectUnknownOptions } from './evaloptions.js';
-import { EvalV2Command } from './evalv2.js';
+import { CliPresenter } from './presenter.js';
 
 export interface EvalCommandArguments {
     workbench: string;
@@ -174,6 +176,14 @@ export const evalCommand = defineCommand({
                 'EVAL_CONFIG_MISSING',
                 'This package has no evals/'
             );
-        await new EvalV2Command().run(args, rawArgs, home, resolved);
+        await new EvalInvocation(
+            new CliPresenter(args.json ? { color: false } : {}),
+            async () => {
+                const accepted = await confirm({
+                    message: 'Confirm this evaluation plan?',
+                });
+                return !isCancel(accepted) && accepted;
+            }
+        ).run(args, rawArgs, home, resolved);
     },
 });

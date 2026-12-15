@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { EvalV2Tree } from '../evals/core/v2/starting.js';
-import { EvalV2RepositoryTree } from '../evals/v2/repositorytree.js';
+import type { EvalTree } from '../evals/core/starting.js';
+import { EvalRepositoryTree } from '../evals/repositorytree.js';
 import { ProcessTree } from '../processes/tree.js';
 
 import { WorkerRejection } from './contracts.js';
@@ -92,7 +92,7 @@ export class WorkerCheckout {
         directory: string,
         environment: Record<string, string | undefined>,
         signal?: AbortSignal
-    ): Promise<EvalV2Tree> {
+    ): Promise<EvalTree> {
         const addresses = [source.url];
         try {
             const address = new URL(source.url);
@@ -133,7 +133,7 @@ export class WorkerCheckout {
                 ['ls-tree', '-r', '-z', '-l', 'FETCH_HEAD'],
                 signal
             );
-            return await new EvalV2RepositoryTree(env).read(
+            return await new EvalRepositoryTree(env).read(
                 directory,
                 listing,
                 'Repository',

@@ -1,5 +1,5 @@
 import { setTimeout as pause } from 'node:timers/promises';
-import type { EvalV2ReportDocument } from '../evals/v2/report.js';
+import type { EvalReportDocument } from '../evals/report.js';
 import { RegistryClient } from '../registry/client.js';
 import { RegistryRequestError } from '../registry/error.js';
 import type { CloudClient } from './client.js';
@@ -36,7 +36,7 @@ export interface CloudEval extends CloudEvalListing {
     workbench_id: string;
     version_id: string;
     plan: CloudEvalPlan;
-    result: EvalV2ReportDocument | null;
+    result: EvalReportDocument | null;
 }
 
 /** Planning checks every image and commit the eval names, and a start plans again. */

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { EvalArchive } from '../../src/evals/archive.js';
 import { DiskEvalFiles } from '../../src/evals/files.js';
-import { EvalV2Archive } from '../../src/evals/v2/archive.js';
-import { EvalV2Grading } from '../../src/evals/v2/grading.js';
+import { EvalGrading } from '../../src/evals/grading.js';
 import { WorkerPartFiles } from '../../src/workers/partfiles.js';
 import { PartFixture } from './partfixture.js';
 
@@ -165,7 +165,7 @@ test('agent uses only starting files, refuses input and returns the portable wor
         expect(records).toContain('full tool output');
         expect(records).not.toContain('fixture-placeholder-not-a-key');
         const restored = join(f.cli.root, 'restored');
-        await new EvalV2Archive(f.cli.root).unpack(
+        await new EvalArchive(f.cli.root).unpack(
             join(host.output, 'work.tar.gz'),
             restored
         );
@@ -222,7 +222,7 @@ for (const [name, run, id] of [
                 timeoutMinutes: minutes,
                 checks,
             };
-            const expected = await new EvalV2Grading(
+            const expected = await new EvalGrading(
                 host.workbench,
                 new DiskEvalFiles(),
                 '',

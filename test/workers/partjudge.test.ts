@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { EvalV2Files } from '../../src/evals/core/v2/files.js';
-import { EvalV2Packages } from '../../src/evals/core/v2/packages.js';
-import { EvalV2JudgeHost } from '../../src/evals/v2/judge.js';
-import { EvalV2Staging } from '../../src/evals/v2/staging.js';
-import { EvalV2TreeFiles } from '../../src/evals/v2/treefiles.js';
+import { EvalFrozenFiles } from '../../src/evals/core/frozenfiles.js';
+import { EvalPackages } from '../../src/evals/core/packages.js';
+import { EvalJudgeHost } from '../../src/evals/judge.js';
+import { EvalStaging } from '../../src/evals/staging.js';
+import { EvalTreeFiles } from '../../src/evals/treefiles.js';
 import { bareRepository } from './fixture.js';
 import { PartFixture } from './partfixture.js';
 
@@ -39,7 +39,7 @@ test('a zero-token judge usage event alone does not claim work was done', async 
 test('judge diff equals the local judge for changed, deleted, new, ignored and renamed files', async () => {
     const f = await PartFixture.create();
     const host = await f.executor();
-    const staging = new EvalV2Staging(f.runners);
+    const staging = new EvalStaging(f.runners);
     try {
         const starting = {
             '.gitignore': 'ignored.txt\n',
@@ -124,8 +124,8 @@ test('judge diff equals the local judge for changed, deleted, new, ignored and r
         for (const [name, text] of Object.entries(finished))
             await writeFile(join(finish, name), text);
         const source = await staging.freeze(host.workbench);
-        const judge = new EvalV2JudgeHost(
-            new EvalV2Packages(source, Bun.YAML.stringify, Bun.YAML.parse).self,
+        const judge = new EvalJudgeHost(
+            new EvalPackages(source, Bun.YAML.stringify, Bun.YAML.parse).self,
             {
                 route: {
                     provider: 'openai',
@@ -136,7 +136,7 @@ test('judge diff equals the local judge for changed, deleted, new, ignored and r
             },
             'local',
             f.dependencies(),
-            new EvalV2Files(source),
+            new EvalFrozenFiles(source),
             'evals/shared',
             {
                 name: 'example',
@@ -145,7 +145,7 @@ test('judge diff equals the local judge for changed, deleted, new, ignored and r
                 checks: [],
                 timeoutMinutes: 1,
             },
-            await new EvalV2TreeFiles(seed).read(),
+            await new EvalTreeFiles(seed).read(),
             finish,
             join(f.cli.root, 'retained')
         );

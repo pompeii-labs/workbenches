@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { EvalArchive } from '../../src/evals/archive.js';
 import { CliFixture } from '../../src/evals/cli.fixture.js';
 import type { EvalExecutionDependencies } from '../../src/evals/execution.js';
-import { EvalV2Archive } from '../../src/evals/v2/archive.js';
 import { RunnerRegistry } from '../../src/runners/registry.js';
 import type { RunnerSessionHost } from '../../src/runners/session.js';
 import type {
@@ -130,7 +130,7 @@ export class PartFixture {
                 await mkdir(dirname(join(root, prefix, path)), { recursive: true });
                 await writeFile(join(root, prefix, path), text);
             }
-        const archive = await new EvalV2Archive(root).write(
+        const archive = await new EvalArchive(root).write(
             'files',
             join(root, 'workspace'),
             join(root, 'output')

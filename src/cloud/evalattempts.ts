@@ -1,4 +1,4 @@
-import type { EvalV2ReportAttempt } from '../evals/v2/report.js';
+import type { EvalReportAttempt } from '../evals/report.js';
 import { RegistryClient } from '../registry/client.js';
 import type { CloudClient } from './client.js';
 import type { CloudEvals } from './evals.js';
@@ -13,7 +13,7 @@ export interface CloudEvalAttempt {
     retry_of: string | null;
     reason: string | null;
     files: string[];
-    steps: EvalV2ReportAttempt['steps'];
+    steps: EvalReportAttempt['steps'];
 }
 
 /** Owns paginated attempt inspection, shared by show and finished-work restoration. */

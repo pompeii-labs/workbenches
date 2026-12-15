@@ -3,8 +3,8 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { EvalV2Archive } from '../evals/v2/archive.js';
-import { EvalV2TreeFiles } from '../evals/v2/treefiles.js';
+import { EvalArchive } from '../evals/archive.js';
+import { EvalTreeFiles } from '../evals/treefiles.js';
 import { WorkerCheckout } from './checkout.js';
 import type { WorkerEval, WorkerEvalStart } from './evalprotocol.js';
 import { WorkerPartRedaction } from './redaction.js';
@@ -95,7 +95,7 @@ export class WorkerPartFiles {
             await pipeline(Readable.fromWeb(response.body), bound, this.writer(path), {
                 signal: transferSignal,
             });
-            const archive = new EvalV2Archive(this.root, this.maximumBytes);
+            const archive = new EvalArchive(this.root, this.maximumBytes);
             if (hidden) await archive.unpackHidden(path, target, transferSignal);
             else await archive.unpack(path, target, transferSignal, true);
             transferSignal.throwIfAborted();
@@ -132,7 +132,7 @@ export class WorkerPartFiles {
                 environment,
                 signal
             );
-            await new EvalV2TreeFiles(target).write(tree);
+            await new EvalTreeFiles(target).write(tree);
         }
         return target;
     }

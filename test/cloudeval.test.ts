@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { EvalV2Archive } from '../src/evals/v2/archive.js';
+import { EvalArchive } from '../src/evals/archive.js';
 import { RegistryCredentialFile } from '../src/registry/credentials.js';
 import {
     attemptId,
@@ -520,7 +520,7 @@ test('open restores an archive written by the existing writer', async () => {
     await writeFile(join(work, 'answer.txt'), 'original bytes');
     await writeFile(join(output, 'artifact.txt'), 'artifact');
     download =
-        (await new EvalV2Archive(join(home, 'archives')).write('good', work, output))
+        (await new EvalArchive(join(home, 'archives')).write('good', work, output))
             .path ?? '';
     const target = join(home, 'restored');
     const result = await cli([
@@ -602,8 +602,8 @@ test('open cleans up when the shared reader refuses an escaping archive path', a
     const preload = join(home, 'refuse.ts');
     await writeFile(
         preload,
-        `import { EvalV2Archive } from ${JSON.stringify(resolve('src/evals/v2/archive.ts'))};
-EvalV2Archive.prototype.unpack = async () => { throw new Error('Unsafe archive path: ../escaped'); };`
+        `import { EvalArchive } from ${JSON.stringify(resolve('src/evals/archive.ts'))};
+EvalArchive.prototype.unpack = async () => { throw new Error('Unsafe archive path: ../escaped'); };`
     );
     const target = join(home, 'restored');
     await mkdir(target);
