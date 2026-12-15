@@ -111,19 +111,19 @@ setups:
     await f.clean();
 });
 
-for (const args of [
-    ['--vs', 'openai/gpt-5.6-terra'],
-    ['--no-compare'],
-    ['--split', 'all'],
-]) {
-    test(`the retired ${args[0]} option is refused as unknown`, async () => {
-        const f = await fixture('spec: 2\nsetups: {next: {workbench: self}}\n');
+test('the retired spec 1 options are refused as unknown', async () => {
+    const f = await fixture('spec: 2\nsetups: {next: {workbench: self}}\n');
+    for (const args of [
+        ['--vs', 'openai/gpt-5.6-terra'],
+        ['--no-compare'],
+        ['--split', 'all'],
+    ]) {
         const result = await f.run(args);
         expect(result.stdout).toBe('');
         expect(result.stderr).toContain(`Unknown eval option: ${args[0]}`);
-        await f.clean();
-    });
-}
+    }
+    await f.clean();
+});
 
 test('a spec 1 eval is refused with where to find the new format, and the package still loads', async () => {
     const f = await fixture('spec: 1\n');

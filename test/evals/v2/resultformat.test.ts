@@ -183,6 +183,14 @@ test('schema and reader reject malformed nested values at their location', () =>
         expect(validate(value), JSON.stringify(value)).toBe(false);
         expect(() => EvalV2Result.parse(JSON.stringify(value))).toThrow();
     }
+    expect(() => EvalV2Result.parse(JSON.stringify({ ...result, spec: 9 }))).toThrow(
+        'update'
+    );
+    expect(() =>
+        EvalV2Result.parse(
+            JSON.stringify({ ...result, options: { ...result.options, trials: 'bad' } })
+        )
+    ).toThrow('$.options.trials');
 });
 
 test('reader checks references and stored arithmetic, without mutating its input', () => {

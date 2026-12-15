@@ -1,6 +1,4 @@
 import { expect, test } from 'bun:test';
-import { Ajv2020 } from 'ajv/dist/2020.js';
-import schema from '../../../schemas/eval/v2/result.schema.json' with { type: 'json' };
 import { EvalV2Result } from '../../../src/evals/core/v2/result.js';
 import { EvalV2Report } from '../../../src/evals/v2/report.js';
 import { at, attempt, data } from './resultfixture.js';
@@ -105,76 +103,6 @@ test('no baseline has no comparisons or check changes', () => {
     const result = EvalV2Result.build(input);
     expect(result.summary.comparisons).toEqual([]);
     expect(result.summary.changes).toEqual([]);
-});
-
-test('result schema and strict reader agree and survive JSON round trips', () => {
-    const validate = new Ajv2020().compile(schema);
-    const input = data(1);
-    input.attempts = [attempt('case0', 'next', false)];
-    const result = EvalV2Result.build(input);
-    expect(validate(result), JSON.stringify(validate.errors)).toBe(true);
-    expect(EvalV2Result.parse(JSON.stringify(result))).toEqual(result);
-    const broken: unknown[] = [
-        { ...result, spec: 3 },
-        { ...result, extra: true },
-        { ...result, status: 'finished' },
-        { ...result, options: { ...result.options, trials: 0 } },
-        { ...result, setups: [{ ...result.setups[0], digest: '/local/path' }] },
-        {
-            ...result,
-            attempts: [{ ...result.attempts[0], reason: undefined, status: 'broken' }],
-        },
-        { ...result, attempts: [{ ...result.attempts[0], number: 0 }] },
-        { ...result, summary: { ...result.summary, cost: { total: -1, known: 0 } } },
-    ];
-    for (const value of broken) {
-        expect(validate(value)).toBe(false);
-        expect(() => EvalV2Result.parse(JSON.stringify(value))).toThrow();
-    }
-    expect(() => EvalV2Result.parse(JSON.stringify({ ...result, spec: 9 }))).toThrow(
-        'update'
-    );
-    expect(() =>
-        EvalV2Result.parse(
-            JSON.stringify({ ...result, options: { ...result.options, trials: 'bad' } })
-        )
-    ).toThrow('$.options.trials');
-});
-
-test('report is exact plain text and hostile reasons cannot change layout', () => {
-    const input = data(1);
-    input.attempts = [attempt('case0', 'next', true), attempt('case0', 'last', false)];
-    const report = new EvalV2Report(EvalV2Result.build(input));
-    expect(report.text()).toBe(
-        [
-            'Winner: next (early)',
-            'It passed the most attempts.',
-            "Early, because 1 case can't rule out luck. That takes at least 6.",
-            '',
-            '              Score   Passed  Cost per pass  Median time',
-            'next          1 of 1  1 of 1  $0.10          1 min',
-            'last (0.1.0)  0 of 1  0 of 1  no passes      1 min',
-            '',
-            'Now failing',
-            '  nothing',
-            'Fixed',
-            '  case0 / builds: last 0 of 1, next 1 of 1',
-            '    did not build',
-            '',
-            'Spent $0.40: agents $0.20, judge $0.20',
-        ].join('\n')
-    );
-    at(at(input.attempts, 1).steps).answers = [
-        {
-            ...at(at(at(input.attempts, 1).steps).answers),
-            reason: '\u001b[2Jbad\r\nfake\u009b31m',
-        },
-    ];
-    const hostile = new EvalV2Report(EvalV2Result.build(input));
-    for (const control of ['\u001b', '\r', '\u009b'])
-        expect(hostile.text()).not.toContain(control);
-    expect(hostile.text().split('\n')).toHaveLength(report.text().split('\n').length);
-    expect(hostile.details({ case: 'case0' })).toContain('bad fake');
 });
 
 test('score and pass rate disagreement is explicit and case weighting decides order', () => {

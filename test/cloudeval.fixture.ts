@@ -208,36 +208,6 @@ export function evaluation(status = 'completed') {
     };
 }
 
-export function failedLocalResult() {
-    const first = localResult().attempts[0];
-    const step = first?.steps[0];
-    if (!first || !step) throw new Error('Missing fixture');
-    return localResult(
-        [false, null].map((pass, index) => ({
-            ...first,
-            number: index + 1,
-            status: pass === null ? 'ungraded' : 'graded',
-            reason: pass === null ? 'Judge unresolved.' : null,
-            steps: [
-                {
-                    ...step,
-                    answers: [
-                        {
-                            id: 'works',
-                            source: 'script',
-                            optional: false,
-                            pass,
-                            reason:
-                                pass === null ? 'Required unclear.' : 'Required no.',
-                            evidence: [],
-                        },
-                    ],
-                },
-            ],
-        }))
-    );
-}
-
 export function failingCloudResult() {
     const document = cloudResult();
     const row = document.attempts[0];

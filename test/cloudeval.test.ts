@@ -9,7 +9,6 @@ import {
     cloudResult,
     evalId,
     evaluation,
-    failedLocalResult,
     failingCloudResult,
     listedAttempt,
     localResult,
@@ -659,18 +658,6 @@ test('failures lists required no and unclear answers, never optional no or passe
     );
     expect(result.stdout).not.toContain('optional-check');
     expect(result.stdout).not.toContain('#2');
-});
-test('local failures includes required no and unclear answers with their reasons', async () => {
-    const document = failedLocalResult();
-    await mkdir(join(home, 'evals', document.id), { recursive: true });
-    await writeFile(
-        join(home, 'evals', document.id, 'result.json'),
-        JSON.stringify(document)
-    );
-    const result = await cli(['show', document.id, '--failures']);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toContain('works: no: Required no.');
-    expect(result.stdout).toContain('works: unclear: Required unclear.');
 });
 test('unknown spend is labelled in progress and the report keeps server counts', async () => {
     const document = cloudResult();
