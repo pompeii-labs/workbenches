@@ -53,16 +53,6 @@ export class EvalV2Invocation {
         home: string,
         resolved: ResolvedWorkbenchReference
     ): Promise<void> {
-        for (const flag of ['vs', 'no-compare', 'split'])
-            if (
-                raw.some(
-                    (value) => value === `--${flag}` || value.startsWith(`--${flag}=`)
-                )
-            )
-                throw new WorkbenchError(
-                    'EVAL_OPTIONS_INVALID',
-                    `--${flag} is spec 1 only; use setups in evals/eval.yml and --setup for spec 2`
-                );
         const staging = new EvalV2Staging();
         const controller = new AbortController();
         const interrupt = () =>

@@ -2,7 +2,6 @@ import { AuthenticationRequiredError } from '../../connections/error.js';
 import { requirementsOf, selectedRuntime } from '../../workbench/runtimes.js';
 import type { PreparedRuntime, RuntimePrepareRequest } from '../contracts.js';
 import { RuntimeError } from '../error.js';
-import { RemoteGrading, type RemoteGradingInput } from '../remote/grading.js';
 import { RemoteProvider } from '../remote/provider.js';
 import { TransferRules } from '../staging/rules.js';
 import type {
@@ -27,19 +26,6 @@ export class DaytonaRuntimeProvider extends RemoteProvider {
     /** Creates a sandbox from the manifest image and stages the request's assets into it. */
     async prepare(request: RuntimePrepareRequest): Promise<PreparedRuntime> {
         return this.create(request);
-    }
-
-    /** Prepares a fresh check-only sandbox from an attempt's captured files. */
-    async prepareGrading(
-        request: RuntimePrepareRequest,
-        input: RemoteGradingInput
-    ): Promise<PreparedRuntime> {
-        const grading = new RemoteGrading(
-            request,
-            input,
-            this.dependencies.maxTransferBytes ?? defaultMaximumTransferBytes
-        );
-        return this.create(grading.request, undefined, grading);
     }
 
     /**
@@ -67,24 +53,17 @@ export class DaytonaRuntimeProvider extends RemoteProvider {
 
     private async create(
         request: RuntimePrepareRequest,
-        existing?: { sandboxId: string },
-        grading?: RemoteGrading
+        existing?: { sandboxId: string }
     ): Promise<PreparedRuntime> {
         const image = this.image(request);
-        const paths = await this.bind(
-            request,
-            grading?.source(this.dependencies.assets)
-        );
+        const paths = await this.bind(request);
         const client = this.open(request);
         return new DaytonaRuntime({
             request,
             client,
             paths,
             rules: this.rules,
-            transfer:
-                grading?.transfer(this.dependencies.transfer) ??
-                this.dependencies.transfer,
-            ...(grading ? { grading: grading.input } : {}),
+            transfer: this.dependencies.transfer,
             requirements: this.requirements,
             ...(existing ? { existing } : {}),
             image,

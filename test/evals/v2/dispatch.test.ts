@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CliFixture } from '../../../src/evals/cli.fixture.js';
 
-test('validate accepts spec 2, refuses its invalid keys and leaves spec 1 unchanged', async () => {
+test('validate accepts spec 2 and refuses its invalid keys', async () => {
     const fixture = await CliFixture.create();
     const before = await fixture.run(['validate', fixture.packageDirectory]);
     expect(before.code).toBe(0);

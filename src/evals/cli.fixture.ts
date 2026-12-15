@@ -109,39 +109,4 @@ export class CliFixture {
             (await readFile(path, 'utf8')).replace('  local: {}', declaration)
         );
     }
-
-    async unknownModel(unsupported = false): Promise<void> {
-        const native = join(this.packageDirectory, 'native');
-        await mkdir(native, { recursive: true });
-        await writeFile(
-            join(native, 'models.json'),
-            JSON.stringify({
-                providers: {
-                    openai: {
-                        baseUrl: 'https://example.invalid',
-                        apiKey: 'OPENAI_API_KEY',
-                        models: [
-                            {
-                                id: 'custom-native',
-                                name: 'Custom',
-                                contextWindow: 10000,
-                                maxTokens: 1000,
-                            },
-                        ],
-                        ...(unsupported
-                            ? { dynamic_hook: 'inseparable transport plugin' }
-                            : {}),
-                    },
-                },
-            })
-        );
-        await writeFile(
-            join(native, 'APPEND_SYSTEM.md'),
-            'Expert fixture instructions'
-        );
-        await writeFile(
-            join(this.packageDirectory, 'workbench.yml'),
-            `spec: 1\nname: eval-example\nversion: 1.0.0\nrunner: ${this.runner}\nmodel:\n  id: custom/example\n  routes:\n    - provider: openai\n      model: custom-native\ninstructions: instructions.md\nrunner_config: native\nruntimes:\n  local: {}\n`
-        );
-    }
 }

@@ -1,4 +1,0 @@
-#!/bin/sh
-support="$(dirname "$0")/check-files"
-. "$support/helpers/assert.sh"
-assert_greeting "$support/expected-greeting.txt"

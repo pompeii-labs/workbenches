@@ -130,7 +130,7 @@ wb eval open eval_... --case example --setup next    # restore an attempt's file
 
 Evals cost money: show the person the plan and agree on the spend first. The optional `--max-cost` cap counts API spend by agents and the judge, and sign-ins count as zero. Repeat `--case` and `--setup` to run part of the grid. It runs locally or in Docker, never E2B or Daytona. `--json` prints one final document with the plan on stderr. `wb eval org/name@version --cloud` runs a pushed version on workbenches.dev instead.
 
-Packages with `spec: 1` evals keep working unchanged, including `--vs`, `--no-compare` and `--split`, which `spec: 2` replaces with `setups`. Read [EVALS.md](EVALS.md) for both formats, grading, isolation, and statistics.
+Evals with `spec: 1` were removed in 1.13.0: `wb eval` refuses them, and the package still runs. Read [EVALS.md](EVALS.md) for the format, grading, isolation, and statistics.
 
 ## Run in the background
 

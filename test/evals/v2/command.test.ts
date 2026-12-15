@@ -116,16 +116,25 @@ for (const args of [
     ['--no-compare'],
     ['--split', 'all'],
 ]) {
-    test(`spec 2 refuses ${args[0]} with an actionable message`, async () => {
+    test(`the retired ${args[0]} option is refused as unknown`, async () => {
         const f = await fixture('spec: 2\nsetups: {next: {workbench: self}}\n');
         const result = await f.run(args);
         expect(result.stdout).toBe('');
-        expect(result.stderr).toContain('EVAL_OPTIONS_INVALID');
-        expect(result.stderr).toContain(`${args[0]} is spec 1 only`);
-        expect(result.stderr).toContain('--setup');
+        expect(result.stderr).toContain(`Unknown eval option: ${args[0]}`);
         await f.clean();
     });
 }
+
+test('a spec 1 eval is refused with where to find the new format, and the package still loads', async () => {
+    const f = await fixture('spec: 1\n');
+    const result = await f.run([]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('uses spec: 1, which was removed in 1.13.0');
+    expect(result.stderr).toContain('EVALS.md');
+    const valid = await f.cli.run(['validate', 'example']);
+    expect(valid.code, valid.stderr).toBe(0);
+    await f.clean();
+});
 
 test('spec 2 checks required environment bindings, including explicit overrides', async () => {
     const f = await fixture(

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { prepareJudge, preparePlain } from '@pompeii-labs/workbench/evals';
 import { WorkbenchManifestParser } from '@pompeii-labs/workbench/manifest';
+import { prepareJudge, preparePlain } from '../../src/evals/core/package.js';
 import { PiEvalConfiguration } from '../../src/runners/pi/evalconfiguration.js';
 
 test('derives plain and judge packages from immutable bytes and an in-memory configuration policy', async () => {

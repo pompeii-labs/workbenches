@@ -1,4 +1,3 @@
-import type { EvalBundle } from '../evals/core/files.js';
 import type {
     CollectedOutput,
     OutcomeSink,
@@ -189,11 +188,6 @@ export interface RuntimeSignedPreviewUrl {
     token: string;
 }
 
-export interface RuntimeStagedFiles {
-    readonly directory: string;
-    cleanup(): Promise<void>;
-}
-
 export interface PreparedRuntime {
     readonly name: string;
     readonly workbench: ResolvedWorkbench;
@@ -222,14 +216,6 @@ export interface PreparedRuntime {
               directory: string,
               onOmitted?: (path: string) => void
           ) => Promise<TarEntry[] | undefined>)
-        | undefined;
-    /** Stages engine-owned grading files under the workspace's .git directory after the runner has stopped. */
-    readonly stageFiles?:
-        | ((directory: string) => Promise<RuntimeStagedFiles>)
-        | undefined;
-    /** Stages an in-memory grading bundle without reading host files. */
-    readonly stageBundle?:
-        | ((bundle: EvalBundle) => Promise<RuntimeStagedFiles>)
         | undefined;
     preflight(): Promise<PreflightResult>;
     execute(

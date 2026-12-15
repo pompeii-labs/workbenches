@@ -204,7 +204,7 @@ wb eval cancel <wbe_id>
 
 Evals run locally or in Docker, on the first of these the package declares. Other runtimes fail with `EVAL_RUNTIME_UNSUPPORTED` before anything is spent. `--cloud` runs a pushed version on workbenches.dev instead. It refuses local paths, aliases, `--runtime`, `--env`, `--env-file` and `--calibrate`. `--worker` runs it on one of your organization's machines. Ctrl-C then stops watching, not the eval. `show --cloud` lists the newest cloud evals. `show`, `open` and `rm` take local and cloud IDs, `cancel` only cloud ones.
 
-Without a terminal, or with `--json`, starting requires `--yes`. `--json` writes one document to stdout and everything else to stderr. `--vs`, `--no-compare` and `--split` apply only to evals with `spec: 1`.
+Without a terminal, or with `--json`, starting requires `--yes`. `--json` writes one document to stdout and everything else to stderr. Evals with `spec: 1` were removed in 1.13.0 and are refused.
 
 Measuring exits 0 whatever it finds, 1 when an attempt stayed broken or the eval was refused, and 130 after a cancel. `--calibrate` exits 1 when a case isn't proven. See [EVALS.md](../EVALS.md).
 

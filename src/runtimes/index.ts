@@ -20,7 +20,6 @@ export type {
     RuntimeServiceBinding,
     RuntimeSessionOptions,
     RuntimeSignedPreviewUrl,
-    RuntimeStagedFiles,
 } from './contracts.js';
 export {
     DaytonaApi,

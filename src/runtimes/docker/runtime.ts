@@ -25,7 +25,6 @@ import type {
 } from '../contracts.js';
 import { RuntimeError } from '../error.js';
 import { runnerExecutable } from '../runner.js';
-import { StagedRuntimeFiles } from '../staging/files.js';
 import { PortableWorkspace } from '../staging/portable.js';
 import type { DockerClient } from './client.js';
 import { DockerManagedContainers } from './containers.js';
@@ -204,14 +203,6 @@ export class DockerRuntime implements PreparedRuntime {
             },
             invocation.env,
             invocation.cwd
-        );
-    }
-
-    async stageFiles(directory: string): Promise<StagedRuntimeFiles> {
-        this.assertAvailable('launch');
-        return new StagedRuntimeFiles(
-            await this.options.mounts.stageFiles(directory),
-            this.options.mounts
         );
     }
 

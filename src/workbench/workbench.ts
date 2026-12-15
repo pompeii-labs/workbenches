@@ -113,7 +113,7 @@ export class Workbench implements ResolvedWorkbench {
             }
         }
 
-        await new EvalReader(new DiskEvalFiles(), Bun.YAML.parse, runners).load(
+        await new EvalReader(new DiskEvalFiles(), Bun.YAML.parse, runners).check(
             packageDirectory
         );
         return new Workbench(

@@ -10,8 +10,7 @@ import { WorkbenchResolver } from '../workbench/resolver.js';
 import { EvalCloudCommand } from './evalcloud.js';
 import { evalHistoryCommand } from './evalhistory.js';
 import { evalInitCommand } from './evalinit.js';
-import { rejectUnknownOptions, repeated } from './evaloptions.js';
-import { EvalV1Command } from './evalv1.js';
+import { rejectUnknownOptions } from './evaloptions.js';
 import { EvalV2Command } from './evalv2.js';
 
 export interface EvalCommandArguments {
@@ -24,7 +23,6 @@ export interface EvalCommandArguments {
     parallel?: string | undefined;
     'max-cost'?: string | undefined;
     runtime?: string | undefined;
-    split?: string | undefined;
     'env-file'?: string | undefined;
 }
 
@@ -82,15 +80,6 @@ export const evalCommand = defineCommand({
             type: 'string',
             description:
                 'Declared runtime to use: local or docker (default first supported)',
-        },
-        split: { type: 'string', description: 'Spec 1 only: train, holdout, or all' },
-        vs: {
-            type: 'string',
-            description: 'Spec 1 only: comparison provider/model (repeatable)',
-        },
-        compare: {
-            type: 'boolean',
-            description: 'Spec 1 only: disable comparison with --no-compare',
         },
         trials: {
             type: 'string',
@@ -185,15 +174,6 @@ export const evalCommand = defineCommand({
                 'EVAL_CONFIG_MISSING',
                 'This package has no evals/'
             );
-        if (definition.spec === 2)
-            await new EvalV2Command().run(args, rawArgs, home, resolved);
-        else {
-            if (repeated(rawArgs, 'setup').length)
-                throw new WorkbenchError(
-                    'EVAL_OPTIONS_INVALID',
-                    '--setup requires spec 2; use --vs or --no-compare for spec 1'
-                );
-            await new EvalV1Command().run(args, rawArgs, home, resolved, definition);
-        }
+        await new EvalV2Command().run(args, rawArgs, home, resolved);
     },
 });

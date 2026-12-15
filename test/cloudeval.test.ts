@@ -672,45 +672,6 @@ test('local failures includes required no and unclear answers with their reasons
     expect(result.stdout).toContain('works: no: Required no.');
     expect(result.stdout).toContain('works: unclear: Required unclear.');
 });
-test('spec 1 failures stay readable without claiming to retain finished files', async () => {
-    const id = localResult().id;
-    await mkdir(join(home, 'evals', id), { recursive: true });
-    await writeFile(
-        join(home, 'evals', id, 'result.json'),
-        JSON.stringify({
-            id,
-            pin: { spec: 1 },
-            trials: [
-                {
-                    case: 'example',
-                    arm: 'workbench',
-                    trial: 1,
-                    passed: false,
-                    verdicts: [
-                        {
-                            id: 'works',
-                            required: true,
-                            score: 0,
-                            note: 'Did not build.',
-                        },
-                    ],
-                },
-                {
-                    case: 'example',
-                    arm: 'plain',
-                    trial: 2,
-                    passed: true,
-                    verdicts: [{ id: 'works', required: true, score: 1 }],
-                },
-            ],
-        })
-    );
-    const result = await cli(['show', id, '--failures']);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toContain('works: 0: Did not build.');
-    expect(result.stdout).toContain('Spec 1 did not keep finished-work archives.');
-    expect(result.stdout).not.toContain('plain');
-});
 test('unknown spend is labelled in progress and the report keeps server counts', async () => {
     const document = cloudResult();
     response = {

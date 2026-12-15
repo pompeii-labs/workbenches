@@ -39,4 +39,4 @@ Find the cause of each failure: a missing rule, a missing procedure or reference
 
 Then run the whole eval again. Never rerun one attempt until it passes, and never mix versions in one number. Report the winner, passes, score, cost per pass, what was fixed, what broke, and what still fails.
 
-Evals with `spec: 1` still run. They use `--vs provider/model` and `train` and `holdout` folders instead of setups.
+`wb eval` no longer runs evals with `spec: 1`. Rewrite one as `spec: 2` with `wb eval init` as the model.

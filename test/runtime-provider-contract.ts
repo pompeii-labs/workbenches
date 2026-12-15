@@ -15,10 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Connection } from '../src/database/connection.js';
-import { EvalPlainImage } from '../src/evals/core/plainimage.js';
 import { EvalFinishedWorkspace } from '../src/evals/finished.js';
-import { EvalGradingRuntime } from '../src/evals/grading.js';
-import { EvalWorkspace } from '../src/evals/workspace.js';
 import { RunnerRegistry } from '../src/runners/index.js';
 import {
     type RuntimePrepareRequest,
@@ -45,28 +42,9 @@ export class RuntimeProviderContract {
     register(): void {
         const options = this.options;
         runtimeProviderContract(options);
-        test('prepares the plain platform image with the provider machine requirements', async () => {
-            const template = await resolveRequest(options.request);
-            const provider = options.createProvider();
-            const workbench = new EvalPlainImage(template.workbench).apply(
-                template.workbench
-            );
-            const runtime = await provider.prepare({ ...template, workbench });
-            try {
-                expect(runtime.name).toBe(provider.name);
-                await runtime.preflight();
-                expect(workbench.manifest.requirements).toEqual(
-                    template.workbench.manifest.requirements
-                );
-            } finally {
-                await runtime.cleanup();
-            }
-        });
         test('hands off dependencies and contained links on disk for local and Docker workspaces', async () => {
             const root = await mkdtemp(join(tmpdir(), 'workbench-workspace-handoff-'));
             const finishedWorkspace = new EvalFinishedWorkspace();
-            const gradingWorkspace = new EvalWorkspace();
-            let grading: EvalGradingRuntime | undefined;
             let runtime: Awaited<ReturnType<RuntimeProvider['prepare']>> | undefined;
             try {
                 const provider = options.createProvider();
@@ -138,20 +116,6 @@ export class RuntimeProviderContract {
                 expect(
                     await readFile(join(captured, 'node_modules/.bin/tool'), 'utf8')
                 ).toBe('installed tool');
-                grading = new EvalGradingRuntime(provider);
-                const graded = await gradingWorkspace.createFinished(
-                    undefined,
-                    captured
-                );
-                await grading.prepare(
-                    template.workbench,
-                    graded,
-                    template.environment,
-                    RunnerRegistry.standard()
-                        .resolve(template.workbench.manifest.runner)
-                        .runtimeContract(),
-                    gradingWorkspace.baselineDirectory
-                );
                 for (const link of ['/outside', '../../outside']) {
                     await symlink(link, join(workspace, 'leaving'));
                     const partial = new EvalFinishedWorkspace();
@@ -178,78 +142,14 @@ export class RuntimeProviderContract {
                 }
             } finally {
                 try {
-                    try {
-                        await grading?.cleanup();
-                    } finally {
-                        await runtime?.cleanup();
-                    }
+                    await runtime?.cleanup();
                 } finally {
                     await Promise.all([
-                        gradingWorkspace.cleanup(),
                         finishedWorkspace.cleanup(),
                         rm(root, { recursive: true, force: true }),
                     ]);
                 }
                 expect(await stat(root).catch(() => undefined)).toBeUndefined();
-            }
-        });
-        test('stages and releases late grading files with the provider transfer mechanism', async () => {
-            const root = await mkdtemp(join(tmpdir(), 'workbench-late-grading-'));
-            const bundle = join(root, 'bundle');
-            const workspace = join(root, 'workspace');
-            const provider = options.createProvider();
-            let runtime: Awaited<ReturnType<RuntimeProvider['prepare']>> | undefined;
-            try {
-                await mkdir(join(workspace, '.git'), { recursive: true });
-                await mkdir(join(bundle, 'check-files', 'node_modules'), {
-                    recursive: true,
-                });
-                await writeFile(join(bundle, 'check'), '#!/bin/sh\nexit 0\n', {
-                    mode: 0o700,
-                });
-                await writeFile(
-                    join(bundle, 'check-files/node_modules/helper.txt'),
-                    'hidden helper'
-                );
-                const template = await resolveRequest(options.request);
-                runtime = await new RuntimeRegistry([provider])
-                    .resolve(provider.name)
-                    .prepare({
-                        ...template,
-                        workspaceDirectory: workspace,
-                        assets: [
-                            { path: workspace, access: 'read-write' },
-                            {
-                                path: template.workbench.packageDirectory,
-                                access: 'read-only',
-                            },
-                        ],
-                    });
-                await runtime.preflight();
-                if (!runtime.stageFiles)
-                    throw new Error('Missing runtime file staging');
-                const staged = await runtime.stageFiles(bundle);
-                expect(staged.directory).toStartWith(
-                    `${runtime.workspaceDirectory}/.git/workbench-grading-`
-                );
-                if (provider.placement === 'host')
-                    expect(
-                        await readFile(
-                            join(
-                                staged.directory,
-                                'check-files/node_modules/helper.txt'
-                            ),
-                            'utf8'
-                        )
-                    ).toBe('hidden helper');
-                await staged.cleanup();
-                await staged.cleanup();
-            } finally {
-                try {
-                    await runtime?.cleanup();
-                } finally {
-                    await rm(root, { recursive: true, force: true });
-                }
             }
         });
         test('stages a run package without authoring eval material', async () => {
@@ -412,7 +312,6 @@ export function runtimeProviderContract(options: RuntimeProviderContractOptions)
                 } else {
                     expect(first.captureWorkspace).toBeUndefined();
                 }
-                expect(first.stageFiles).toBeUndefined();
             }
             expect(first.workspaceDirectory).toBe(second.workspaceDirectory);
             for (const asset of request.assets) {

@@ -9,7 +9,7 @@ export interface EvalV2Overrides {
     maxCost?: number;
 }
 
-/** Resolves CLI choices without inheriting spec 1 splits or comparison arms. */
+/** Resolves the cases, setups and run options a CLI invocation selects. */
 export class EvalV2Selection {
     readonly cases: EvalV2Case[];
     readonly trials: number;

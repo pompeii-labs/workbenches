@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import {
+    mkdir,
+    readdir,
+    readFile,
+    rm,
+    stat,
+    utimes,
+    writeFile,
+} from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import schema from '../../../schemas/eval/v2/result.schema.json' with { type: 'json' };
@@ -26,12 +34,7 @@ async function fixture() {
     checks: [{ id: summary, run: "test -f summary.txt && test -f greeting.txt" }]
 `
     );
-    // The spec 1 fixture directories are not part of this spec 2 package.
-    for (const name of ['train', 'holdout', 'check-files'])
-        await rm(join(f.packageDirectory, 'evals', name), {
-            recursive: true,
-            force: true,
-        });
+    await rm(join(f.packageDirectory, 'evals/cases/add-greeting'), { recursive: true });
     return f;
 }
 
@@ -204,29 +207,25 @@ test('unresolved judge checks remain ungraded after two fresh sessions, never fa
     expect(document.attempts[0]?.steps[0]?.judge_records).toHaveLength(2);
 });
 
-test('spec 1 history preserves reports and explains work it did not retain', async () => {
+test('a saved spec 1 result is refused by show and open, and can still be removed', async () => {
     const f = await CliFixture.create();
-    const result = await f.run([
-        'eval',
-        'example',
-        '--yes',
-        '--json',
-        '--no-compare',
-        '--trials',
-        '1',
-    ]);
-    expect(result.code).toBe(0);
-    const document = JSON.parse(result.stdout);
-    const shown = await f.run(['eval', 'show', document.id]);
-    expect(shown.code).toBe(0);
-    expect(shown.stdout).toContain('Spec 1 did not keep finished-work archives');
-    expect((await f.run(['eval', 'open', document.id])).stderr).toContain(
-        'EVAL_WORK_UNAVAILABLE'
+    const id = `eval_${crypto.randomUUID()}`;
+    await mkdir(join(f.home, 'evals', id), { recursive: true });
+    await writeFile(
+        join(f.home, 'evals', id, 'result.json'),
+        JSON.stringify({ id, pin: { spec: 1 } })
     );
-    expect((await f.run(['eval', 'rm', document.id])).stderr).toContain(
-        'requires --yes'
+    const shown = await f.run(['eval', 'show', id]);
+    expect(shown.code).toBe(1);
+    expect(shown.stderr).toContain('saved by spec 1');
+    expect(shown.stderr).toContain(`wb eval rm ${id}`);
+    expect((await f.run(['eval', 'open', id])).stderr).toContain(
+        'EVAL_VERSION_UNSUPPORTED'
     );
-    expect((await f.run(['eval', 'rm', document.id, '--yes'])).code).toBe(0);
+    expect((await f.run(['eval', 'rm', id, '--yes'])).code).toBe(0);
+    expect(
+        await stat(join(f.home, 'evals', id)).catch(() => undefined)
+    ).toBeUndefined();
 });
 
 test('empty restore targets are accepted, unknown ids fail, and age removal lists bytes before consent', async () => {

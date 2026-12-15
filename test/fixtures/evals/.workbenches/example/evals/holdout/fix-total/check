@@ -1,2 +1,0 @@
-#!/bin/sh
-test -f total.txt && test "$(cat total.txt)" = 12

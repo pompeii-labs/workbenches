@@ -4,7 +4,6 @@ import { WorkbenchError } from '../core/error.js';
 import { EvalV2Result } from '../core/v2/result.js';
 import type { EvalV2ResultDocument } from '../core/v2/resulttypes.js';
 import { EvalFolder } from '../folder.js';
-import { EvalRender, type EvalReportDocument } from '../render.js';
 import { EvalV2Archive } from './archive.js';
 import { EvalV2Report } from './report.js';
 
@@ -42,7 +41,7 @@ export class EvalV2History {
         return rows.sort((left, right) => right.modified - left.modified);
     }
 
-    async read(id?: string): Promise<EvalV2ResultDocument | EvalReportDocument> {
+    async read(id?: string): Promise<EvalV2ResultDocument> {
         const selected = id ?? (await this.list()).find(({ result }) => result)?.id;
         if (!selected)
             throw new WorkbenchError('EVAL_NOT_FOUND', 'No saved evaluations');
@@ -56,35 +55,21 @@ export class EvalV2History {
                 `Evaluation ${selected} has no saved result`
             );
         });
-        const value: unknown = JSON.parse(text);
-        if (this.legacy(value)) return value;
+        if (this.legacy(JSON.parse(text)))
+            throw new WorkbenchError(
+                'EVAL_VERSION_UNSUPPORTED',
+                `Evaluation ${selected} was saved by spec 1, which this engine no longer reads; remove it with wb eval rm ${selected}`
+            );
         return EvalV2Result.parse(text);
     }
 
     report(
-        document: EvalV2ResultDocument | EvalReportDocument,
+        document: EvalV2ResultDocument,
         filters: { case?: string; setup?: string; failures?: boolean } = {}
     ): string {
-        if ('spec' in document) {
-            const report = new EvalV2Report(document);
-            if (filters.failures) return report.failures(filters);
-            return filters.case || filters.setup
-                ? report.details(filters)
-                : report.text();
-        }
-        if (filters.failures) return new EvalRender(document).failures(filters);
-        const text = new EvalRender(document).text();
-        if (!filters.case && !filters.setup)
-            return `${text}\nSpec 1 did not keep finished-work archives or full replies.`;
-        return `${text}\n${JSON.stringify(
-            document.trials?.filter(
-                (row) =>
-                    (!filters.case || row.case === filters.case) &&
-                    (!filters.setup || row.arm === filters.setup)
-            ),
-            null,
-            2
-        )}\nSpec 1 did not keep finished-work archives, full replies or judge evidence.`;
+        const report = new EvalV2Report(document);
+        if (filters.failures) return report.failures(filters);
+        return filters.case || filters.setup ? report.details(filters) : report.text();
     }
 
     async open(
@@ -92,11 +77,6 @@ export class EvalV2History {
         options: { case?: string; setup?: string; trial?: number; to?: string }
     ): Promise<{ path: string; omitted: string[] }> {
         const document = await this.read(id);
-        if (!('spec' in document))
-            throw new WorkbenchError(
-                'EVAL_WORK_UNAVAILABLE',
-                'Spec 1 did not keep finished-work archives; use show for saved answers and transcripts.'
-            );
         const entry =
             options.case ??
             (document.cases.length === 1 ? document.cases[0]?.name : undefined);
@@ -174,7 +154,7 @@ export class EvalV2History {
         return bytes;
     }
 
-    private legacy(value: unknown): value is EvalReportDocument {
+    private legacy(value: unknown): boolean {
         return (
             typeof value === 'object' &&
             value !== null &&

@@ -1,4 +1,3 @@
-import type { EvalBundle } from '../../evals/core/files.js';
 import type { RunnerInvocation, RuntimeProcessHandle } from '../../types.js';
 import { type PreflightResult, WorkbenchPreflight } from '../../workbench/preflight.js';
 import { requirementsOf } from '../../workbench/runtimes.js';
@@ -11,18 +10,13 @@ import type {
     RuntimeSignedPreviewUrl,
 } from '../contracts.js';
 import { RuntimeError } from '../error.js';
-import {
-    RemoteGrading,
-    RemoteGradingFiles,
-    type RemoteGradingInput,
-} from '../remote/grading.js';
+import { RemoteGrading } from '../remote/grading.js';
 import { runLabels } from '../remote/labels.js';
 import { RemoteProcess } from '../remote/process.js';
 import { RemoteRuntime, type RemoteRuntimeOptions } from '../remote/runtime.js';
 import { AssetStage } from '../remote/stage.js';
 import { runnerExecutable } from '../runner.js';
 import { SandboxTools } from '../sandboxtools.js';
-import { quote } from '../staging/shell.js';
 import type { StagedAsset } from '../staging/transfer.js';
 import { DaytonaArchiveUpload } from './archive.js';
 import { SessionAttachment } from './attachment.js';
@@ -40,7 +34,6 @@ const servicePort = 4096;
 const toolboxPorts = [2280, 22222, 33333];
 
 export interface DaytonaRuntimeOptions extends RemoteRuntimeOptions {
-    grading?: RemoteGradingInput;
     client: DaytonaClient;
     image: string;
     clock: DaytonaClock;
@@ -72,7 +65,6 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
     private lingerMinutes: number | undefined;
     /** The id of the sandbox while it lingers after the runtime ended. */
     private lingering: string | undefined;
-    private gradingFiles: RemoteGradingFiles | undefined;
 
     captureWorkspace(_directory: string, onOmitted?: (path: string) => void) {
         return RemoteGrading.capture(
@@ -81,16 +73,6 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
             this.options.maximumTransferBytes,
             onOmitted
         );
-    }
-
-    async stageBundle(bundle: EvalBundle) {
-        const sandbox = this.requireReady();
-        this.gradingFiles ??= new RemoteGradingFiles(
-            sandbox,
-            this.workspaceDirectory,
-            this.options.maximumTransferBytes
-        );
-        return this.gradingFiles.stage(bundle);
     }
 
     constructor(options: DaytonaRuntimeOptions) {
@@ -313,7 +295,6 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
     protected async destroy(failures: unknown[]): Promise<void> {
         if (!this.sandbox) return;
         const sandbox = this.sandbox;
-        await this.gradingFiles?.cleanup().catch((error) => failures.push(error));
         await this.previewFeed?.stop().catch(() => {});
         try {
             if (this.keeping) {
@@ -415,16 +396,7 @@ export class DaytonaRuntime extends RemoteRuntime<DaytonaSandbox, StagedAsset> {
                 sandbox,
                 new DaytonaArchiveUpload(sandbox),
                 this.options.rules
-            ).stage(snapshots, this.environment.HOME, Boolean(this.options.grading));
-            if (this.options.grading) {
-                const baseline = this.pathFor(this.options.grading.baselineDirectory);
-                const git = `${this.workspaceDirectory}/.git`;
-                const result = await sandbox.run(
-                    `cp -R ${quote(baseline)} ${quote(git)} && chmod -R u+rwX ${quote(git)}`
-                );
-                if (result.code !== 0)
-                    throw new Error('Could not prepare grading Git metadata');
-            }
+            ).stage(snapshots, this.environment.HOME);
             for (const [index, baseline] of baselines) {
                 this.snapshotBaselines.set(index, baseline);
             }
