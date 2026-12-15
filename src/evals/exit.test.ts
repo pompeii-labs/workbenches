@@ -64,7 +64,8 @@ test('CLI preserves unread spending and stops capped attempts and their judge ca
             },
         ],
     });
-});
+    // Four CLI processes run one after another.
+}, 15_000);
 
 test.each(['recovered', 'unrecovered'])(
     'CLI exits according to %s before-work failures',

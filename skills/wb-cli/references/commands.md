@@ -41,7 +41,7 @@ Sources: `.#name` and `/path#name` select one package in a repo, `org/name` is t
 
 ## Author
 
-An eval compares setups of a Workbench, such as this version, the last one and a plain model, on real cases from the package's `evals/` folder. It spends money on model calls, so show the plan and agree on a cap first.
+An eval compares setups of a Workbench, such as this version, the last one and a plain model, on real cases from the package's `evals/` folder. It spends money on model calls, so show the plan and agree on the spend first. A cost cap is optional.
 
 | Command | What it does |
 | --- | --- |
