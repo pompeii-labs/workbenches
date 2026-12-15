@@ -205,3 +205,24 @@ for (const runner of ['opencode', 'claude-code']) {
         );
     });
 }
+
+test('a judge with its own image keeps the machine class it runs on', () => {
+    const source = packageSource('opencode');
+    source.manifest.runtimes = {
+        daytona: { class: 'linux', image: 'example/app:1.0.0' },
+    };
+    const plain = new EvalPlain(
+        packages(source),
+        ActiveModelCatalog.current(),
+        YAML.stringify
+    );
+    const image = 'images.workbenches.dev/base/pi:1.0.0';
+    for (const judge of [false, true]) {
+        const built = plain.source(
+            { runner: 'pi', model: 'openai/gpt-5.6-terra', image },
+            'daytona',
+            judge
+        );
+        expect(built.manifest.runtimes?.daytona).toEqual({ class: 'linux', image });
+    }
+});

@@ -98,10 +98,16 @@ export class EvalPlain {
                 ? `images.workbenches.dev/base/${setup.runner}:1.0.0`
                 : undefined);
         if (judge && runtime !== 'local' && judgeImage) {
+            const machineClass = declaredRuntimes(self.manifest)[runtime]?.class;
             const { docker: _docker, image: _image, ...base } = manifest;
             manifest = {
                 ...base,
-                runtimes: { [runtime]: { image: judgeImage } },
+                runtimes: {
+                    [runtime]: {
+                        image: judgeImage,
+                        ...(machineClass ? { class: machineClass } : {}),
+                    },
+                },
                 ...(base.runtime ? { image: judgeImage } : {}),
             };
         }
