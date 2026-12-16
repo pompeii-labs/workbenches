@@ -65,16 +65,17 @@ export class EvalScripts {
                 output = this.tail(result.output);
                 if (result.signal)
                     throw new Error(`command terminated by signal ${result.signal}`);
+                if (result.code === 125) {
+                    const cause = evalCheckCause(result.output);
+                    throw new Error(
+                        `check reported it could not grade${cause ? `: ${cause}` : ''}`
+                    );
+                }
                 if (result.code === 126 || result.code === 127 || result.code < 0)
                     throw new Error(`command ended with exit ${result.code}`);
                 if (check.id) {
                     const note =
-                        result.code === 0
-                            ? undefined
-                            : output
-                                  .split(/\r?\n/)
-                                  .filter((line) => line.trim())
-                                  .at(-1);
+                        result.code === 0 ? undefined : evalCheckCause(result.output);
                     answers.push({
                         checkIndex,
                         id: check.id,
@@ -179,4 +180,20 @@ export class EvalScripts {
         }
         return new TextDecoder().decode(bytes.subarray(start));
     }
+}
+
+export function evalCheckCause(output: string): string | undefined {
+    const lines = output.split(/\r?\n/).filter((line) => line.trim());
+    return (
+        lines.find(
+            (line) =>
+                !/\bscript\s+["'][^"']+["']\s+exited with code \d+\b/i.test(line) &&
+                !/^\s*(\(pass\)|✓|✔|pass\b|ok\b)|\b0 (errors?|fail(s|ed|ures?)?)\b/i.test(
+                    line
+                ) &&
+                /error|fail|assert|expected|cannot|not found|exception|^\s*at /i.test(
+                    line
+                )
+        ) ?? lines.at(-1)
+    );
 }

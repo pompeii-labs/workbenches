@@ -1,5 +1,6 @@
 import type { EvalCase } from './contracts.js';
 import type { EvalScriptAnswer, EvalScriptGrade } from './scripts.js';
+import { evalCheckCause } from './scripts.js';
 
 export type EvalFileSet = 'starting' | 'solution' | 'mistake';
 
@@ -120,10 +121,7 @@ export class EvalProof {
             id: answer.id,
             note:
                 answer.note ??
-                answer.output
-                    .split(/\r?\n/)
-                    .filter((line) => line.trim())
-                    .at(-1) ??
+                evalCheckCause(answer.output) ??
                 (answer.pass ? 'Passed' : 'Failed'),
         }));
     }
