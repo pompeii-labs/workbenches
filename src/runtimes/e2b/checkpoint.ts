@@ -39,7 +39,7 @@ export function parseE2BRecoveryRecord(
     const persistedState = array(record.persistedState, 256).map((value) => {
         const index = snapshotIndex(value, snapshots);
         const kind = snapshots[index]?.binding.kind;
-        if (kind !== 'state' && kind !== 'credentials' && kind !== 'git')
+        if (kind !== 'state' && kind !== 'git')
             throw new Error('Invalid E2B outcome recovery native state index');
         return index;
     });
@@ -76,7 +76,6 @@ function parseSnapshot(value: unknown): RecoverySnapshot {
         'workspace',
         'package',
         'asset',
-        'credentials',
         'state',
         'outcome',
         'git',
@@ -107,7 +106,7 @@ function parseSnapshot(value: unknown): RecoverySnapshot {
         throw new Error('Invalid E2B outcome recovery workspace archive');
     const stateVersion =
         record.stateVersion === undefined ? undefined : string(record.stateVersion);
-    if (kind === 'state' || kind === 'credentials' || kind === 'git') {
+    if (kind === 'state' || kind === 'git') {
         if (
             !stateVersion ||
             !/^(?:sha256:[a-f0-9]{64}|generation:[a-f0-9-]{36})$/.test(stateVersion)

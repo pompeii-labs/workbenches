@@ -93,7 +93,6 @@ test.skipIf(process.env.WORKBENCH_SHELL_EVENTS_E2E !== '1')(
                 password: () => 'fixture-password',
                 launch: launchLocalOpenCodeServer(),
                 startupTimeoutMs: 60000,
-                authenticationTimeoutMs: 1000,
                 cleanup: async () => {},
             });
             await session.start();

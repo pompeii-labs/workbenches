@@ -140,35 +140,8 @@ describe('Claude Code connection', () => {
         ).toEqual([]);
     });
 
-    test('offers Anthropic as a key outside the host, or a token, and leaves the rest generic', () => {
-        expect(
-            claudeCodeConnection.methods('local', 'anthropic', catalog)
-        ).toBeUndefined();
-        const key = {
-            id: 'api-key',
-            label: 'Anthropic API key (ANTHROPIC_API_KEY)',
-            nativeProvider: 'anthropic',
-            authenticationMethod: 'api' as const,
-        };
-        for (const runtime of ['docker', 'e2b', 'daytona'] as const) {
-            expect(claudeCodeConnection.methods(runtime, 'anthropic', catalog)).toEqual(
-                [
-                    key,
-                    {
-                        id: 'setup-token',
-                        label: 'Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN from claude setup-token)',
-                        nativeProvider: 'anthropic',
-                        authenticationMethod: 'oauth',
-                    },
-                ]
-            );
-            expect(
-                claudeCodeConnection.methods(runtime, 'openrouter', catalog)
-            ).toBeUndefined();
-        }
+    test('declares the native login command and probe behavior', () => {
         expect(claudeCodeConnection.manualSignIn).toBe('Run claude auth login');
-        expect(claudeCodeConnection.hostSignIn).toBeUndefined();
-        expect(claudeCodeConnection.inRunSignIn).toBe(false);
         expect(claudeCodeConnection.probe.failsClosed).toBe(false);
         expect(claudeCodeConnection.packagedProviders).toBe(false);
     });
@@ -216,7 +189,6 @@ describe('Claude Code routes', () => {
                     provider: 'anthropic',
                     runtime,
                     environment: { ANTHROPIC_API_KEY: ' anthropic-key ' },
-                    oauthToken: 'oauth-token',
                 })
             ).toEqual({
                 environment: { ANTHROPIC_API_KEY: 'anthropic-key' },
@@ -226,58 +198,22 @@ describe('Claude Code routes', () => {
         }
     });
 
-    test('a subscription reads the person login only on local, and a token on local and Docker', () => {
-        expect(
-            claudeCodeRoute({
-                ...base,
-                provider: 'anthropic',
-                runtime: 'local',
-                authenticationMethod: 'oauth',
-            })
-        ).toEqual({
-            environment: {},
-            billing: 'subscription',
-            secureStorageDirectory: '',
-        });
-        expect(
-            claudeCodeRoute({
-                ...base,
-                provider: 'anthropic',
-                runtime: 'docker',
-                oauthToken: 'oauth-token',
-            })
-        ).toEqual({
-            environment: { CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token' },
-            billing: 'subscription',
-            secureStorageDirectory: '/session/claude-code',
-        });
-    });
-
-    test('a local Console login, or one never reported, is metered', () => {
+    test('a Console login in the login place, or one never reported, is metered', () => {
         for (const authenticationMethod of ['api', undefined]) {
             expect(
                 claudeCodeRoute({
                     ...base,
                     provider: 'anthropic',
                     runtime: 'local',
+                    credentialRoot: '/home/person/.workbench/logins',
                     ...(authenticationMethod ? { authenticationMethod } : {}),
                 })
             ).toEqual({
                 environment: {},
                 billing: 'metered',
-                secureStorageDirectory: '',
+                secureStorageDirectory: '/home/person/.workbench/logins/claude',
             });
         }
-        // A host token is a subscription whatever the login is.
-        expect(
-            claudeCodeRoute({
-                ...base,
-                provider: 'anthropic',
-                runtime: 'local',
-                authenticationMethod: 'api',
-                oauthToken: 'oauth-token',
-            }).billing
-        ).toBe('subscription');
     });
 
     test("reads the person's login in the sign-ins a host named, on either runtime", () => {
@@ -310,29 +246,18 @@ describe('Claude Code routes', () => {
         ).toBe('/session/claude-code');
     });
 
-    test('a remote runtime takes the environment token as a subscription, never a login', () => {
-        for (const runtime of ['e2b', 'daytona', 'unknown']) {
-            expect(
-                claudeCodeRoute({
-                    ...base,
-                    provider: 'anthropic',
-                    runtime,
-                    oauthToken: 'oauth-token',
-                })
-            ).toEqual({
-                environment: { CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token' },
-                billing: 'subscription',
-                secureStorageDirectory: '/session/claude-code',
-            });
+    test("a runtime without a login place needs a key, never the person's own login", () => {
+        for (const runtime of ['local', 'docker', 'e2b', 'daytona']) {
             expect(() =>
                 claudeCodeRoute({
                     ...base,
                     provider: 'anthropic',
                     runtime,
+                    environment: { CLAUDE_CODE_OAUTH_TOKEN: 'ignored-token' },
                     authenticationMethod: 'oauth',
                 })
             ).toThrow(
-                `Claude Code on the ${runtime} runtime needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN`
+                `Claude Code on the ${runtime} runtime needs ANTHROPIC_API_KEY or a sign-in`
             );
         }
     });
@@ -365,7 +290,6 @@ describe('Claude Code routes', () => {
                             [key]: 'gateway-key',
                             ANTHROPIC_API_KEY: 'unused',
                         },
-                        oauthToken: 'oauth-token',
                     })
                 ).toEqual({
                     environment: {

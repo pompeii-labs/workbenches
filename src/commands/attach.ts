@@ -1,6 +1,6 @@
 import { defineCommand } from 'citty';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import { CloudClient } from '../cloud/client.js';
-import { AuthenticationRequiredError } from '../connections/error.js';
 import { Connection } from '../database/connection.js';
 import { createEventRenderer } from '../rendering/index.js';
 import { workbenchHome } from '../storage.js';

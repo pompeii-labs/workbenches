@@ -54,25 +54,6 @@ export interface WorkerState {
 
 export type WorkerStopMode = 'drain' | 'now';
 
-/** How a member connected a runner on this worker. */
-export interface WorkerMemberConnection {
-    /** The provider, as `wb connect` names it, which their runs ask for. */
-    provider: string;
-    /** The id of the method they chose. */
-    method: string;
-    /**
-     * The runner's own provider, which their runs ask for, when another
-     * runner's login serves the method, such as OpenCode's `claude-agent`.
-     */
-    nativeProvider?: string;
-    /** The runner whose own login serves the method, when it is another runner's. */
-    signInRunner?: string;
-    /** The variable a saved key reaches their runs as. */
-    variable?: string;
-    /** That key. */
-    secret?: string;
-}
-
 /**
  * The worker's own engine home, separate from the account's personal runs.
  * It holds the worker key, settings, the daemon's state
@@ -266,62 +247,6 @@ export class WorkerHome {
         );
         if (!isRecord(value) || typeof value.name !== 'string') return undefined;
         return { id, name: value.name };
-    }
-
-    /**
-     * The connection a member made most recently for a runner on this
-     * worker, which only that member's runs use. A key or a token a sign-in
-     * printed is kept here as a secret; a sign-in that saves its own files
-     * leaves only the provider and method.
-     */
-    async readMemberConnection(
-        id: string,
-        runner: string
-    ): Promise<WorkerMemberConnection | undefined> {
-        const value = await this.read(
-            join('members', WorkerHome.validIdentifier(id), 'connections.json')
-        );
-        const entry = isRecord(value) ? value[runner] : undefined;
-        if (
-            !isRecord(entry) ||
-            typeof entry.provider !== 'string' ||
-            !entry.provider ||
-            typeof entry.method !== 'string'
-        )
-            return undefined;
-        return {
-            provider: entry.provider,
-            method: entry.method,
-            ...(typeof entry.nativeProvider === 'string' && entry.nativeProvider
-                ? { nativeProvider: entry.nativeProvider }
-                : {}),
-            ...(typeof entry.signInRunner === 'string' && entry.signInRunner
-                ? { signInRunner: entry.signInRunner }
-                : {}),
-            ...(typeof entry.variable === 'string' &&
-            entry.variable &&
-            typeof entry.secret === 'string' &&
-            entry.secret
-                ? { variable: entry.variable, secret: entry.secret }
-                : {}),
-        };
-    }
-
-    async saveMemberConnection(
-        id: string,
-        runner: string,
-        connection: WorkerMemberConnection
-    ): Promise<void> {
-        const name = join(
-            'members',
-            WorkerHome.validIdentifier(id),
-            'connections.json'
-        );
-        const saved = await this.read(name);
-        await this.write(name, {
-            ...(isRecord(saved) ? saved : {}),
-            [runner]: connection,
-        });
     }
 
     async read(name: string): Promise<unknown> {

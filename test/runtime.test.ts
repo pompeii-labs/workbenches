@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OutcomeStore } from '../src/outcomes/store.js';
@@ -316,14 +316,10 @@ describe('local runtime provider contract', () => {
     });
 
     for (const runtime of ['e2b', 'daytona']) {
-        test(`smoke binds a ${runtime} credential store for every runner`, async () => {
+        test(`smoke does not allocate a ${runtime} credential store`, async () => {
             const home = await mkdtemp(join(tmpdir(), 'runtime-smoke-home-'));
             try {
-                for (const [runner, kept] of [
-                    ['opencode', true],
-                    ['pi', true],
-                    ['claude-code', true],
-                ] as const) {
+                for (const runner of ['opencode', 'pi', 'claude-code']) {
                     let seen: RuntimePrepareRequest | undefined;
                     const capture: RuntimeProvider = {
                         name: runtime,
@@ -346,14 +342,7 @@ describe('local runtime provider contract', () => {
                             home,
                         }).check()
                     ).rejects.toThrow('captured');
-                    expect(seen?.credentials?.runner).toBe(kept ? runner : undefined);
-                    expect(
-                        Boolean(
-                            await stat(
-                                join(home, 'runtime-credentials', runtime, runner)
-                            ).catch(() => undefined)
-                        )
-                    ).toBe(kept);
+                    expect(seen).not.toHaveProperty('credentials');
                 }
             } finally {
                 await rm(home, { recursive: true, force: true });
@@ -371,6 +360,63 @@ describe('local runtime provider contract', () => {
         expect(() =>
             runtime.launch({ command: ['opencode'], cwd: '/workspace', env: {} })
         ).toThrow('Runtime has already been cleaned up');
+    });
+
+    test('filters ambient secrets while retaining engine-injected repository tool credentials', async () => {
+        const runtime = await new LocalRuntimeProvider({
+            host: new NodeHost(),
+            findExecutable: (name) => `/bin/${name}`,
+        }).prepare({
+            ...request,
+            repository: { name: 'owner/project', revision: 'fixture', delivery: 'pr' },
+            environment: {
+                PATH: '/bin',
+                GH_TOKEN: 'placeholder-run-token',
+                GIT_CONFIG_COUNT: '1',
+                GIT_CONFIG_KEY_0: 'user.name',
+                GIT_CONFIG_VALUE_0: 'Fixture',
+                UNDECLARED_SECRET: 'placeholder-unrelated',
+            },
+        });
+        try {
+            expect(runtime.environment.GH_TOKEN).toBe('placeholder-run-token');
+            expect(runtime.environment.GIT_CONFIG_VALUE_0).toBe('Fixture');
+            expect(runtime.environment.UNDECLARED_SECRET).toBeUndefined();
+        } finally {
+            await runtime.cleanup();
+        }
+    });
+
+    test('retains worker-injected Git isolation without forwarding the host handoff variables', async () => {
+        const runtime = await new LocalRuntimeProvider({
+            host: new NodeHost(),
+            findExecutable: (name) => `/bin/${name}`,
+        }).prepare({
+            ...request,
+            environment: {
+                HOME: '/member',
+                WORKBENCH_CREDENTIAL_ROOT: '/member/.local/share',
+                WORKBENCH_FORWARD: JSON.stringify(['GH_HOST']),
+                GH_HOST: 'proxy.example',
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: '/member/empty-gitconfig',
+                GH_CONFIG_DIR: '/member/gh',
+                UNDECLARED_SECRET: 'placeholder-unrelated',
+            },
+        });
+        try {
+            expect(runtime.environment.GH_HOST).toBe('proxy.example');
+            expect(runtime.environment.GIT_CONFIG_NOSYSTEM).toBe('1');
+            expect(runtime.environment.GIT_CONFIG_GLOBAL).toBe(
+                '/member/empty-gitconfig'
+            );
+            expect(runtime.environment.GH_CONFIG_DIR).toBe('/member/gh');
+            expect(runtime.environment.WORKBENCH_FORWARD).toBeUndefined();
+            expect(runtime.environment.WORKBENCH_CREDENTIAL_ROOT).toBeUndefined();
+            expect(runtime.environment.UNDECLARED_SECRET).toBeUndefined();
+        } finally {
+            await runtime.cleanup();
+        }
     });
 });
 

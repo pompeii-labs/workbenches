@@ -27,7 +27,6 @@ export class WorkerParts {
         start: RunStart,
         reference: string,
         environment: Record<string, string | undefined>,
-        connection: string | undefined,
         launch: WorkerLaunch
     ): Promise<string> {
         launch.signal.throwIfAborted();
@@ -53,9 +52,7 @@ export class WorkerParts {
             child.once('error', reject);
             child.stdin.once('error', reject);
         });
-        child.stdin.end(
-            JSON.stringify({ start, reference, connection: connection ?? null })
-        );
+        child.stdin.end(JSON.stringify({ start, reference }));
         const stop = () => {
             if (child.pid && child.exitCode === null && child.signalCode === null)
                 new ProcessTree().stop(child.pid);

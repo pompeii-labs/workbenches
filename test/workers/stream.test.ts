@@ -37,7 +37,7 @@ function stream() {
         runner: 'opencode',
         runtime: 'docker',
         member_id: null,
-        connection: null,
+        auth: null,
         started_by: null,
         task: 'Build it',
         accepted_at: new Date(0).toISOString(),

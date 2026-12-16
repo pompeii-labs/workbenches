@@ -214,7 +214,7 @@ describe.skipIf(!enabled)('Real headless CLI supervision', () => {
                         const launch = await invoke<SessionInputResult>([
                             'run',
                             packageDirectory,
-                            '--connection',
+                            '--auth',
                             'openrouter',
                             '--task',
                             (runner === 'opencode'

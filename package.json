@@ -42,6 +42,7 @@
         "./runtimes/selection": "./src/workbench/runtimes.ts",
         "./events": "./src/runs/events.ts",
         "./evals": "./src/evals/core/index.ts",
+        "./auth": "./src/auth/index.ts",
         "./models": "./src/models/index.ts",
         "./outcomes": "./src/outcomes/core/index.ts",
         "./outcomes/disk": "./src/outcomes/index.ts",

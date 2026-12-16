@@ -1,18 +1,9 @@
-import { RunnerCredentialStore } from '../connections/credentials.js';
-import {
-    ConnectionInspector,
-    type RunnerAuthenticationStatus,
-} from '../connections/inspector.js';
-import { ConnectionStore } from '../connections/store.js';
+import { RunAuth, type RunnerAuthenticationStatus } from '../auth/run.js';
 import { RunnerRegistry } from '../runners/registry.js';
 import { RunStore } from '../runs/store.js';
 import type { ResolvedWorkbench, WorkbenchWorkspaceBinding } from '../types.js';
 import type { PreflightResult } from '../workbench/preflight.js';
-import {
-    isRemoteRuntime,
-    selectedRuntime,
-    withRuntime,
-} from '../workbench/runtimes.js';
+import { selectedRuntime, withRuntime } from '../workbench/runtimes.js';
 import { WorkbenchWorkspaces } from '../workbench/workspaces.js';
 import type { PreparedRuntime, RuntimePreparation } from './contracts.js';
 import { RuntimeRegistry } from './registry.js';
@@ -38,7 +29,7 @@ export interface RuntimeSmokeOptions {
     registry?: RuntimeRegistry;
     reference?: string;
     home?: string;
-    connection?: string;
+    auth?: string;
 }
 
 export class RuntimeSmoke {
@@ -48,8 +39,13 @@ export class RuntimeSmoke {
 
     async check(): Promise<WorkbenchSmokeResult> {
         this.options.signal?.throwIfAborted();
-        const environment = this.options.environment ?? process.env;
         const workbench = withRuntime(this.options.workbench, this.options.runtime);
+        if (this.options.auth) RunAuth.assertAllowed(workbench, this.options.auth);
+        const environment = RunAuth.bindEnvironment(
+            workbench,
+            this.options.environment ?? process.env,
+            this.options.home
+        );
         const selected = selectedRuntime(workbench);
         const workspaceDirectory =
             this.options.workspaceDirectory ?? workbench.repositoryDirectory;
@@ -95,15 +91,6 @@ export class RuntimeSmoke {
                     hostDocker: this.options.allowHostDocker ?? false,
                 },
                 allowUncheckedGpu: this.options.allowUncheckedGpu ?? false,
-                ...(isRemoteRuntime(selected.name) &&
-                this.options.home &&
-                contract.credentialEnvironment
-                    ? {
-                          credentials: await new RunnerCredentialStore(
-                              this.options.home
-                          ).prepare(selected.name, workbench.manifest.runner),
-                      }
-                    : {}),
                 ...(this.options.home
                     ? {
                           run: this.options.run ?? {
@@ -116,23 +103,14 @@ export class RuntimeSmoke {
             this.options.signal?.throwIfAborted();
             const preflight = await runtime.preflight();
             this.options.onPrepared?.(runtime.preparation);
-            const authentication = await new ConnectionInspector({
+            const authentication = await new RunAuth({
                 workbench,
                 runtime,
                 runner,
-                ...(this.options.reference
-                    ? { reference: this.options.reference }
-                    : {}),
-                ...(this.options.home
-                    ? { store: new ConnectionStore(this.options.home) }
-                    : {}),
+                environment,
+                ...(this.options.home ? { home: this.options.home } : {}),
                 runners,
-            }).inspect({
-                ...(this.options.connection ? { discoverConnections: true } : {}),
-                ...(this.options.connection
-                    ? { connection: this.options.connection }
-                    : {}),
-            });
+            }).inspect(this.options.auth);
             result = { ...preflight, authentication };
         } catch (error) {
             operationError = error;

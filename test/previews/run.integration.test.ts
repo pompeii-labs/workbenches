@@ -148,9 +148,10 @@ async function fakeRunners(script: string): Promise<string> {
         ],
         claude: [
             'const args = Bun.argv.slice(2);',
-            'const signedIn = process.env.CLAUDE_CODE_OAUTH_TOKEN === "fixture-subscription-token";',
+            'const store = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;',
+            'const signedIn = Boolean(store) && (await Bun.file(store + "/.credentials.json").exists());',
             'if (args[0] === "--version") { console.log("2.1.318 (Claude Code)"); process.exit(0); }',
-            'if (args[0] === "auth") { console.log(JSON.stringify(signedIn ? { loggedIn: true, authMethod: "oauth_token" } : { loggedIn: false })); process.exit(signedIn ? 0 : 1); }',
+            'if (args[0] === "auth") { console.log(JSON.stringify(signedIn ? { loggedIn: true, authMethod: "claude.ai", subscriptionType: "max" } : { loggedIn: false })); process.exit(signedIn ? 0 : 1); }',
             'const session = args[args.indexOf("--session-id") + 1] ?? "fixture-session";',
             'const emit = (value: Record<string, unknown>) => process.stdout.write(JSON.stringify({ session_id: session, ...value }) + "\\n");',
             'const decoder = new TextDecoder();',
@@ -201,7 +202,9 @@ async function packageFor(
             'skills: []',
             'tools: []',
             'mcps: []',
-            'env: {}',
+            'env:',
+            '  WB_TEST_RECORD:',
+            '    required: false',
             'runtime: local',
             '',
         ].join('\n')
@@ -248,11 +251,14 @@ describe('live previews on the local runtime', () => {
             const record = join(root, 'shell');
             const bin = await fakeRunners(await shellStep(root));
             const packageDirectory = await packageFor(root, runner, model);
-            const environmentFile = join(root, 'runner.env');
-            await writeFile(
-                environmentFile,
-                'CLAUDE_CODE_OAUTH_TOKEN=fixture-subscription-token\n'
-            );
+            // Claude Code is signed in through the person's login place.
+            if (claude) {
+                await mkdir(join(home, 'logins', 'claude'), { recursive: true });
+                await writeFile(
+                    join(home, 'logins', 'claude', '.credentials.json'),
+                    '{}\n'
+                );
+            }
             const environment = {
                 PATH: `${bin}:${process.env.PATH ?? ''}`,
                 HOME: userHome,
@@ -281,7 +287,6 @@ describe('live previews on the local runtime', () => {
                     '--task',
                     'Start the demo server and show it to me',
                     '--json',
-                    ...(claude ? ['--env-file', environmentFile] : []),
                 ],
                 environment,
                 root

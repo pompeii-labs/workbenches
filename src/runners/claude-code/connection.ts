@@ -50,34 +50,24 @@ export const claudeCodeConnection: RunnerConnection = {
                     : []
             );
         },
-    },
-    methods(runtime, provider) {
-        // Outside the host, Workbench holds no Claude login, so Anthropic is a
-        // saved key or a subscription token from the environment.
-        if (provider !== 'anthropic' || runtime === 'local') return undefined;
-        const key = {
-            id: 'api-key',
-            label: 'Anthropic API key (ANTHROPIC_API_KEY)',
-            nativeProvider: 'anthropic',
-            authenticationMethod: 'api' as const,
-        };
-        return [
-            key,
-            {
-                id: 'setup-token',
-                label: 'Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN from claude setup-token)',
-                nativeProvider: 'anthropic',
-                authenticationMethod: 'oauth',
-            },
-        ];
+        /** An empty config directory keeps the person's own settings out of the check. */
+        statusEnvironment: (_place, scratch) => ({ CLAUDE_CONFIG_DIR: scratch }),
+        summary(listing) {
+            const method = loginMethod(listing);
+            if (method === 'api') return 'Anthropic Console';
+            const plan = statusObject(listing)?.subscriptionType;
+            if (method !== 'oauth') return undefined;
+            return typeof plan === 'string' && plan
+                ? `Claude ${plan.charAt(0).toUpperCase()}${plan.slice(1)}`
+                : 'Claude subscription';
+        },
     },
     manualSignIn: 'Run claude auth login',
-    inRunSignIn: false,
 };
 
 /**
  * The method of the login `claude auth status --json` reports: a claude.ai
- * subscription or a `CLAUDE_CODE_OAUTH_TOKEN` is `oauth`, and `api_key`, which
+ * subscription is `oauth`, and `api_key`, which
  * covers a Console login (its `/login managed key`), is `api`. The verified
  * release prints only `none`, `third_party`, `claude.ai`, `api_key_helper`,
  * `oauth_token`, and `api_key`; any other value authenticates nothing. Only

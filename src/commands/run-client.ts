@@ -1,4 +1,4 @@
-import { AuthenticationRequiredError } from '../connections/error.js';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { RunHandle, WorkbenchEvent } from '../runs/index.js';
 
 export interface FollowRunOptions {
@@ -18,7 +18,7 @@ export interface FollowRunResult {
 export class CliRunClient {
     async follow(
         handle: RunHandle,
-        render: (event: WorkbenchEvent) => void,
+        render: (event: WorkbenchEvent) => void | Promise<void>,
         options: FollowRunOptions = {}
     ): Promise<FollowRunResult> {
         const controller = new AbortController();
@@ -38,7 +38,7 @@ export class CliRunClient {
                     : { afterSequence: options.afterSequence }),
                 signal: controller.signal,
             })) {
-                if (!options.include || options.include(event)) render(event);
+                if (!options.include || options.include(event)) await render(event);
                 terminalStatus = terminalStatusFrom(event) ?? terminalStatus;
                 if (event.type === 'run.failed') {
                     failureExitCode = AuthenticationRequiredError.exitCodeFor(

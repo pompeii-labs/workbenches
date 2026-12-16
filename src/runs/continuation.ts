@@ -16,7 +16,7 @@ export interface ContinueRunOptions {
     environmentOverrides?: boolean;
     workspaces?: WorkbenchWorkspaceBinding[];
     allowHostDocker?: boolean;
-    connection?: string;
+    auth?: string;
 }
 
 export interface ContinuedRun {
@@ -36,7 +36,7 @@ export interface OpenInteractiveRunOptions {
     allowHostDocker?: boolean;
     allowUncheckedGpu?: boolean;
     session?: StoredSession;
-    connection?: string;
+    auth?: string;
 }
 
 export class RunContinuation {
@@ -67,9 +67,9 @@ export class RunContinuation {
             const session = await this.sessions.read(sessionId);
             const current = await this.latestRun(session);
             if (!RunStore.isTerminal(current.status)) {
-                if (options.connection) {
+                if (options.auth) {
                     throw new Error(
-                        'A connection override cannot change an active Workbench execution'
+                        'An auth override cannot change an active Workbench execution'
                     );
                 }
                 const handle = this.dispatcher.handle(current.id);
@@ -95,9 +95,9 @@ export class RunContinuation {
                 'Environment overrides cannot change an active Workbench execution'
             );
         }
-        if (options.connection) {
+        if (options.auth) {
             throw new Error(
-                'A connection override cannot change an active Workbench execution'
+                'An auth override cannot change an active Workbench execution'
             );
         }
         const events = await this.runs.readEvents(run.id);
@@ -145,7 +145,7 @@ export class RunContinuation {
             ...(options.allowHostDocker !== undefined
                 ? { allowHostDocker: options.allowHostDocker }
                 : {}),
-            ...(options.connection ? { connection: options.connection } : {}),
+            ...(options.auth ? { auth: options.auth } : {}),
             session,
         });
         await this.dispatcher.dispatch({
@@ -177,7 +177,7 @@ export class RunContinuation {
             ...(options.allowUncheckedGpu !== undefined
                 ? { allowUncheckedGpu: options.allowUncheckedGpu }
                 : {}),
-            ...(options.connection ? { connection: options.connection } : {}),
+            ...(options.auth ? { auth: options.auth } : {}),
             ...(options.session ? { session: options.session } : {}),
         });
         await this.dispatcher.dispatch({

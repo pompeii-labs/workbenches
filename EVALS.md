@@ -174,7 +174,7 @@ Before any agent starts, every case's scripts run on files with known answers. T
 | `--calibrate` | Only prove the cases, judge included |
 | `--json` | One result document on stdout, everything else on stderr |
 
-All setups are checked first: the package, the model route, the key, the image and the variables. Problems are reported together, before anything is spent. A prompt that also appears in a setup's instructions, skills or configuration is refused, because that setup knew the question.
+All setups are checked first: the package, the model route, the key, the image and the variables. Problems are reported together, before anything is spent. An attempt never waits for sign-in: a missing login or key fails it at once. A prompt that also appears in a setup's instructions, skills or configuration is refused, because that setup knew the question.
 
 Setups take turns, so a slow hour affects all of them. Permission requests and questions are refused. An agent that runs out of time is graded on what it left. An attempt that breaks before its agent did anything is tried once more, and three equal failures in a row stop that setup.
 

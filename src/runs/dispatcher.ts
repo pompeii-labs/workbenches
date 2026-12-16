@@ -1,10 +1,10 @@
 import { realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { AuthenticationRequiredError } from '../auth/error.js';
 import type { SnapshotGuard } from '../catalog/guard.js';
 import { WorkbenchPackage } from '../catalog/index.js';
 import type { CatalogSnapshots } from '../catalog/snapshots.js';
 import type { CatalogWriter } from '../catalog/writer.js';
-import { AuthenticationRequiredError } from '../connections/error.js';
 import type { RepositoryCheckoutStore } from '../database/checkouts.js';
 import type { Connection } from '../database/connection.js';
 import type { LegacyLayout } from '../legacy/layout.js';
@@ -39,7 +39,7 @@ export interface PrepareRunOptions {
     allowUncheckedGpu?: boolean;
     reference?: string;
     session?: StoredSession;
-    connection?: string;
+    auth?: string;
     /** The host environment repository access is resolved from. Defaults to this process's. */
     environment?: Record<string, string | undefined>;
 }
@@ -219,7 +219,7 @@ export class RunDispatcher {
                     ...(session.native_session_id
                         ? { native_session_id: session.native_session_id }
                         : {}),
-                    ...(options.connection ? { connection: options.connection } : {}),
+                    ...(options.auth ? { auth: options.auth } : {}),
                 },
             });
         } catch (error) {

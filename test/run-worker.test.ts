@@ -2,8 +2,10 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
+import type { ResolvedAuth } from '../src/auth/contracts.js';
+import { PendingAuthentication } from '../src/auth/pending.js';
 import { Connection } from '../src/database/connection.js';
+import { RunEvents } from '../src/runs/events.js';
 import type { WorkbenchRunOptions } from '../src/runs/index.js';
 import {
     RunStore,
@@ -12,6 +14,7 @@ import {
     type WorkbenchEvent,
 } from '../src/runs/index.js';
 import { Services } from '../src/workbench/services.js';
+import { fixtureConfiguration, fixtureWorkbench } from './runners/opencode/fixture.js';
 
 const temporaryDirectories: string[] = [];
 const connections: Connection[] = [];
@@ -26,6 +29,58 @@ afterEach(async () => {
 });
 
 describe('stored one-shot worker', () => {
+    test('answers authentication through the same controls before launching a one-shot run', async () => {
+        const services = await environment();
+        const run = await fixtureRun(services.runs);
+        const worker = workerFor(services, {
+            executeRun: async (options) => {
+                const events = new RunEvents({
+                    runId: run.id,
+                    runner: 'opencode',
+                    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+                });
+                const auth: ResolvedAuth = {
+                    kind: 'key',
+                    provider: 'openai',
+                    nativeProvider: 'openai',
+                    variable: 'OPENAI_API_KEY',
+                    configuration: fixtureConfiguration(
+                        fixtureWorkbench('/package', '/repo')
+                    ),
+                };
+                const pending = new PendingAuthentication(
+                    {
+                        options: () => [
+                            {
+                                kind: 'key',
+                                provider: 'openai',
+                                variable: 'OPENAI_API_KEY',
+                            },
+                        ],
+                        resolve: async () => auth,
+                        signIn: async () => {
+                            throw new Error('unused');
+                        },
+                    },
+                    events
+                );
+                await options.onAuthentication?.(pending);
+                await pending.wait();
+                await events.emit('run.completed', {});
+                return 0;
+            },
+        });
+        const execution = worker.execute({ id: run.id, environment: {} });
+        const waiting = await services.supervision.wait(run, {
+            timeoutMilliseconds: 2000,
+        });
+        expect(waiting.state).toBe('needs_auth');
+        const request = required(waiting.pending_requests[0]);
+        const receipt = await services.control.answer(run.id, request.id, 'retry');
+        expect(receipt.receipt?.outcome).toBe('accepted');
+        expect(await execution).toBe(0);
+    });
+
     test('exposes events and terminal state through the durable handle', async () => {
         const services = await environment();
         const run = await fixtureRun(services.runs);

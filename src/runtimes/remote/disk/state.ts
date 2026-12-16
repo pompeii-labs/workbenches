@@ -13,7 +13,6 @@ import {
 import { join } from 'node:path';
 import { OutcomeStorageLease } from '../../../outcomes/lease.js';
 import type { SandboxArchive } from './archive.js';
-import { StateSelection } from './selection.js';
 
 const stateName = '.workbench-state';
 interface StatePointer {
@@ -31,17 +30,9 @@ export class StateStore {
     private readonly provider: string;
     constructor(
         private readonly archive: SandboxArchive,
-        private readonly directory: string,
-        private readonly files?: readonly string[]
+        private readonly directory: string
     ) {
         this.provider = archive.rules.provider;
-        for (const file of files ?? []) {
-            if (
-                !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(file) ||
-                file.split('/').some((part) => part === '.' || part === '..')
-            )
-                throw new Error(`Invalid ${this.provider} native state selection`);
-        }
         this.root = join(directory, stateName);
     }
 
@@ -75,10 +66,9 @@ export class StateStore {
                     reportedMaximumBytes: maximumBytes,
                 });
                 await privatize(pending);
-                if (this.files) await retainFiles(pending, this.files);
                 if (
-                    (await fingerprint(pending, this.provider, this.files)) ===
-                    (await fingerprint(current.directory, this.provider, this.files))
+                    (await fingerprint(pending, this.provider)) ===
+                    (await fingerprint(current.directory, this.provider))
                 ) {
                     await rm(pending, { recursive: true, force: true });
                     return bytes;
@@ -138,7 +128,7 @@ export class StateStore {
         if (!details)
             return {
                 directory: this.directory,
-                version: await fingerprint(this.directory, this.provider, this.files),
+                version: await fingerprint(this.directory, this.provider),
             };
         if (!details.isFile() || details.isSymbolicLink() || details.size > 1_024) {
             throw new Error(`Invalid ${this.provider} native state pointer`);
@@ -151,9 +141,7 @@ export class StateStore {
         await requireDirectory(directory, this.provider);
         return {
             directory,
-            version: this.files
-                ? await fingerprint(directory, this.provider, this.files)
-                : `generation:${value.generation}`,
+            version: `generation:${value.generation}`,
         };
     }
 }
@@ -193,41 +181,8 @@ async function privatize(directory: string): Promise<void> {
     }
 }
 
-async function retainFiles(
-    directory: string,
-    files: readonly string[],
-    prefix = ''
-): Promise<void> {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-        const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-        const path = join(directory, entry.name);
-        if (entry.isDirectory() && files.some((file) => file.startsWith(`${name}/`)))
-            await retainFiles(path, files, name);
-        else if (!entry.isFile() || !files.includes(name))
-            await rm(path, { recursive: entry.isDirectory(), force: true });
-    }
-}
-
-async function fingerprint(
-    directory: string,
-    provider: string,
-    files?: readonly string[]
-): Promise<string> {
+async function fingerprint(directory: string, provider: string): Promise<string> {
     const hash = createHash('sha256');
-    if (files) {
-        for (const file of await new StateSelection(
-            directory,
-            files,
-            provider
-        ).existing()) {
-            hash.update(`${file}\0`);
-            const digest = createHash('sha256');
-            for await (const chunk of createReadStream(join(directory, file)))
-                digest.update(chunk);
-            hash.update(`${digest.digest('hex')}\0`);
-        }
-        return `sha256:${hash.digest('hex')}`;
-    }
     const visit = async (root: string, prefix = ''): Promise<void> => {
         for (const entry of (await readdir(root, { withFileTypes: true })).toSorted(
             (a, b) => a.name.localeCompare(b.name)

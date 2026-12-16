@@ -21,16 +21,13 @@ export function claudeCodeLoginDirectory(root: string): string {
 }
 
 /**
- * The credential store holding the person's own login in a runtime: in the
- * sign-ins a host named there, else on the local runtime the host's default,
- * which is empty, else none.
+ * The credential store holding the person's login in a runtime: their login
+ * place, or none. A run never reads the person's own Claude Code login.
  */
 export function claudeCodeLogin(
-    runtime: string,
     credentialRoot: string | undefined
 ): string | undefined {
-    if (credentialRoot) return claudeCodeLoginDirectory(credentialRoot);
-    return runtime === 'local' ? '' : undefined;
+    return credentialRoot ? claudeCodeLoginDirectory(credentialRoot) : undefined;
 }
 
 export interface ClaudeCodeRouteRequest {
@@ -44,8 +41,6 @@ export interface ClaudeCodeRouteRequest {
     environment: Record<string, string | undefined>;
     /** The variables the catalog names for the provider's key. */
     keys: string[];
-    /** A `claude setup-token` subscription token from the host environment. */
-    oauthToken?: string | undefined;
     /**
      * How `claude auth status` reported the login the route uses: `oauth` for a
      * subscription, `api` for a Console login billed by usage.
@@ -71,12 +66,10 @@ const gateways: Record<string, string> = {
 
 /**
  * The route policy. An Anthropic key is an API route. Without one, Anthropic
- * uses a `CLAUDE_CODE_OAUTH_TOKEN` from the person's own environment, a
- * subscription, on any runtime, or else the person's own login where the
- * runtime holds one: on the local runtime, or where a host named their
- * sign-ins. That login is a subscription only when `claude auth status`
- * reported `oauth`; a Console login, or one it did not report, is billed by
- * usage. A runtime without a login needs an API key or the token. Only the
+ * uses the person's login in their login place. That login is a subscription
+ * only when `claude auth status` reported `oauth`; a Console login, or one it
+ * did not report, is billed by usage. A runtime without a login place needs an
+ * API key. Only the
  * Anthropic routes without a key read the person's login; every other route
  * points the credential store at the empty session config directory, so a
  * cached login can never reach a gateway.
@@ -115,19 +108,15 @@ export function claudeCodeRoute(request: ClaudeCodeRouteRequest): ClaudeCodeRout
             secureStorageDirectory: isolated,
         };
     }
-    const token = request.oauthToken?.trim();
-    const login = claudeCodeLogin(request.runtime, request.credentialRoot);
-    if (!token && login === undefined) {
+    const login = claudeCodeLogin(request.credentialRoot);
+    if (login === undefined) {
         throw new Error(
-            `Claude Code on the ${request.runtime} runtime needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN`
+            `Claude Code on the ${request.runtime} runtime needs ANTHROPIC_API_KEY or a sign-in`
         );
     }
     return {
-        environment: token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {},
-        billing:
-            token || request.authenticationMethod === 'oauth'
-                ? 'subscription'
-                : 'metered',
-        secureStorageDirectory: login ?? isolated,
+        environment: {},
+        billing: request.authenticationMethod === 'oauth' ? 'subscription' : 'metered',
+        secureStorageDirectory: login,
     };
 }

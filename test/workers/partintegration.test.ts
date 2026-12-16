@@ -81,27 +81,20 @@ test('a script deadline returns the local ungraded result and removes its hidden
     }
 }, 20000);
 
-test('an eval operation uses its starting member connection without falling back to assignment keys', async () => {
+test('an eval operation keeps its requested auth and fails at once when it is missing', async () => {
     const f = await PartDaemonFixture.create();
     try {
         await f.home.saveMember({ id: 'mem_1', name: 'Member' });
-        await f.home.saveMemberConnection('mem_1', f.fixture.cli.runner, {
-            provider: 'openai',
-            method: 'api-key',
-            variable: 'OPENAI_API_KEY',
-            secret: 'placeholder-member-provider-key',
-        });
         await f.start();
         f.send({ kind: 'agent', start: { kind: 'empty' } }, 'Make a greeting', 1, {
             started_by: { member_id: 'mem_1' },
+            auth: 'openai',
             env: {},
         });
         await f.finished();
-        expect(
-            f.fixture.server
-                .events('run_1')
-                .filter((event) => event.type === 'run.completed')
-        ).toHaveLength(1);
+        const events = f.fixture.server.events('run_1');
+        expect(events.filter((event) => event.type === 'run.failed')).toHaveLength(1);
+        expect(events.some((event) => event.type === 'turn.started')).toBe(false);
         expect(await f.empty()).toBe(true);
     } finally {
         await f.clean();

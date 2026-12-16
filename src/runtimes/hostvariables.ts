@@ -1,3 +1,5 @@
+import { runnerEnvironment } from '../auth/environment.js';
+
 /**
  * The variable a worker names the environment variables a docker run's
  * container receives beyond what the Workbench declares, as a JSON array of
@@ -37,6 +39,23 @@ export function readContainerForwardNames(
  * it and the runner never sees it.
  */
 export const CREDENTIAL_ROOT_VARIABLE = 'WORKBENCH_CREDENTIAL_ROOT';
+
+/** Engine-generated Git and runner paths of a worker run, never ambient host settings. */
+export function workerRunnerEnvironment(
+    environment: Record<string, string | undefined>
+): Record<string, string | undefined> {
+    if (!readCredentialRoot(environment)) return {};
+    return runnerEnvironment(environment, [
+        ...readContainerForwardNames(environment),
+        'GIT_CONFIG_NOSYSTEM',
+        'GIT_CONFIG_GLOBAL',
+        'GIT_TERMINAL_PROMPT',
+        'GH_CONFIG_DIR',
+        'XDG_CONFIG_HOME',
+        'XDG_DATA_HOME',
+        'XDG_STATE_HOME',
+    ]);
+}
 
 /** The host directory a worker named for the member's sign-ins. Throws when it is not absolute. */
 export function readCredentialRoot(

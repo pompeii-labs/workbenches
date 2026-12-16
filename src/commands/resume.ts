@@ -81,10 +81,9 @@ export const resumeCommand = defineCommand({
             description: 'Allow this Workbench to access the host Docker daemon',
             default: false,
         },
-        connection: {
+        auth: {
             type: 'string',
-            description:
-                'Use an authenticated provider connection for the next execution',
+            description: 'Use native sign-in or a provider key for the next execution',
         },
     },
     async run({ args, rawArgs }) {
@@ -146,7 +145,7 @@ export const resumeCommand = defineCommand({
                 ),
                 workspaces: target.session.workspaces,
                 allowHostDocker: args['allow-host-docker'],
-                ...(args.connection ? { connection: args.connection } : {}),
+                ...(args.auth ? { auth: args.auth } : {}),
             });
             if (args.detach) {
                 console.log(

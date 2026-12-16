@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { AuthenticationRequiredError } from '../../src/connections/error.js';
+import { AuthenticationRequiredError } from '../../src/auth/error.js';
 import { Connection } from '../../src/database/connection.js';
 import type { OutcomeLink, RunOutcome } from '../../src/outcomes/index.js';
 import { RunnerRegistry } from '../../src/runners/registry.js';
@@ -397,7 +397,7 @@ describe('worker engine', () => {
         expect(await Bun.file(join(dockerConfig, 'config.json')).exists()).toBe(false);
     });
 
-    test("sends a Mac worker's docker run without a Claude Code login to a Linux worker", async () => {
+    test('passes native and provider auth errors through from the detached launcher', async () => {
         const { home, services } = await engineHome();
         const runners = RunnerRegistry.standard();
         const engine = (os: string) =>
@@ -408,7 +408,11 @@ describe('worker engine', () => {
                 services: {
                     ...services,
                     launcher: {
-                        start: async () => {
+                        start: async (options) => {
+                            if (options.auth && options.auth !== 'native')
+                                throw new AuthenticationRequiredError(
+                                    `Auth ${options.auth} is not available. Run wb auth key ${options.auth}.`
+                                );
                             throw new AuthenticationRequiredError(
                                 'Claude Code in the docker runtime is not signed in. Run claude auth login.'
                             );
@@ -424,11 +428,11 @@ describe('worker engine', () => {
                         model: { id: 'anthropic/claude-haiku-5-5' },
                     }),
             });
-        const refusal = async (os: string) => {
+        const refusal = async (os: string, auth: string | null = null) => {
             const worker = engine(os);
-            await worker.admit(start({ runtime: 'docker' }));
+            await worker.admit(start({ runtime: 'docker', auth }));
             return worker
-                .launch(start({ runtime: 'docker' }), {
+                .launch(start({ runtime: 'docker', auth }), {
                     signal: new AbortController().signal,
                     step: () => {},
                 })
@@ -438,10 +442,13 @@ describe('worker engine', () => {
         };
 
         expect(await refusal('macos')).toBe(
-            "Claude Code in the docker runtime is not signed in. On a Mac worker a docker run cannot read Claude Code's login, which the member's own keychain holds. Run this Workbench on a Linux worker."
+            'Claude Code in the docker runtime is not signed in. Run claude auth login.'
         );
         expect(await refusal('linux')).toBe(
-            'Claude Code in the docker runtime is not signed in. Run wb connect --worker mini claude-code.'
+            'Claude Code in the docker runtime is not signed in. Run claude auth login.'
+        );
+        expect(await refusal('macos', 'openrouter')).toBe(
+            'Auth openrouter is not available. Run wb auth key openrouter.'
         );
     });
 
@@ -542,7 +549,7 @@ describe('worker engine', () => {
                     runtime: 'local',
                     member_id: 'mem_1',
                     runner: 'opencode',
-                    connection: null,
+                    auth: null,
                 },
             }
         );
@@ -603,7 +610,7 @@ describe('worker engine', () => {
                         runtime: 'docker',
                         member_id: null,
                         runner: 'opencode',
-                        connection: null,
+                        auth: null,
                     },
                 }
             );
@@ -693,7 +700,7 @@ describe('worker engine', () => {
                     runtime: 'docker',
                     member_id: null,
                     runner: 'opencode',
-                    connection: null,
+                    auth: null,
                 },
                 start: repositoryStart,
             }
@@ -716,7 +723,7 @@ describe('worker engine', () => {
         expect(names).not.toContain('GH_CONFIG_DIR');
     });
 
-    test("passes preflight only with the member's sign-in or the run's keys", async () => {
+    test('lets an unauthenticated worker reach detached preparation instead of refusing at smoke', async () => {
         const { home, services } = await engineHome();
         const bin = await mkdtemp(join(tmpdir(), 'workbench-worker-claude-'));
         cleanups.push(() => rm(bin, { recursive: true, force: true }));
@@ -746,7 +753,7 @@ describe('worker engine', () => {
                 launcher: new DetachedRunLauncher(home.root, {
                     prepare: async (options) => {
                         prepared.push(options.environment);
-                        connections.push(options.connection);
+                        connections.push(options.auth);
                         throw new Error('preflight passed');
                     },
                     dispatch: async () => 0,
@@ -786,49 +793,13 @@ describe('worker engine', () => {
             value instanceof Error ? value.message : String(value);
 
         const neither = await run();
-        expect(neither).toBeInstanceOf(AuthenticationRequiredError);
-        expect(message(neither)).toMatch(
-            /^No authenticated route is available for [^ ]+\. Run wb connect --worker mini claude-code\.$/
-        );
-        expect(prepared).toEqual([]);
+        expect(message(neither)).toBe('preflight passed');
+        expect(prepared).toHaveLength(1);
 
         const keyed = await run({ env: { ANTHROPIC_API_KEY: 'sk-ant-placeholder' } });
         expect(message(keyed)).toBe('preflight passed');
 
-        await home.saveMember({ id: 'mem_1', name: 'matty' });
-        await home.saveMemberConnection('mem_1', 'claude-code', {
-            provider: 'anthropic',
-            method: 'native',
-            variable: 'CLAUDE_CODE_OAUTH_TOKEN',
-            secret: 'sk-ant-oat01-placeholder',
-        });
-        const signedIn = await run({ started_by: { member_id: 'mem_1' } });
-        expect(message(signedIn)).toBe('preflight passed');
-        expect(prepared[1]?.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-placeholder');
-        // Another member's run never gets it.
-        const other = await run({ started_by: { member_id: 'mem_2' } });
-        expect(other).toBeInstanceOf(AuthenticationRequiredError);
-        expect(connections).toEqual([undefined, 'anthropic']);
-
-        // A member connection whose provider the Workbench's routes leave out
-        // is not used for it: the run takes the keys it was sent, as a cloud
-        // run does, and never receives the member's key.
-        await home.saveMemberConnection('mem_1', 'claude-code', {
-            provider: 'xai',
-            method: 'api-key',
-            variable: 'XAI_API_KEY',
-            secret: 'MUST_NOT_RENDER_UNUSABLE_KEY',
-        });
-        const outside = await run({
-            started_by: { member_id: 'mem_1' },
-            env: { ANTHROPIC_API_KEY: 'sk-ant-placeholder' },
-        });
-        expect(message(outside)).toBe('preflight passed');
-        expect(connections.at(-1)).toBeUndefined();
-        expect(JSON.stringify(prepared.at(-1))).not.toContain(
-            'MUST_NOT_RENDER_UNUSABLE_KEY'
-        );
-        expect(prepared).toHaveLength(3);
+        expect(connections).toEqual([undefined, undefined]);
     });
 
     test("refuses a Workbench that declares a variable the engine owns, so it never reads the machine's", async () => {
@@ -890,13 +861,13 @@ describe('worker engine', () => {
         });
     });
 
-    test("gives only the member's runs their latest connection, local and docker, unless a run asks for another", async () => {
+    test('passes only run auth and organization keys to local and docker launches and continuations', async () => {
         const { home, services } = await engineHome();
         const runners = RunnerRegistry.standard();
         const launched: StartDetachedRunOptions[] = [];
         const sent: Array<{
             environment: Record<string, string | undefined> | undefined;
-            connection: string | undefined;
+            auth: string | undefined;
         }> = [];
         const engine = new WorkerEngine({
             worker: 'mini',
@@ -921,14 +892,8 @@ describe('worker engine', () => {
                     }),
                 },
                 control: {
-                    send: async (
-                        _session,
-                        _text,
-                        _delivery,
-                        environment,
-                        connection
-                    ) => {
-                        sent.push({ environment, connection });
+                    send: async (_session, _text, _delivery, environment, auth) => {
+                        sent.push({ environment, auth });
                         return {
                             session_id: '',
                             run_id: '',
@@ -976,7 +941,7 @@ describe('worker engine', () => {
             });
             const options = launched.at(-1);
             return {
-                connection: options?.connection,
+                auth: options?.auth,
                 environment: options?.environment ?? {},
                 keys: options?.environmentOverrides.file ?? {},
             };
@@ -984,45 +949,27 @@ describe('worker engine', () => {
         const runtimes = ['local', 'docker'] as const;
 
         const keysOnly = await launch({});
-        expect(keysOnly.connection).toBeUndefined();
+        expect(keysOnly.auth).toBeUndefined();
         expect(keysOnly.keys.OPENROUTER_API_KEY).toBe('organization-key');
 
-        // An API key: the provider's own variable, ahead of the organization's key.
-        await home.saveMemberConnection('mem_1', 'claude-code', {
-            provider: 'openrouter',
-            method: 'api-key',
-            variable: 'OPENROUTER_API_KEY',
-            secret: 'MUST_NOT_RENDER_MEMBER_KEY',
-        });
         for (const runtime of runtimes) {
-            const keyed = await launch({ runtime });
-            expect(keyed.connection).toBe('openrouter');
-            expect(keyed.environment.OPENROUTER_API_KEY).toBe(
-                'MUST_NOT_RENDER_MEMBER_KEY'
-            );
-            expect(keyed.keys.OPENROUTER_API_KEY).toBeUndefined();
+            const keyed = await launch({ runtime, auth: 'openrouter' });
+            expect(keyed.auth).toBe('openrouter');
+            expect(keyed.environment.OPENROUTER_API_KEY).toBeUndefined();
+            expect(keyed.keys.OPENROUTER_API_KEY).toBe('organization-key');
         }
         // Never another member's run.
         for (const runtime of runtimes) {
             const other = await launch({ runtime, started_by: { member_id: 'mem_2' } });
-            expect(other.connection).toBeUndefined();
+            expect(other.auth).toBeUndefined();
             expect(other.keys.OPENROUTER_API_KEY).toBe('organization-key');
             expect(JSON.stringify(other)).not.toContain('MUST_NOT_RENDER');
         }
 
-        // A subscription token, the most recent connection, replaces the key as the default.
-        await home.saveMemberConnection('mem_1', 'claude-code', {
-            provider: 'anthropic',
-            method: 'native',
-            variable: 'CLAUDE_CODE_OAUTH_TOKEN',
-            secret: 'sk-ant-oat01-MUST_NOT_RENDER_MEMBER_TOKEN',
-        });
         for (const runtime of runtimes) {
-            const signedIn = await launch({ runtime });
-            expect(signedIn.connection).toBe('anthropic');
-            expect(signedIn.environment.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-                'sk-ant-oat01-MUST_NOT_RENDER_MEMBER_TOKEN'
-            );
+            const signedIn = await launch({ runtime, auth: 'native' });
+            expect(signedIn.auth).toBe('native');
+            expect(signedIn.environment.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
             expect(signedIn.keys.OPENROUTER_API_KEY).toBe('organization-key');
             expect(JSON.stringify(signedIn)).not.toContain(
                 'MUST_NOT_RENDER_MEMBER_KEY'
@@ -1033,14 +980,13 @@ describe('worker engine', () => {
             expect(JSON.stringify(other)).not.toContain('MUST_NOT_RENDER');
         }
 
-        // A run that asks for the organization's keys never sees the member's credential.
-        const asked = await launch({ connection: 'openrouter' });
-        expect(asked.connection).toBe('openrouter');
+        const asked = await launch({ auth: 'openrouter' });
+        expect(asked.auth).toBe('openrouter');
         expect(JSON.stringify(asked)).not.toContain('MUST_NOT_RENDER');
         expect(asked.keys.OPENROUTER_API_KEY).toBe('organization-key');
 
-        // A follow-up rebuilt after a restart uses the same connection.
-        const followUp = (connection: string | null) =>
+        // A follow-up rebuilt after a restart uses the same auth.
+        const followUp = (auth: string | null) =>
             engine.command(
                 commandSession,
                 {
@@ -1056,18 +1002,22 @@ describe('worker engine', () => {
                         runtime: 'docker',
                         member_id: 'mem_1',
                         runner: 'claude-code',
-                        connection,
+                        auth,
                     },
                 }
             );
         await followUp(null);
-        expect(sent.at(-1)?.connection).toBe('anthropic');
-        expect(sent.at(-1)?.environment?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-            'sk-ant-oat01-MUST_NOT_RENDER_MEMBER_TOKEN'
-        );
+        expect(sent.at(-1)?.auth).toBeUndefined();
+        expect(sent.at(-1)?.environment?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
         await followUp('openrouter');
-        expect(sent.at(-1)?.connection).toBe('openrouter');
+        expect(sent.at(-1)?.auth).toBe('openrouter');
         expect(JSON.stringify(sent.at(-1))).not.toContain('MUST_NOT_RENDER');
+        await services.runs.update(commandSession, {
+            status: 'running',
+            pid: process.pid,
+        });
+        await followUp('openrouter');
+        expect(sent.at(-1)?.auth).toBeUndefined();
     });
 
     test("uses a member's OpenCode sign-in in their local and docker runs, never another member's", async () => {
@@ -1105,10 +1055,6 @@ describe('worker engine', () => {
             versions: new WorkerRunnerVersions(async () => '2.1.318 (Claude Code)'),
         });
         await home.saveMember({ id: 'mem_1', name: 'matty' });
-        await home.saveMemberConnection('mem_1', 'opencode', {
-            provider: 'github-copilot',
-            method: 'native',
-        });
         const launch = async (overrides: Partial<RunStart>) => {
             const run = start({
                 image_pull: null,
@@ -1124,13 +1070,13 @@ describe('worker engine', () => {
             return launched.at(-1);
         };
         const local = await launch({ runtime: 'local' });
-        expect(local?.connection).toBe('github-copilot');
+        expect(local?.auth).toBeUndefined();
         expect(local?.environment?.XDG_DATA_HOME).toBe(
             `${home.memberDirectory('mem_1')}/.local/share`
         );
         // A docker run mounts the same sign-ins.
         const docker = await launch({ runtime: 'docker' });
-        expect(docker?.connection).toBe('github-copilot');
+        expect(docker?.auth).toBeUndefined();
         expect(docker?.environment?.WORKBENCH_CREDENTIAL_ROOT).toBe(
             `${home.memberDirectory('mem_1')}/.local/share`
         );
@@ -1139,7 +1085,7 @@ describe('worker engine', () => {
                 runtime,
                 started_by: { member_id: 'mem_2' },
             });
-            expect(other?.connection).toBeUndefined();
+            expect(other?.auth).toBeUndefined();
             expect(other?.environment?.WORKBENCH_CREDENTIAL_ROOT).toBe(
                 `${home.memberDirectory('mem_2')}/.local/share`
             );
@@ -1182,16 +1128,12 @@ describe('worker engine', () => {
             versions: new WorkerRunnerVersions(async () => 'opencode v2.2.5'),
         });
         await home.saveMember({ id: 'mem_1', name: 'matty' });
-        await home.saveMemberConnection('mem_1', 'opencode', {
-            provider: 'anthropic',
-            method: 'claude-subscription',
-            nativeProvider: 'claude-agent',
-        });
         for (const runtime of ['local', 'docker']) {
             const run = start({
                 runtime,
                 image_pull: null,
                 env: {},
+                auth: 'native',
                 started_by: { member_id: 'mem_1' },
             });
             await engine.admit(run);
@@ -1199,11 +1141,11 @@ describe('worker engine', () => {
                 signal: new AbortController().signal,
                 step: () => {},
             });
-            expect(launched.at(-1)?.connection).toBe('claude-agent');
+            expect(launched.at(-1)?.auth).toBe('native');
         }
     });
 
-    test("sends a Mac worker's docker run on Claude Agent without a login to a Linux worker", async () => {
+    test('preserves delegated native sign-in advice from the launcher', async () => {
         const { home, services } = await engineHome();
         const runners = RunnerRegistry.standard();
         const engine = new WorkerEngine({
@@ -1232,12 +1174,6 @@ describe('worker engine', () => {
                 }),
         });
         await home.saveMember({ id: 'mem_1', name: 'matty' });
-        await home.saveMemberConnection('mem_1', 'opencode', {
-            provider: 'anthropic',
-            method: 'claude-subscription',
-            nativeProvider: 'claude-agent',
-            signInRunner: 'claude-code',
-        });
         const run = start({ runtime: 'docker', started_by: { member_id: 'mem_1' } });
         await engine.admit(run);
 
@@ -1246,11 +1182,11 @@ describe('worker engine', () => {
             .catch((reason: unknown) => reason);
 
         expect(error instanceof Error ? error.message : '').toBe(
-            "Claude Code in the docker runtime has no subscription login for Claude subscription. On a Mac worker a docker run cannot read Claude Code's login, which the member's own keychain holds. Run this Workbench on a Linux worker."
+            'Claude Code in the docker runtime has no subscription login for Claude subscription. Run claude auth login.'
         );
     });
 
-    test("uses a member's connection only for a Workbench whose routes allow it", async () => {
+    test('leaves model route selection to run auth and keeps organization keys out of worker storage', async () => {
         const { home, services } = await engineHome();
         const runners = RunnerRegistry.standard();
         const launched: StartDetachedRunOptions[] = [];
@@ -1343,40 +1279,22 @@ describe('worker engine', () => {
                         runtime: 'local',
                         member_id: 'mem_1',
                         runner: 'opencode',
-                        connection: null,
+                        auth: null,
                     },
                 }
             );
 
-        // A ChatGPT sign-in cannot serve an OpenRouter-only Workbench, so the
-        // run uses the organization's key, as a cloud run does.
-        await home.saveMemberConnection('mem_1', 'opencode', {
-            provider: 'openai',
-            method: 'chatgpt',
-        });
         const outside = await launch();
-        expect(outside?.connection).toBeUndefined();
+        expect(outside?.auth).toBeUndefined();
         expect(outside?.environmentOverrides.file.OPENROUTER_API_KEY).toBe(
             'organization-key'
         );
         await followUp();
         expect(sent.at(-1)).toBeUndefined();
 
-        // The member's own OpenRouter key comes first.
-        await home.saveMemberConnection('mem_1', 'opencode', {
-            provider: 'openrouter',
-            method: 'api-key',
-            variable: 'OPENROUTER_API_KEY',
-            secret: 'MUST_NOT_RENDER_MEMBER_KEY',
-        });
-        const inside = await launch();
-        expect(inside?.connection).toBe('openrouter');
-        expect(inside?.environment?.OPENROUTER_API_KEY).toBe(
-            'MUST_NOT_RENDER_MEMBER_KEY'
+        expect(await readdir(home.memberDirectory('mem_1'))).not.toContain(
+            'connections.json'
         );
-        expect(inside?.environmentOverrides.file.OPENROUTER_API_KEY).toBeUndefined();
-        await followUp();
-        expect(sent.at(-1)).toBe('openrouter');
     });
 
     test('numbers a session consecutively across its runs and reads only new events', async () => {
@@ -1503,18 +1421,14 @@ describe('worker run environment', () => {
         expect(JSON.stringify(environment)).not.toContain('MUST_NOT_RENDER');
     });
 
-    test("unlocks the member home's keychain before a local run or sign-in, not a docker run", async () => {
+    test("unlocks the member home's keychain before a local run, not a docker run", async () => {
         const environment = new TestRunEnvironment(home, runners, base);
         await environment.build(local('mem_1'), 'claude-code');
         await environment.build(
             { ...local('mem_2'), runtime: 'docker' },
             'claude-code'
         );
-        await environment.signIn('connect_1', `${worker}/members/mem_3`, 'claude-code');
-        expect(environment.unlocked).toEqual([
-            `${worker}/members/mem_1`,
-            `${worker}/members/mem_3`,
-        ]);
+        expect(environment.unlocked).toEqual([`${worker}/members/mem_1`]);
     });
 
     test("points a local run at the machine's Docker daemon, never the account's Docker settings", async () => {
@@ -1589,26 +1503,6 @@ describe('worker run environment', () => {
                 join(writable.dockerConfigDirectory('run_1'), 'config.json')
             ).json()
         ).toEqual({ cliPluginsExtraDirs: ['/home/owner/.docker/cli-plugins'] });
-    });
-
-    test("signs a member in as their local runs run, with Claude Code's login kept in their sign-ins", async () => {
-        const { home: writable } = await engineHome();
-        const environment = new TestRunEnvironment(writable, runners, base);
-        const member = writable.memberDirectory('mem_1');
-        const signIn = await environment.signIn('con_1', member, 'claude-code');
-        expect(signIn).toMatchObject({
-            HOME: member,
-            XDG_DATA_HOME: `${member}/.local/share`,
-            CLAUDE_SECURESTORAGE_CONFIG_DIR: `${member}/.local/share/claude`,
-            TMPDIR: expect.stringContaining(join(writable.root, 'tmp')),
-        });
-        expect(signIn).not.toHaveProperty('DOCKER_HOST');
-        // Every other runner keeps its login where its own environment points.
-        expect(
-            await environment.signIn('con_2', member, 'opencode')
-        ).not.toHaveProperty('CLAUDE_SECURESTORAGE_CONFIG_DIR');
-        await environment.release('con_1');
-        await expect(stat(String(signIn.TMPDIR))).rejects.toThrow('ENOENT');
     });
 
     test('encodes the image pull credential for the Docker client', () => {

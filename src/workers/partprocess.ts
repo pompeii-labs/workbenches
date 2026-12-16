@@ -30,9 +30,7 @@ export class WorkerPartProcess {
             typeof payload !== 'object' ||
             !('start' in payload) ||
             !('reference' in payload) ||
-            typeof payload.reference !== 'string' ||
-            !('connection' in payload) ||
-            (payload.connection !== null && typeof payload.connection !== 'string')
+            typeof payload.reference !== 'string'
         )
             throw new Error('Invalid execution request');
         const start = parseServerMessage(JSON.stringify(payload.start));
@@ -143,9 +141,7 @@ export class WorkerPartProcess {
                                 };
                             },
                         },
-                        ...(payload.connection
-                            ? { connection: payload.connection }
-                            : {}),
+                        ...(start.auth ? { auth: start.auth } : {}),
                         onPrepared: started,
                         onEvent: async (event) => {
                             if (

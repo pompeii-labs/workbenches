@@ -25,7 +25,8 @@ export interface EvalExecutionDependencies {
     runtimes: Pick<RuntimeRegistry, 'resolve'>;
     runners: Pick<RunnerRegistry, 'resolve'>;
     home: string;
-    connection?: string;
+    /** The run's requested auth: `native` or a provider name. */
+    auth?: string;
     onPrepared?: (configuration: ResolvedRunnerConfiguration) => Promise<void>;
     onEvent?: (event: WorkbenchEvent) => Promise<void> | void;
     onCommandProcess?: (pid: number) => () => void;
@@ -68,9 +69,7 @@ export class EvalExecution {
                 events: this.events,
                 mode: 'session',
                 captureOutcomes: false,
-                ...(dependencies.connection
-                    ? { connection: dependencies.connection }
-                    : {}),
+                ...(dependencies.auth ? { auth: dependencies.auth } : {}),
                 assets: [
                     {
                         path: join(workspaceDirectory, '.git'),
@@ -163,9 +162,6 @@ export class EvalExecution {
         try {
             const opening = this.runner.startSession(this.runtime, {
                 configuration: this.configuration,
-                ...(this.prepared?.authentication
-                    ? { authentication: this.prepared.authentication }
-                    : {}),
                 host: {
                     recordTool: (record) => {
                         this.toolRecords.push(record);

@@ -65,11 +65,9 @@ export class EvalHost implements EvalPlanningHost {
         const allowed = new Set([
             ...Object.keys(workbench.manifest.env),
             ...new ModelRouter(this.catalog).providerEnvironmentNames(workbench),
-            ...this.runners.resolve(workbench.manifest.runner)
-                .nativeCredentialVariables,
         ]);
         for (const name of allowed) this.acceptedOverrides.add(name);
-        const environment = new WorkbenchEnvironment(this.runners).bind(workbench, {
+        const environment = new WorkbenchEnvironment().bind(workbench, {
             file: this.overrides.file,
             explicit: new Map(
                 [...this.overrides.explicit].filter(([name]) => allowed.has(name))
@@ -95,7 +93,7 @@ export class EvalHost implements EvalPlanningHost {
         if (!result.authentication.ready || !route)
             throw new WorkbenchError(
                 'EVAL_SETUP_ROUTE_UNAVAILABLE',
-                `No authenticated route is available for ${workbench.manifest.model.id}. Run wb connect --harness ${workbench.manifest.runner} --runtime ${runtime}, or pass the provider key with --env-file`
+                `No authenticated route is available for ${workbench.manifest.model.id} in ${runtime}. ${result.authentication.advice}`
             );
         const expected = this.expectedRoutes.get(source);
         if (

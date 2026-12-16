@@ -48,9 +48,7 @@ export class EvalJudgeExecution {
                 home: dependencies.home,
                 mode: 'session',
                 captureOutcomes: false,
-                ...(dependencies.connection
-                    ? { connection: dependencies.connection }
-                    : {}),
+                ...(dependencies.auth ? { auth: dependencies.auth } : {}),
                 events: this.eventStream,
             },
             {
@@ -138,9 +136,6 @@ export class EvalJudgeExecution {
                 this.controller.signal.throwIfAborted();
                 session = await prepared.runner.startSession(prepared.runtime, {
                     configuration: actual,
-                    ...(prepared.authentication
-                        ? { authentication: prepared.authentication }
-                        : {}),
                     host: {
                         emit: async (event) => {
                             await this.eventStream.emitDraft(event);

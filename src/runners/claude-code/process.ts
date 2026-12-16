@@ -55,6 +55,26 @@ export class ClaudeCodeProcess {
     ) {}
 
     /**
+     * Signs the session's dead login out where it lives, with the session's
+     * own environment, so the next run finds none and asks for a new sign-in.
+     */
+    async signOut(): Promise<void> {
+        const child = this.spawn(['claude', 'auth', 'logout'], {
+            cwd: this.invocation.cwd,
+            env: this.invocation.env,
+            stdin: 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        child.stdin.end?.();
+        await Promise.all([
+            child.exited,
+            child.stdout ? new Response(child.stdout).text() : '',
+            child.stderr ? new Response(child.stderr).text() : '',
+        ]);
+    }
+
+    /**
      * Spawns the child and hands each output line to `consume` in order. The
      * returned promise settles when the output stream breaks, or when the child
      * exited and its remaining output was consumed.

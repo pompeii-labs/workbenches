@@ -11,7 +11,7 @@ interface CloudRunArguments {
     worker?: string | undefined;
     project?: string | undefined;
     'max-minutes'?: string | undefined;
-    connection?: string | undefined;
+    auth?: string | undefined;
 }
 
 export function cloudRunRequest(
@@ -68,6 +68,6 @@ export function cloudRunRequest(
         ...(args.worker ? { worker: args.worker } : {}),
         ...(args.project ? { project: args.project } : {}),
         ...(minutes === undefined ? {} : { max_minutes: minutes }),
-        ...(args.connection ? { connection: args.connection } : {}),
+        ...(args.auth ? { auth: args.auth } : {}),
     };
 }

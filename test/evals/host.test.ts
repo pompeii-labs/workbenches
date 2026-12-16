@@ -54,7 +54,8 @@ class PlanningSmoke {
                 authenticatedProviders: this.ready ? ['openai'] : [],
                 connections: [],
                 routes: [],
-                connectCommand: 'wb connect example',
+                advice: 'Run wb auth key openai',
+                reason: this.ready ? 'ready' : 'missing',
                 ...(this.ready ? { configuration } : {}),
             },
         };
